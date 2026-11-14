@@ -1,4 +1,4 @@
-import type { CharacterCore, PromptPlan } from "@secho/contracts";
+import type { AttributePlan, AttributeWeights, CharacterCore, PromptPlan } from "@secho/contracts";
 
 export type CharacterVisibility = "private" | "public";
 export type ConversationMode = "companion" | "stage" | "work";
@@ -9,6 +9,7 @@ export interface CharacterVersion {
   characterId: string;
   version: number;
   core: CharacterCore;
+  attributeWeights: AttributeWeights;
   createdAt: Date;
 }
 
@@ -58,6 +59,7 @@ export interface PromptSnapshot {
   model: string;
   templateVersion: string;
   plan: PromptPlan;
+  attributePlan: AttributePlan | null;
   tokenCounts: PromptTokenCounts;
   hash: string;
   createdAt: Date;

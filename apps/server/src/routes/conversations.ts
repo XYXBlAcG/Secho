@@ -6,6 +6,7 @@ import { parseBody, parseParams } from "../parsers.ts";
 import { authenticate } from "../session.ts";
 
 const conversationParamsSchema = z.object({ id: z.uuid() });
+const messageParamsSchema = z.object({ id: z.uuid(), messageId: z.uuid() });
 
 export function registerConversationRoutes(app: FastifyInstance, context: AppContext): void {
   app.get("/api/conversations", async (request, reply) => {
@@ -34,5 +35,12 @@ export function registerConversationRoutes(app: FastifyInstance, context: AppCon
     if (!user) return reply;
     const { id } = parseParams(request, conversationParamsSchema);
     return context.services.conversations.listMessages(user.id, id);
+  });
+
+  app.get("/api/conversations/:id/messages/:messageId/snapshot", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id, messageId } = parseParams(request, messageParamsSchema);
+    return context.services.conversations.getMessageSnapshot(user.id, id, messageId);
   });
 }

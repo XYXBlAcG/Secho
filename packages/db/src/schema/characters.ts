@@ -1,4 +1,4 @@
-import type { CharacterCore } from "@secho/contracts";
+import type { AttributeWeights, CharacterCore } from "@secho/contracts";
 import {
   index,
   integer,
@@ -38,6 +38,7 @@ export const characterVersions = pgTable(
       .references(() => characters.id, { onDelete: "cascade" }),
     version: integer("version").notNull(),
     core: jsonb("core").$type<CharacterCore>().notNull(),
+    attributeWeights: jsonb("attribute_weights").$type<AttributeWeights>().default({}).notNull(),
     sourceCard: jsonb("source_card").$type<Record<string, unknown>>().default({}).notNull(),
     createdBy: text("created_by")
       .notNull()

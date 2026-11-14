@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { curatedAttributes } from "@secho/attributes";
+import type { AttributeDefinition } from "@secho/contracts";
 import type { CharacterRecord, CharacterVersion, Message, MessageSenderType } from "@secho/core";
 import type { PromptComposeInput } from "@secho/core";
 import { ChatPromptComposer } from "./composer.ts";
@@ -32,6 +34,7 @@ function createCharacter(overrides: CharacterOverrides = {}): CharacterRecord {
       firstMessage: "",
       exampleDialogue: overrides.exampleDialogue ?? EXAMPLE_DIALOGUE,
     },
+    attributeWeights: {},
     createdAt: CREATED_AT,
   };
   return {
@@ -62,6 +65,7 @@ function createMessage(senderType: MessageSenderType, content: string): Message 
 function createInput(overrides: Partial<PromptComposeInput> = {}): PromptComposeInput {
   return {
     character: overrides.character ?? createCharacter(),
+    attributeDefinitions: overrides.attributeDefinitions ?? [],
     history: overrides.history ?? [],
     currentMessage: overrides.currentMessage ?? createMessage("user", "今天有点累。"),
     model: overrides.model ?? "test-model",
@@ -71,12 +75,12 @@ function createInput(overrides: Partial<PromptComposeInput> = {}): PromptCompose
 }
 
 describe("ChatPromptComposer", () => {
-  it("builds the four kernel sections with fixed budgets and priority order", () => {
+  it("builds the base sections with fixed budgets and priority order", () => {
     const composer = new ChatPromptComposer();
     const result = composer.compose(createInput());
 
-    expect(composer.templateVersion).toBe("chat-v1");
-    expect(result.templateVersion).toBe("chat-v1");
+    expect(composer.templateVersion).toBe("chat-v2");
+    expect(result.templateVersion).toBe("chat-v2");
     expect(result.plan).toMatchObject({
       model: "test-model",
       contextWindow: 32768,
@@ -197,5 +201,123 @@ describe("ChatPromptComposer", () => {
     expect(section?.content).not.toContain("第1条");
     expect(section?.content).toContain("第10条");
     expect(result.plan.totalTokens).toBeLessThanOrEqual(input.contextWindow - input.reservedOutput);
+  });
+
+  it("appends the compiled attribute persona section after the character core", () => {
+    const definitions: AttributeDefinition[] = [
+      {
+        id: "tsundere",
+        category: "personality" as const,
+        names: { zh: "傲娇" },
+        description: "嘴上强硬、行动上靠近的性格。",
+        fragments: { behavior: "被关心时先否认，随后用行动回应。" },
+        bands: ["偶尔别扭", "会显露反差", "稳定口是心非", "几乎每次都绕一圈", "傲娇是主轴"],
+        conflicts: [],
+        synergies: [],
+        source: "test",
+        version: 1,
+      },
+      {
+        id: "gentle",
+        category: "personality" as const,
+        names: { zh: "温柔" },
+        description: "待人温和。",
+        fragments: { behavior: "说话放轻，先照顾对方感受。" },
+        bands: ["偶尔温和", "常见到体贴", "稳定的温柔", "温柔贯穿互动", "温柔是底色"],
+        conflicts: [],
+        synergies: [],
+        source: "test",
+        version: 1,
+      },
+    ];
+    const character = createCharacter();
+    const weighted: CharacterRecord = {
+      ...character,
+      currentVersion: {
+        ...character.currentVersion,
+        attributeWeights: {
+          tsundere: { weight: 78, locked: false },
+          gentle: { weight: 62, locked: true },
+          gentle_low: { weight: 0, locked: false },
+        },
+      },
+    };
+    const composer = new ChatPromptComposer();
+    const result = composer.compose(
+      createInput({ character: weighted, attributeDefinitions: definitions }),
+    );
+
+    expect(result.plan.sections.map((section) => section.id)).toEqual([
+      "system",
+      "character",
+      "attribute_persona",
+      "history",
+      "post_history",
+    ]);
+    const section = result.plan.sections.find((item) => item.id === "attribute_persona");
+    expect(section?.content).toContain("【性格】");
+    expect(section?.content).toContain("傲娇：几乎每次都绕一圈");
+    expect(section?.content).toContain("说话放轻");
+    expect(result.attributePlan.selections.map((selection) => selection.attributeId)).toEqual([
+      "tsundere",
+      "gentle",
+    ]);
+    expect(result.attributePlan.hash).toHaveLength(16);
+  });
+
+  it("keeps the attribute plan deterministic for the same weights", () => {
+    const definitions: AttributeDefinition[] = [
+      {
+        id: "calm",
+        category: "personality" as const,
+        names: { zh: "冷静" },
+        description: "遇事先观察。",
+        fragments: { behavior: "遇事先停一拍再回应。" },
+        bands: ["偶尔冷静", "能看出沉着", "稳定冷静", "危机里也冷静", "冷静是主轴"],
+        conflicts: [],
+        synergies: [],
+        source: "test",
+        version: 1,
+      },
+    ];
+    const character = createCharacter();
+    const weighted: CharacterRecord = {
+      ...character,
+      currentVersion: {
+        ...character.currentVersion,
+        attributeWeights: { calm: { weight: 55, locked: false } },
+      },
+    };
+    const composer = new ChatPromptComposer();
+    const first = composer.compose(
+      createInput({ character: weighted, attributeDefinitions: definitions }),
+    );
+    const second = composer.compose(
+      createInput({ character: weighted, attributeDefinitions: definitions }),
+    );
+
+    expect(second.attributePlan).toEqual(first.attributePlan);
+    expect(second.plan.hash).toBe(first.plan.hash);
+  });
+
+  it("never renders both sides of a hard conflict into the system prompt", () => {
+    const character = createCharacter();
+    const conflicting: CharacterRecord = {
+      ...character,
+      currentVersion: {
+        ...character.currentVersion,
+        attributeWeights: {
+          denial: { weight: 90, locked: false },
+          frank: { weight: 80, locked: false },
+        },
+      },
+    };
+    const result = new ChatPromptComposer().compose(
+      createInput({ character: conflicting, attributeDefinitions: curatedAttributes }),
+    );
+
+    expect(result.system).toContain("口是心非");
+    expect(result.system).not.toContain("直球表达");
+    expect(result.attributePlan.conflicts.some((conflict) => conflict.kind === "hard")).toBe(true);
   });
 });

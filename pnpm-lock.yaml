@@ -47,6 +47,9 @@ importers:
       '@fastify/static':
         specifier: 10.1.11
         version: 10.1.11
+      '@secho/attributes':
+        specifier: workspace:*
+        version: link:../../packages/attributes
       '@secho/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -127,6 +130,12 @@ importers:
         specifier: 10.4.0
         version: 10.4.0
 
+  packages/attributes:
+    dependencies:
+      '@secho/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
   packages/config:
     dependencies:
       dotenv:
@@ -181,6 +190,9 @@ importers:
 
   packages/llm:
     dependencies:
+      '@secho/attributes':
+        specifier: workspace:*
+        version: link:../attributes
       '@secho/config':
         specifier: workspace:*
         version: link:../config

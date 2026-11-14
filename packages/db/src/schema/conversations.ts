@@ -1,4 +1,4 @@
-import type { PromptPlan } from "@secho/contracts";
+import type { AttributePlan, PromptPlan } from "@secho/contracts";
 import type { PromptTokenCounts } from "@secho/core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { index, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
@@ -69,6 +69,7 @@ export const promptSnapshots = pgTable(
     model: text("model").notNull(),
     templateVersion: text("template_version").notNull(),
     plan: jsonb("plan").$type<PromptPlan>().notNull(),
+    attributePlan: jsonb("attribute_plan").$type<AttributePlan>(),
     tokenCounts: jsonb("token_counts").$type<PromptTokenCounts>().notNull(),
     hash: text("hash").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

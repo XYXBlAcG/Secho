@@ -27,6 +27,7 @@ async function seed(fixture: CoreFixture): Promise<Seed> {
     characters: fixture.repositories.characters,
     conversations: fixture.repositories.conversations,
     messages: fixture.repositories.messages,
+    snapshots: fixture.repositories.snapshots,
     ids: fixture.ids,
     clock: fixture.clock,
   });
@@ -38,6 +39,7 @@ async function seed(fixture: CoreFixture): Promise<Seed> {
     llm: fixture.llm,
     composer: fixture.composer,
     model: fixture.model,
+    attributeDefinitions: fixture.attributeDefinitions,
   });
   const character = await characters.create(OWNER_ID, {
     name: "小满",

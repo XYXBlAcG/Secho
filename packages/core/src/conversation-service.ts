@@ -1,11 +1,17 @@
-import type { ConversationDto, CreateConversationInput, MessageDto } from "@secho/contracts";
-import { toConversationDto, toMessageDto } from "./dto.ts";
+import type {
+  ConversationDto,
+  CreateConversationInput,
+  MessageDto,
+  PromptSnapshotDetailDto,
+} from "@secho/contracts";
+import { toConversationDto, toMessageDto, toPromptSnapshotDetailDto } from "./dto.ts";
 import type {
   CharacterRepository,
   Clock,
   ConversationRepository,
   IdGenerator,
   MessageRepository,
+  PromptSnapshotRepository,
 } from "./ports.ts";
 import { ChatServiceError } from "./errors.ts";
 
@@ -13,6 +19,7 @@ export interface ConversationServiceDependencies {
   characters: CharacterRepository;
   conversations: ConversationRepository;
   messages: MessageRepository;
+  snapshots: PromptSnapshotRepository;
   ids: IdGenerator;
   clock: Clock;
 }
@@ -54,6 +61,20 @@ export class ConversationService {
     const conversation = await this.requireConversation(ownerId, conversationId);
     const messages = await this.deps.messages.listPathTo(conversation.activeLeafMessageId);
     return messages.map(toMessageDto);
+  }
+
+  async getMessageSnapshot(
+    ownerId: string,
+    conversationId: string,
+    messageId: string,
+  ): Promise<PromptSnapshotDetailDto> {
+    const conversation = await this.requireConversation(ownerId, conversationId);
+    const message = await this.deps.messages.findById(messageId);
+    if (!message || message.conversationId !== conversation.id || !message.promptSnapshotId)
+      throw new ChatServiceError("snapshot_not_found", "消息快照不存在");
+    const snapshot = await this.deps.snapshots.findById(message.promptSnapshotId);
+    if (!snapshot) throw new ChatServiceError("snapshot_not_found", "消息快照不存在");
+    return toPromptSnapshotDetailDto(snapshot);
   }
 
   private async requireConversation(ownerId: string, conversationId: string) {

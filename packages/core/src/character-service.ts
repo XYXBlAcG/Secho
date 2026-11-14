@@ -1,5 +1,10 @@
-import type { CharacterDto, CreateCharacterInput } from "@secho/contracts";
-import { toCharacterDto } from "./dto.ts";
+import type {
+  CharacterDto,
+  CharacterVersionDto,
+  CreateCharacterInput,
+  UpdateCharacterVersionInput,
+} from "@secho/contracts";
+import { toCharacterDto, toCharacterVersionDto } from "./dto.ts";
 import { ChatServiceError } from "./errors.ts";
 import type { CharacterRepository, Clock, IdGenerator } from "./ports.ts";
 
@@ -24,8 +29,43 @@ export class CharacterService {
       nickname: input.nickname ?? null,
       versionId: this.deps.ids.next(),
       core: input.core,
+      attributeWeights: input.attributeWeights ?? {},
       createdAt: this.deps.clock.now(),
     });
+    return toCharacterDto(record);
+  }
+
+  async createVersion(
+    ownerId: string,
+    characterId: string,
+    input: UpdateCharacterVersionInput,
+  ): Promise<CharacterDto> {
+    const character = await this.deps.characters.findById(characterId);
+    if (!character || character.ownerId !== ownerId)
+      throw new ChatServiceError("character_not_found", "角色不存在");
+    const record = await this.deps.characters.addVersion({
+      characterId,
+      versionId: this.deps.ids.next(),
+      core: input.core,
+      attributeWeights: input.attributeWeights,
+      createdBy: ownerId,
+      createdAt: this.deps.clock.now(),
+    });
+    return toCharacterDto(record);
+  }
+
+  async activateVersion(
+    ownerId: string,
+    characterId: string,
+    versionId: string,
+  ): Promise<CharacterDto> {
+    const character = await this.deps.characters.findById(characterId);
+    if (!character || character.ownerId !== ownerId)
+      throw new ChatServiceError("character_not_found", "角色不存在");
+    const version = await this.deps.characters.findVersion(versionId);
+    if (!version || version.characterId !== characterId)
+      throw new ChatServiceError("version_not_found", "角色版本不存在");
+    const record = await this.deps.characters.activateVersion(characterId, versionId);
     return toCharacterDto(record);
   }
 
@@ -39,5 +79,13 @@ export class CharacterService {
     if (!record || record.ownerId !== ownerId)
       throw new ChatServiceError("character_not_found", "角色不存在");
     return toCharacterDto(record);
+  }
+
+  async listVersions(ownerId: string, characterId: string): Promise<CharacterVersionDto[]> {
+    const character = await this.deps.characters.findById(characterId);
+    if (!character || character.ownerId !== ownerId)
+      throw new ChatServiceError("character_not_found", "角色不存在");
+    const versions = await this.deps.characters.listVersions(characterId);
+    return versions.map(toCharacterVersionDto);
   }
 }

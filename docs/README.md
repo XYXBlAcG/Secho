@@ -6,3 +6,4 @@
 - [ADR 0002](./adr/0002-companion-core-streaming.md)：共享内核 v0.2.0 的可选流式能力。
 - [ADR 0003](./adr/0003-node-native-typescript.md)：内部包直接以 Node 原生 TypeScript 运行。
 - [ADR 0004](./adr/0004-vendored-companion-core.md)：共享内核以 vendored tarball 分发并做 CI 校验。
+- [ADR 0005](./adr/0005-attribute-seed-as-source-of-truth.md)：属性内容以 seed 为唯一来源，暂不落 DB。

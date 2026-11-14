@@ -126,6 +126,7 @@ export class ChatService {
     try {
       compiled = this.deps.composer.compose({
         character,
+        attributeDefinitions: this.deps.attributeDefinitions,
         history,
         currentMessage,
         model: model.model,
@@ -150,6 +151,7 @@ export class ChatService {
       model: model.model,
       templateVersion: compiled.templateVersion,
       plan: compiled.plan,
+      attributePlan: compiled.attributePlan,
       tokenCounts: {
         prompt: compiled.plan.totalTokens,
         contextWindow: model.contextWindow,

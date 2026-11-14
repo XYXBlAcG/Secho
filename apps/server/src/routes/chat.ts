@@ -27,6 +27,9 @@ function toStreamErrorCode(code: ChatServiceErrorCode): ChatStreamErrorCode {
       return "regenerate_target_invalid";
     case "context_budget_exceeded":
       return "context_budget_exceeded";
+    case "version_not_found":
+    case "snapshot_not_found":
+      return "internal";
   }
 }
 

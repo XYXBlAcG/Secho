@@ -96,6 +96,19 @@ docker compose up -d
 
 变量缺失或越界会在启动时校验失败，规则见 [packages/config/src/index.ts](../packages/config/src/index.ts)。
 
+## 属性内容维护
+
+属性目录是内容数据，位于 [packages/attributes/src/seed](../packages/attributes/src/seed)（`anime-game.ts` 外观/关系/能力/背景，`general.ts` 性格/语言/习惯），字段与校验以 [packages/contracts/src/attributes.ts](../packages/contracts/src/attributes.ts) 为准，聚合与启动期校验见 [packages/attributes/src/curated.ts](../packages/attributes/src/curated.ts)。
+
+新增/修改属性后运行：
+
+```bash
+pnpm --filter @secho/attributes typecheck
+pnpm test -- --project unit packages/attributes
+```
+
+`curated.test.ts` 会校验 id 唯一、冲突/协同引用存在、hard 冲突双向、五档文案格式；server 启动时也会校验目录，失败即启动失败。属性数量与分类只要求覆盖完整分类、总数不低于 70（后续扩充 300-500 时不需要改测试）。
+
 ## 共享内核依赖
 
 `companion-core` 以 vendored tarball 形式放在 [vendor](../vendor/README.md)，安装期不构建；本地与 CI 用 `pnpm verify:vendor` 校验完整性（[ADR 0004](./adr/0004-vendored-companion-core.md)）。升级流程见 [vendor/README.md](../vendor/README.md)。

@@ -1,5 +1,27 @@
-import type { CharacterDto, ConversationDto, MessageDto } from "@secho/contracts";
-import type { CharacterRecord, Conversation, Message } from "./entities.ts";
+import type {
+  CharacterDto,
+  CharacterVersionDto,
+  ConversationDto,
+  MessageDto,
+  PromptSnapshotDetailDto,
+} from "@secho/contracts";
+import type {
+  CharacterRecord,
+  CharacterVersion,
+  Conversation,
+  Message,
+  PromptSnapshot,
+} from "./entities.ts";
+
+export function toCharacterVersionDto(record: CharacterVersion): CharacterVersionDto {
+  return {
+    id: record.id,
+    version: record.version,
+    core: record.core,
+    attributeWeights: record.attributeWeights,
+    createdAt: record.createdAt.toISOString(),
+  };
+}
 
 export function toCharacterDto(record: CharacterRecord): CharacterDto {
   return {
@@ -7,12 +29,7 @@ export function toCharacterDto(record: CharacterRecord): CharacterDto {
     name: record.name,
     nickname: record.nickname,
     visibility: record.visibility,
-    currentVersion: {
-      id: record.currentVersion.id,
-      version: record.currentVersion.version,
-      core: record.currentVersion.core,
-      createdAt: record.currentVersion.createdAt.toISOString(),
-    },
+    currentVersion: toCharacterVersionDto(record.currentVersion),
     createdAt: record.createdAt.toISOString(),
   };
 }
@@ -39,5 +56,18 @@ export function toMessageDto(record: Message): MessageDto {
     content: record.content,
     promptSnapshotId: record.promptSnapshotId,
     createdAt: record.createdAt.toISOString(),
+  };
+}
+
+export function toPromptSnapshotDetailDto(snapshot: PromptSnapshot): PromptSnapshotDetailDto {
+  return {
+    id: snapshot.id,
+    messageId: snapshot.messageId,
+    model: snapshot.model,
+    templateVersion: snapshot.templateVersion,
+    hash: snapshot.hash,
+    tokenCounts: snapshot.tokenCounts,
+    attributePlan: snapshot.attributePlan,
+    createdAt: snapshot.createdAt.toISOString(),
   };
 }

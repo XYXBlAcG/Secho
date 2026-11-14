@@ -18,6 +18,8 @@ function chatServiceErrorStatus(code: ChatServiceError["code"]): number {
   switch (code) {
     case "character_not_found":
     case "conversation_not_found":
+    case "version_not_found":
+    case "snapshot_not_found":
       return 404;
     case "regenerate_target_invalid":
     case "context_budget_exceeded":

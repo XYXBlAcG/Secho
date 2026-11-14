@@ -1,4 +1,6 @@
 import type {
+  AttributeDefinition,
+  AttributePlan,
   LlmProvider,
   LlmRequest,
   LlmStreamResult,
@@ -20,6 +22,7 @@ import type {
   Clock,
   CompiledPrompt,
   ConversationRepository,
+  AddCharacterVersionRecord,
   CreateCharacterRecord,
   CreateConversationRecord,
   IdGenerator,
@@ -31,6 +34,24 @@ import type {
   UnitOfWork,
   UsageRepository,
 } from "../ports.ts";
+
+export const EMPTY_ATTRIBUTE_PLAN: AttributePlan = {
+  templateVersion: "persona-test",
+  selections: [],
+  dropped: [],
+  conflicts: [],
+  synergies: [],
+  categoryBudgets: {
+    appearance: 0,
+    personality: 0,
+    relationship: 0,
+    speech: 0,
+    habit: 0,
+    ability: 0,
+    background: 0,
+  },
+  hash: "test-plan-hash",
+};
 
 const DEFAULT_USAGE: LlmUsage = {
   inputTokens: 12,
@@ -49,6 +70,7 @@ export class InMemoryCharacterRepository implements CharacterRepository {
       characterId: input.id,
       version: 1,
       core: input.core,
+      attributeWeights: input.attributeWeights,
       createdAt: input.createdAt,
     };
     const record: CharacterRecord = {
@@ -66,12 +88,45 @@ export class InMemoryCharacterRepository implements CharacterRepository {
     return record;
   }
 
+  async addVersion(input: AddCharacterVersionRecord): Promise<CharacterRecord> {
+    const character = this.characters.find((item) => item.id === input.characterId);
+    if (!character) throw new Error(`character ${input.characterId} 不存在`);
+    const version: CharacterVersion = {
+      id: input.versionId,
+      characterId: input.characterId,
+      version: character.currentVersion.version + 1,
+      core: input.core,
+      attributeWeights: input.attributeWeights,
+      createdAt: input.createdAt,
+    };
+    this.versions.push(version);
+    character.currentVersionId = version.id;
+    character.currentVersion = version;
+    return character;
+  }
+
+  async activateVersion(characterId: string, versionId: string): Promise<CharacterRecord> {
+    const character = this.characters.find((item) => item.id === characterId);
+    if (!character) throw new Error(`character ${characterId} 不存在`);
+    const version = this.versions.find((item) => item.id === versionId);
+    if (!version) throw new Error(`version ${versionId} 不存在`);
+    character.currentVersionId = version.id;
+    character.currentVersion = version;
+    return character;
+  }
+
   async findById(id: string): Promise<CharacterRecord | null> {
     return this.characters.find((character) => character.id === id) ?? null;
   }
 
   async findVersion(versionId: string): Promise<CharacterVersion | null> {
     return this.versions.find((version) => version.id === versionId) ?? null;
+  }
+
+  async listVersions(characterId: string): Promise<CharacterVersion[]> {
+    return this.versions
+      .filter((version) => version.characterId === characterId)
+      .sort((left, right) => left.version - right.version);
   }
 
   async listByOwner(ownerId: string): Promise<CharacterRecord[]> {
@@ -221,6 +276,7 @@ export class StubPromptComposer implements PromptComposer {
         .join("\n\n"),
       plan,
       templateVersion: this.templateVersion,
+      attributePlan: EMPTY_ATTRIBUTE_PLAN,
     };
   }
 }
@@ -276,6 +332,7 @@ export interface CoreFixture {
   llm: LlmProvider;
   composer: PromptComposer;
   model: ChatModelConfig;
+  attributeDefinitions: AttributeDefinition[];
 }
 
 export function createCoreFixture(
@@ -299,5 +356,6 @@ export function createCoreFixture(
       temperature: 0.8,
       ...overrides.model,
     },
+    attributeDefinitions: [],
   };
 }

@@ -82,6 +82,7 @@ async function createCharacter(
     nickname: null,
     versionId: newId(),
     core,
+    attributeWeights: {},
     createdAt,
   });
 }
@@ -136,6 +137,7 @@ describe("character repository", () => {
       nickname: "满满",
       versionId,
       core,
+      attributeWeights: {},
       createdAt,
     };
     const expected: CharacterRecord = {
@@ -145,7 +147,14 @@ describe("character repository", () => {
       nickname: "满满",
       visibility: "private",
       currentVersionId: versionId,
-      currentVersion: { id: versionId, characterId, version: 1, core, createdAt },
+      currentVersion: {
+        id: versionId,
+        characterId,
+        version: 1,
+        core,
+        attributeWeights: {},
+        createdAt,
+      },
       createdAt,
     };
 
@@ -174,6 +183,7 @@ describe("character repository", () => {
       nickname: null,
       versionId: existing.currentVersionId,
       core,
+      attributeWeights: {},
       createdAt: baseTime,
     });
 
@@ -361,6 +371,7 @@ describe("prompt snapshot repository", () => {
       model: "fake-model",
       templateVersion: "chat-v1",
       plan,
+      attributePlan: null,
       tokenCounts: { prompt: plan.totalTokens, contextWindow: 8192, reservedOutput: 512 },
       hash: plan.hash,
       createdAt: new Date("2026-11-02T00:03:00.000Z"),

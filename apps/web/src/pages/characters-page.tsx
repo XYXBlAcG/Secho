@@ -1,7 +1,7 @@
 import type { CharacterDto } from "@secho/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Navigate, useNavigate } from "react-router";
+import { Link, Navigate, useNavigate } from "react-router";
 import { isUnauthorizedError } from "../lib/api-error.ts";
 import { authClient } from "../lib/auth-client.ts";
 import { useCharacters, useCreateConversation } from "../lib/queries.ts";
@@ -50,14 +50,22 @@ export function CharactersPage() {
             {character.currentVersion.core.description}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => startChat(character.id)}
-          disabled={createConversation.isPending}
-          className="shrink-0 rounded-full bg-accent/10 px-3.5 py-1.5 text-sm text-accent transition-colors hover:bg-accent/20 disabled:opacity-40"
-        >
-          {startingCharacterId === character.id ? "创建中" : "开始聊天"}
-        </button>
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => startChat(character.id)}
+            disabled={createConversation.isPending}
+            className="rounded-full bg-accent/10 px-3.5 py-1.5 text-sm text-accent transition-colors hover:bg-accent/20 disabled:opacity-40"
+          >
+            {startingCharacterId === character.id ? "创建中" : "开始聊天"}
+          </button>
+          <Link
+            to={`/studio/${character.id}`}
+            className="rounded-full px-3 py-1 text-xs text-muted transition-colors hover:bg-panel hover:text-ink"
+          >
+            编辑人设
+          </Link>
+        </div>
       </div>
     </li>
   );

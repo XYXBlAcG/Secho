@@ -16,6 +16,7 @@ function build(fixture: ReturnType<typeof createCoreFixture>) {
       characters: fixture.repositories.characters,
       conversations: fixture.repositories.conversations,
       messages: fixture.repositories.messages,
+      snapshots: fixture.repositories.snapshots,
       ids: fixture.ids,
       clock: fixture.clock,
     }),

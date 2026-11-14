@@ -8,6 +8,13 @@
       "when": 1794645365060,
       "tag": "0000_dark_proteus",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1794654447977,
+      "tag": "0001_mature_medusa",
+      "breakpoints": true
     }
   ]
 }

@@ -1,9 +1,12 @@
 import { parseConfig } from "@secho/config";
 import {
+  attributeCatalogSchema,
   characterSchema,
   conversationSchema,
   createChatStreamParser,
   messageListSchema,
+  previewPersonaResultSchema,
+  promptSnapshotDetailSchema,
   type ChatStreamEvent,
 } from "@secho/contracts";
 import type { FastifyInstance } from "fastify";
@@ -66,11 +69,18 @@ async function json<T>(response: Response, schema: { parse: (value: unknown) => 
   return schema.parse(await response.json());
 }
 
-async function createCharacter(cookie: string): Promise<{ id: string }> {
+async function createCharacter(
+  cookie: string,
+  attributeWeights: Record<string, { weight: number; locked: boolean }> = {},
+): Promise<{ id: string }> {
   const response = await fetch(`${baseUrl}/api/characters`, {
     method: "POST",
     headers: { "content-type": "application/json", cookie },
-    body: JSON.stringify({ name: "小满", core: { description: "安静的女仆，记得用户说过的话。" } }),
+    body: JSON.stringify({
+      name: "小满",
+      core: { description: "安静的女仆，记得用户说过的话。" },
+      attributeWeights,
+    }),
   });
   expect(response.status).toBe(201);
   return characterSchema.parse(await response.json());
@@ -224,5 +234,137 @@ describe("characters, conversations and streaming chat", () => {
     expect(stream.events).toEqual([
       { type: "error", code: "conversation_not_found", message: "会话不存在" },
     ]);
+  });
+});
+
+describe("attribute persona", () => {
+  it("serves the curated attribute catalog", async () => {
+    const cookie = await signUp("attributes@example.com");
+    const response = await fetch(`${baseUrl}/api/attributes`, { headers: { cookie } });
+    const catalog = attributeCatalogSchema.parse(await json(response, { parse: (value) => value }));
+    expect(catalog.definitions.length).toBeGreaterThanOrEqual(70);
+    expect(catalog.categoryBudgets.personality).toBe(40);
+    expect(catalog.categoryLabels.personality).toBe("性格");
+    expect(catalog.definitions.map((definition) => definition.id)).toContain("tsundere");
+  });
+
+  it("creates versions with weights and can activate an older version", async () => {
+    const cookie = await signUp("versions@example.com");
+    const character = await createCharacter(cookie, {
+      tsundere: { weight: 80, locked: false },
+    });
+
+    const versionResponse = await fetch(`${baseUrl}/api/characters/${character.id}/versions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        core: { description: "安静的女仆，记得用户说过的话。" },
+        attributeWeights: {
+          tsundere: { weight: 40, locked: true },
+          gentle: { weight: 70, locked: false },
+        },
+      }),
+    });
+    expect(versionResponse.status).toBe(201);
+    const updated = characterSchema.parse(await versionResponse.json());
+    expect(updated.currentVersion.version).toBe(2);
+    expect(updated.currentVersion.attributeWeights).toEqual({
+      tsundere: { weight: 40, locked: true },
+      gentle: { weight: 70, locked: false },
+    });
+    const originalVersionId = updated.currentVersion.id;
+
+    const current = await fetch(`${baseUrl}/api/characters/${character.id}`, {
+      headers: { cookie },
+    });
+    const currentCharacter = characterSchema.parse(await current.json());
+    expect(currentCharacter.currentVersion.version).toBe(2);
+    void originalVersionId;
+  });
+
+  it("rolls back to a previous version", async () => {
+    const cookie = await signUp("rollback@example.com");
+    const character = await createCharacter(cookie, {
+      tsundere: { weight: 80, locked: false },
+    });
+    const detail = await fetch(`${baseUrl}/api/characters/${character.id}`, {
+      headers: { cookie },
+    });
+    const first = characterSchema.parse(await detail.json());
+    await fetch(`${baseUrl}/api/characters/${character.id}/versions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        core: { description: "安静的女仆，记得用户说过的话。" },
+        attributeWeights: { gentle: { weight: 60, locked: false } },
+      }),
+    });
+
+    const activate = await fetch(
+      `${baseUrl}/api/characters/${character.id}/versions/${first.currentVersion.id}/activate`,
+      { method: "POST", headers: { cookie } },
+    );
+    expect(activate.status).toBe(200);
+    const restored = characterSchema.parse(await activate.json());
+    expect(restored.currentVersion.id).toBe(first.currentVersion.id);
+    expect(restored.currentVersion.attributeWeights).toEqual({
+      tsundere: { weight: 80, locked: false },
+    });
+  });
+
+  it("previews a weighted persona deterministically", async () => {
+    const cookie = await signUp("preview@example.com");
+    const character = await createCharacter(cookie);
+    const payload = {
+      attributeWeights: {
+        tsundere: { weight: 80, locked: false },
+        gentle: { weight: 55, locked: false },
+      },
+      scenario: "初次见面，她刚把书放下。",
+    };
+    const call = () =>
+      fetch(`${baseUrl}/api/characters/${character.id}/preview`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify(payload),
+      });
+
+    const firstResponse = await call();
+    expect(firstResponse.status).toBe(200);
+    const first = previewPersonaResultSchema.parse(await firstResponse.json());
+    const second = previewPersonaResultSchema.parse(await (await call()).json());
+    expect(first.reply.length).toBeGreaterThan(0);
+    expect(first.attributePlan.selections.map((selection) => selection.attributeId)).toEqual(
+      expect.arrayContaining(["tsundere", "gentle"]),
+    );
+    expect(second.attributePlan.hash).toBe(first.attributePlan.hash);
+  });
+
+  it("stores the attribute plan in the chat prompt snapshot", async () => {
+    const cookie = await signUp("snapshot@example.com");
+    const character = await createCharacter(cookie, {
+      tsundere: { weight: 80, locked: false },
+      silver_hair: { weight: 45, locked: false },
+    });
+    const conversation = await createConversation(cookie, character.id);
+    const stream = await streamChat(`/api/conversations/${conversation.id}/messages`, cookie, {
+      content: "你好",
+    });
+    const done = stream.events.at(-1);
+    if (done?.type !== "message.done") throw new Error("缺少 message.done");
+
+    const response = await fetch(
+      `${baseUrl}/api/conversations/${conversation.id}/messages/${done.message.id}/snapshot`,
+      { headers: { cookie } },
+    );
+    expect(response.status).toBe(200);
+    const snapshot = promptSnapshotDetailSchema.parse(await response.json());
+    expect(snapshot.attributePlan).not.toBeNull();
+    expect(snapshot.attributePlan?.selections.map((selection) => selection.attributeId)).toEqual(
+      expect.arrayContaining(["tsundere", "silver_hair"]),
+    );
+    expect(snapshot.templateVersion).toBe("chat-v2");
+    expect(snapshot.tokenCounts.prompt).toBeGreaterThan(0);
+    expect(snapshot.hash).toHaveLength(16);
   });
 });

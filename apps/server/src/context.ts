@@ -1,13 +1,20 @@
 import type { AppConfig } from "@secho/config";
-import type { LlmProvider } from "@secho/contracts";
+import type { AttributeCatalogDto, LlmProvider } from "@secho/contracts";
 import type { PromptComposer, Repositories, UnitOfWork } from "@secho/core";
 import {
   CharacterService,
   ChatService,
   ConversationService,
+  PersonaPreviewService,
   createIdGenerator,
   createSystemClock,
 } from "@secho/core";
+import {
+  ATTRIBUTE_CATEGORY_LABELS,
+  DEFAULT_CATEGORY_BUDGETS,
+  curatedAttributes,
+  validateAttributeDefinitions,
+} from "@secho/attributes";
 import { createDatabase, createRepositories, createUnitOfWork } from "@secho/db";
 import type { DatabaseHandle } from "@secho/db";
 import { ChatPromptComposer, createLlmProvider } from "@secho/llm";
@@ -26,12 +33,15 @@ export interface AppContext {
     characters: CharacterService;
     conversations: ConversationService;
     chat: ChatService;
+    preview: PersonaPreviewService;
   };
+  attributeCatalog: AttributeCatalogDto;
   ping: () => Promise<void>;
   close: () => Promise<void>;
 }
 
 export function createAppContext(config: AppConfig): AppContext {
+  validateAttributeDefinitions(curatedAttributes);
   const database = createDatabase(config.databaseUrl);
   const repositories = createRepositories(database.db);
   const unitOfWork = createUnitOfWork(database.db);
@@ -39,6 +49,13 @@ export function createAppContext(config: AppConfig): AppContext {
   const ids = createIdGenerator();
   const llm = createLlmProvider(config.llm);
   const composer = new ChatPromptComposer();
+  const model = {
+    model: config.llm.model,
+    contextWindow: config.llm.contextWindow,
+    reservedOutput: config.llm.reservedOutput,
+    maxOutputTokens: config.llm.maxOutputTokens,
+    temperature: config.llm.temperature,
+  };
   const chat = new ChatService({
     repositories,
     unitOfWork,
@@ -46,13 +63,16 @@ export function createAppContext(config: AppConfig): AppContext {
     clock,
     llm,
     composer,
-    model: {
-      model: config.llm.model,
-      contextWindow: config.llm.contextWindow,
-      reservedOutput: config.llm.reservedOutput,
-      maxOutputTokens: config.llm.maxOutputTokens,
-      temperature: config.llm.temperature,
-    },
+    model,
+    attributeDefinitions: curatedAttributes,
+  });
+  const preview = new PersonaPreviewService({
+    characters: repositories.characters,
+    composer,
+    llm,
+    attributeDefinitions: curatedAttributes,
+    model,
+    clock,
   });
   return {
     config,
@@ -68,10 +88,17 @@ export function createAppContext(config: AppConfig): AppContext {
         characters: repositories.characters,
         conversations: repositories.conversations,
         messages: repositories.messages,
+        snapshots: repositories.snapshots,
         ids,
         clock,
       }),
       chat,
+      preview,
+    },
+    attributeCatalog: {
+      definitions: curatedAttributes,
+      categoryBudgets: DEFAULT_CATEGORY_BUDGETS,
+      categoryLabels: ATTRIBUTE_CATEGORY_LABELS,
     },
     ping: async () => {
       await database.pool.query("select 1");

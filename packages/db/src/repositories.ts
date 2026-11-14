@@ -4,6 +4,7 @@ import type {
   CharacterVersion,
   Conversation,
   ConversationRepository,
+  AddCharacterVersionRecord,
   CreateCharacterRecord,
   CreateConversationRecord,
   Message,
@@ -51,6 +52,7 @@ function toCharacterVersion(row: CharacterVersionRow): CharacterVersion {
     characterId: row.characterId,
     version: row.version,
     core: row.core,
+    attributeWeights: row.attributeWeights,
     createdAt: row.createdAt,
   };
 }
@@ -102,6 +104,7 @@ function toPromptSnapshot(row: PromptSnapshotRow): PromptSnapshot {
     model: row.model,
     templateVersion: row.templateVersion,
     plan: row.plan,
+    attributePlan: row.attributePlan,
     tokenCounts: row.tokenCounts,
     hash: row.hash,
     createdAt: row.createdAt,
@@ -121,6 +124,7 @@ class PostgresCharacterRepository implements CharacterRepository {
       characterId: input.id,
       version: 1,
       core: input.core,
+      attributeWeights: input.attributeWeights,
       createdAt: input.createdAt,
     };
     await this.db.transaction(async (tx) => {
@@ -138,6 +142,7 @@ class PostgresCharacterRepository implements CharacterRepository {
         characterId: input.id,
         version: 1,
         core: input.core,
+        attributeWeights: input.attributeWeights,
         createdBy: input.ownerId,
         createdAt: input.createdAt,
       });
@@ -154,6 +159,60 @@ class PostgresCharacterRepository implements CharacterRepository {
     };
   }
 
+  async addVersion(input: AddCharacterVersionRecord): Promise<CharacterRecord> {
+    return this.db.transaction(async (tx) => {
+      const characterRows = await tx
+        .select()
+        .from(characters)
+        .where(eq(characters.id, input.characterId))
+        .limit(1);
+      const character = characterRows[0];
+      if (!character) throw new Error(`character ${input.characterId} 不存在`);
+      const maxRows = await tx
+        .select({ version: sql<number>`coalesce(max(${characterVersions.version}), 0)` })
+        .from(characterVersions)
+        .where(eq(characterVersions.characterId, input.characterId));
+      const nextVersion = (maxRows[0]?.version ?? 0) + 1;
+      const versionRow = {
+        id: input.versionId,
+        characterId: input.characterId,
+        version: nextVersion,
+        core: input.core,
+        attributeWeights: input.attributeWeights,
+        sourceCard: {},
+        createdBy: input.createdBy,
+        createdAt: input.createdAt,
+      };
+      await tx.insert(characterVersions).values(versionRow);
+      await tx
+        .update(characters)
+        .set({ currentVersionId: input.versionId })
+        .where(eq(characters.id, input.characterId));
+      return toCharacterRecord({ ...character, currentVersionId: input.versionId }, versionRow);
+    });
+  }
+
+  async activateVersion(characterId: string, versionId: string): Promise<CharacterRecord> {
+    return this.db.transaction(async (tx) => {
+      const versionRows = await tx
+        .select()
+        .from(characterVersions)
+        .where(eq(characterVersions.id, versionId))
+        .limit(1);
+      const version = versionRows[0];
+      if (!version || version.characterId !== characterId)
+        throw new Error(`version ${versionId} 不属于 character ${characterId}`);
+      const updatedRows = await tx
+        .update(characters)
+        .set({ currentVersionId: versionId })
+        .where(eq(characters.id, characterId))
+        .returning();
+      const character = updatedRows[0];
+      if (!character) throw new Error(`character ${characterId} 不存在`);
+      return toCharacterRecord(character, version);
+    });
+  }
+
   async findById(id: string): Promise<CharacterRecord | null> {
     const rows = await this.db
       .select({ character: characters, version: characterVersions })
@@ -163,6 +222,15 @@ class PostgresCharacterRepository implements CharacterRepository {
       .limit(1);
     const row = rows[0];
     return row ? toCharacterRecord(row.character, row.version) : null;
+  }
+
+  async listVersions(characterId: string): Promise<CharacterVersion[]> {
+    const rows = await this.db
+      .select()
+      .from(characterVersions)
+      .where(eq(characterVersions.characterId, characterId))
+      .orderBy(asc(characterVersions.version));
+    return rows.map(toCharacterVersion);
   }
 
   async findVersion(versionId: string): Promise<CharacterVersion | null> {
@@ -306,6 +374,7 @@ class PostgresPromptSnapshotRepository implements PromptSnapshotRepository {
       model: snapshot.model,
       templateVersion: snapshot.templateVersion,
       plan: snapshot.plan,
+      attributePlan: snapshot.attributePlan,
       tokenCounts: snapshot.tokenCounts,
       hash: snapshot.hash,
       createdAt: snapshot.createdAt,

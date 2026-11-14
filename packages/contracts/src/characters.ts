@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  attributeDefinitionsSchema,
+  attributePlanSchema,
+  attributeWeightsSchema,
+} from "./attributes.ts";
 
 export const characterVisibilitySchema = z.enum(["private", "public"]);
 
@@ -15,6 +20,7 @@ export const createCharacterInputSchema = z.object({
   name: z.string().trim().min(1).max(64),
   nickname: z.string().trim().min(1).max(64).optional(),
   core: characterCoreSchema,
+  attributeWeights: attributeWeightsSchema.optional(),
 });
 export type CreateCharacterInput = z.infer<typeof createCharacterInputSchema>;
 
@@ -22,6 +28,7 @@ export const characterVersionSchema = z.object({
   id: z.uuid(),
   version: z.number().int().positive(),
   core: characterCoreSchema,
+  attributeWeights: attributeWeightsSchema,
   createdAt: z.iso.datetime(),
 });
 export type CharacterVersionDto = z.infer<typeof characterVersionSchema>;
@@ -36,5 +43,33 @@ export const characterSchema = z.object({
 });
 export type CharacterDto = z.infer<typeof characterSchema>;
 
+export const characterVersionListSchema = z.array(characterVersionSchema);
+export type CharacterVersionListDto = z.infer<typeof characterVersionListSchema>;
+
 export const characterListSchema = z.array(characterSchema);
 export type CharacterListDto = z.infer<typeof characterListSchema>;
+
+export const updateCharacterVersionInputSchema = z.object({
+  core: characterCoreSchema,
+  attributeWeights: attributeWeightsSchema,
+});
+export type UpdateCharacterVersionInput = z.infer<typeof updateCharacterVersionInputSchema>;
+
+export const attributeCatalogSchema = z.object({
+  definitions: attributeDefinitionsSchema,
+  categoryBudgets: z.record(z.string(), z.number()),
+  categoryLabels: z.record(z.string(), z.string()),
+});
+export type AttributeCatalogDto = z.infer<typeof attributeCatalogSchema>;
+
+export const previewPersonaInputSchema = z.object({
+  attributeWeights: attributeWeightsSchema,
+  scenario: z.string().trim().min(1).max(200).optional(),
+});
+export type PreviewPersonaInput = z.infer<typeof previewPersonaInputSchema>;
+
+export const previewPersonaResultSchema = z.object({
+  attributePlan: attributePlanSchema,
+  reply: z.string(),
+});
+export type PreviewPersonaResult = z.infer<typeof previewPersonaResultSchema>;

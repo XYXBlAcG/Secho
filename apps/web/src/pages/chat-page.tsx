@@ -8,6 +8,7 @@ import { authClient } from "../lib/auth-client.ts";
 import { queryKeys, useConversationOverview, useMessages } from "../lib/queries.ts";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
+import { MessageSnapshotDrawer } from "../components/message-snapshot-drawer.tsx";
 
 const EMPTY_MESSAGES: MessageDto[] = [];
 
@@ -27,6 +28,7 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
   const [streaming, setStreaming] = useState(false);
   const [typing, setTyping] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [snapshotMessageId, setSnapshotMessageId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const messagesKey = queryKeys.messages(conversationId);
@@ -165,6 +167,10 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
     [],
   );
 
+  useEffect(() => {
+    setSnapshotMessageId(null);
+  }, [conversationId]);
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     void send();
@@ -217,7 +223,11 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
           ) : (
             <>
               {messages.map((message) => (
-                <MessageBubble key={message.id} message={message} />
+                <MessageBubble
+                  key={message.id}
+                  message={message}
+                  onShowSnapshot={setSnapshotMessageId}
+                />
               ))}
               {typing && <TypingBubble />}
               {canRegenerate && (
@@ -278,11 +288,23 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
           </form>
         </div>
       )}
+
+      <MessageSnapshotDrawer
+        conversationId={conversationId}
+        messageId={snapshotMessageId}
+        onClose={() => setSnapshotMessageId(null)}
+      />
     </main>
   );
 }
 
-function MessageBubble({ message }: { message: MessageDto }) {
+function MessageBubble({
+  message,
+  onShowSnapshot,
+}: {
+  message: MessageDto;
+  onShowSnapshot: (messageId: string) => void;
+}) {
   if (message.senderType === "user") {
     return (
       <div className="max-w-[85%] self-end whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-accent px-3.5 py-2 text-[15px] leading-relaxed text-canvas">
@@ -294,8 +316,19 @@ function MessageBubble({ message }: { message: MessageDto }) {
     return <div className="self-center text-xs text-muted">{message.content}</div>;
   }
   return (
-    <div className="max-w-[85%] self-start whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-panel px-3.5 py-2 text-[15px] leading-relaxed text-ink">
-      {message.content.length > 0 ? message.content : <LoadingDots className="py-1 text-muted" />}
+    <div className="flex max-w-[85%] flex-col gap-1 self-start">
+      <div className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-panel px-3.5 py-2 text-[15px] leading-relaxed text-ink">
+        {message.content.length > 0 ? message.content : <LoadingDots className="py-1 text-muted" />}
+      </div>
+      {message.promptSnapshotId !== null && (
+        <button
+          type="button"
+          onClick={() => onShowSnapshot(message.id)}
+          className="self-start px-1 text-[11px] text-muted/50 transition-colors hover:text-muted"
+        >
+          详情
+        </button>
+      )}
     </div>
   );
 }

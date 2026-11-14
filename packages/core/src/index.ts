@@ -6,3 +6,4 @@ export * from "./entities.ts";
 export * from "./errors.ts";
 export * from "./ids.ts";
 export * from "./ports.ts";
+export * from "./persona-preview-service.ts";

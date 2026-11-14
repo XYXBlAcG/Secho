@@ -1,0 +1,175 @@
+import { useEffect } from "react";
+import { Navigate } from "react-router";
+import { isUnauthorizedError } from "../lib/api-error.ts";
+import { groupSelectionsByCategory } from "../lib/persona.ts";
+import { useAttributeCatalog, useMessageSnapshot } from "../lib/queries.ts";
+import { ErrorBar } from "./error-bar.tsx";
+import { LoadingDots } from "./loading-dots.tsx";
+
+interface MessageSnapshotDrawerProps {
+  conversationId: string;
+  messageId: string | null;
+  onClose: () => void;
+}
+
+export function MessageSnapshotDrawer({
+  conversationId,
+  messageId,
+  onClose,
+}: MessageSnapshotDrawerProps) {
+  useEffect(() => {
+    if (messageId === null) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [messageId, onClose]);
+
+  if (messageId === null) return null;
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-40 flex items-end justify-end">
+      <aside
+        role="dialog"
+        aria-label="消息详情"
+        className="pointer-events-auto flex max-h-[78dvh] w-full flex-col overflow-y-auto rounded-t-2xl bg-panel shadow-2xl shadow-black/40 sm:h-full sm:max-h-none sm:w-[420px] sm:rounded-none sm:rounded-l-2xl"
+      >
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-panel/95 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-2 backdrop-blur-sm">
+          <p className="text-sm font-medium text-ink">消息详情</p>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭详情"
+            className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-canvas/60 hover:text-ink"
+          >
+            ×
+          </button>
+        </div>
+        <SnapshotPanel conversationId={conversationId} messageId={messageId} />
+      </aside>
+    </div>
+  );
+}
+
+function SnapshotPanel({
+  conversationId,
+  messageId,
+}: {
+  conversationId: string;
+  messageId: string;
+}) {
+  const snapshot = useMessageSnapshot(conversationId, messageId);
+  const catalog = useAttributeCatalog();
+
+  if (isUnauthorizedError(snapshot.error)) return <Navigate to="/login" replace />;
+
+  if (snapshot.isPending) {
+    return (
+      <div className="flex flex-1 items-center justify-center py-20 text-muted">
+        <LoadingDots />
+      </div>
+    );
+  }
+
+  if (snapshot.error !== null) {
+    return (
+      <div className="p-4">
+        <ErrorBar
+          message={snapshot.error.message}
+          action="重试"
+          onAction={() => {
+            void snapshot.refetch();
+          }}
+        />
+      </div>
+    );
+  }
+
+  const detail = snapshot.data;
+  const plan = detail.attributePlan;
+  const groups = groupSelectionsByCategory(
+    plan?.selections ?? [],
+    catalog.data?.categoryLabels ?? {},
+  );
+  const softConflicts = plan?.conflicts.filter((conflict) => conflict.kind === "soft") ?? [];
+  const promptRatio =
+    detail.tokenCounts.contextWindow > 0
+      ? Math.min(
+          100,
+          Math.round((detail.tokenCounts.prompt / detail.tokenCounts.contextWindow) * 100),
+        )
+      : 0;
+
+  return (
+    <div className="flex flex-col gap-5 px-4 pb-6 pt-2">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+        <dt className="text-muted">模型</dt>
+        <dd className="break-all text-ink/90">{detail.model}</dd>
+        <dt className="text-muted">模板版本</dt>
+        <dd className="break-all text-ink/90">{detail.templateVersion}</dd>
+        <dt className="text-muted">快照哈希</dt>
+        <dd className="break-all font-mono text-[11px] text-ink/70">{detail.hash}</dd>
+      </dl>
+
+      <section aria-label="Token 分布" className="flex flex-col gap-2">
+        <div className="flex items-baseline justify-between text-xs">
+          <span className="text-muted">Prompt</span>
+          <span className="tabular-nums text-ink/90">{detail.tokenCounts.prompt} tok</span>
+        </div>
+        <div className="h-1 overflow-hidden rounded-full bg-canvas/70">
+          <div className="h-full rounded-full bg-accent/70" style={{ width: `${promptRatio}%` }} />
+        </div>
+        <div className="flex items-baseline justify-between text-[11px] text-muted">
+          <span>上下文 {detail.tokenCounts.contextWindow}</span>
+          <span>预留输出 {detail.tokenCounts.reservedOutput}</span>
+        </div>
+      </section>
+
+      <section aria-label="属性计划" className="flex flex-col gap-2">
+        <p className="text-[11px] text-muted">属性</p>
+        {plan === null ? (
+          <p className="text-sm text-muted">该消息没有属性快照</p>
+        ) : plan.selections.length === 0 ? (
+          <p className="text-sm text-muted">本次没有入选属性</p>
+        ) : (
+          <>
+            {groups.map((group) => (
+              <div key={group.category} className="flex flex-col gap-1">
+                <p className="text-[11px] text-muted">{group.label}</p>
+                <ul className="flex flex-col gap-1">
+                  {group.items.map((item) => (
+                    <li
+                      key={item.attributeId}
+                      className="flex items-baseline justify-between gap-3 rounded-xl bg-canvas/50 px-2.5 py-1.5"
+                    >
+                      <span className="shrink-0 text-xs text-ink/90">{item.name}</span>
+                      <span className="text-right text-[11px] leading-snug text-muted">
+                        {item.bandText}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            {softConflicts.length > 0 && (
+              <ul className="flex flex-col gap-1">
+                {softConflicts.map((conflict) => (
+                  <li
+                    key={conflict.attributes.join("-")}
+                    className="text-[11px] leading-snug text-accent/80"
+                  >
+                    {conflict.note}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {plan.dropped.length > 0 && (
+              <p className="text-[11px] text-muted">已裁剪 {plan.dropped.length} 项</p>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

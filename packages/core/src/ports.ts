@@ -1,4 +1,11 @@
-import type { CharacterCore, LlmProvider, PromptPlan } from "@secho/contracts";
+import type {
+  AttributeDefinition,
+  AttributePlan,
+  AttributeWeights,
+  CharacterCore,
+  LlmProvider,
+  PromptPlan,
+} from "@secho/contracts";
 import type {
   CharacterRecord,
   CharacterVersion,
@@ -16,13 +23,26 @@ export interface CreateCharacterRecord {
   nickname: string | null;
   versionId: string;
   core: CharacterCore;
+  attributeWeights: AttributeWeights;
+  createdAt: Date;
+}
+
+export interface AddCharacterVersionRecord {
+  characterId: string;
+  versionId: string;
+  core: CharacterCore;
+  attributeWeights: AttributeWeights;
+  createdBy: string;
   createdAt: Date;
 }
 
 export interface CharacterRepository {
   createWithVersion(input: CreateCharacterRecord): Promise<CharacterRecord>;
+  addVersion(input: AddCharacterVersionRecord): Promise<CharacterRecord>;
+  activateVersion(characterId: string, versionId: string): Promise<CharacterRecord>;
   findById(id: string): Promise<CharacterRecord | null>;
   findVersion(versionId: string): Promise<CharacterVersion | null>;
+  listVersions(characterId: string): Promise<CharacterVersion[]>;
   listByOwner(ownerId: string): Promise<CharacterRecord[]>;
 }
 
@@ -72,6 +92,7 @@ export interface UnitOfWork {
 
 export interface PromptComposeInput {
   character: CharacterRecord;
+  attributeDefinitions: AttributeDefinition[];
   history: Message[];
   currentMessage: Message;
   model: string;
@@ -83,6 +104,7 @@ export interface CompiledPrompt {
   system: string;
   plan: PromptPlan;
   templateVersion: string;
+  attributePlan: AttributePlan;
 }
 
 export interface PromptComposer {
@@ -113,4 +135,5 @@ export interface ServiceDependencies {
   llm: LlmProvider;
   composer: PromptComposer;
   model: ChatModelConfig;
+  attributeDefinitions: AttributeDefinition[];
 }

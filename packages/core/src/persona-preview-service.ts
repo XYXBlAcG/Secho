@@ -1,0 +1,68 @@
+import type {
+  AttributeDefinition,
+  LlmProvider,
+  PreviewPersonaInput,
+  PreviewPersonaResult,
+} from "@secho/contracts";
+import { ChatServiceError } from "./errors.ts";
+import type { CharacterRecord, CharacterVersion } from "./entities.ts";
+import type { CharacterRepository, ChatModelConfig, Clock, PromptComposer } from "./ports.ts";
+
+export interface PersonaPreviewDependencies {
+  characters: CharacterRepository;
+  composer: PromptComposer;
+  llm: LlmProvider;
+  attributeDefinitions: AttributeDefinition[];
+  model: ChatModelConfig;
+  clock: Clock;
+}
+
+export class PersonaPreviewService {
+  private readonly deps: PersonaPreviewDependencies;
+
+  constructor(deps: PersonaPreviewDependencies) {
+    this.deps = deps;
+  }
+
+  async preview(
+    ownerId: string,
+    characterId: string,
+    input: PreviewPersonaInput,
+  ): Promise<PreviewPersonaResult> {
+    const character = await this.deps.characters.findById(characterId);
+    if (!character || character.ownerId !== ownerId)
+      throw new ChatServiceError("character_not_found", "角色不存在");
+    const version = await this.deps.characters.findVersion(character.currentVersionId);
+    if (!version || version.characterId !== characterId)
+      throw new ChatServiceError("version_not_found", "角色版本不存在");
+    const scenario = input.scenario ?? "你好，初次见面。";
+    const draftVersion: CharacterVersion = { ...version, attributeWeights: input.attributeWeights };
+    const draftCharacter: CharacterRecord = { ...character, currentVersion: draftVersion };
+    const compiled = this.deps.composer.compose({
+      character: draftCharacter,
+      attributeDefinitions: this.deps.attributeDefinitions,
+      history: [],
+      currentMessage: {
+        id: "preview-message",
+        conversationId: "preview",
+        parentId: null,
+        senderType: "user",
+        senderId: ownerId,
+        content: scenario,
+        promptSnapshotId: null,
+        createdAt: this.deps.clock.now(),
+      },
+      model: this.deps.model.model,
+      contextWindow: this.deps.model.contextWindow,
+      reservedOutput: this.deps.model.reservedOutput,
+    });
+    const result = await this.deps.llm.generateText({
+      model: this.deps.model.model,
+      system: compiled.system,
+      messages: [{ role: "user", content: scenario }],
+      temperature: this.deps.model.temperature,
+      maxOutputTokens: 160,
+    });
+    return { attributePlan: compiled.attributePlan, reply: result.text.trim() };
+  }
+}
