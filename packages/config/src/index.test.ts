@@ -39,9 +39,7 @@ describe("parseConfig", () => {
   });
 
   it("requires a base url for non fake providers", () => {
-    expect(() => parseConfig({ ...baseEnv, LLM_PROVIDER: "ollama" })).toThrow(
-      /LLM_BASE_URL/,
-    );
+    expect(() => parseConfig({ ...baseEnv, LLM_PROVIDER: "ollama" })).toThrow(/LLM_BASE_URL/);
     expect(() =>
       parseConfig({ ...baseEnv, LLM_PROVIDER: "openai-compatible", LLM_BASE_URL: "http://x" }),
     ).toThrow(/LLM_API_KEY/);

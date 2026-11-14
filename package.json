@@ -7,7 +7,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "dev": "pnpm db:migrate && pnpm --parallel --filter @chatbot/server --filter @chatbot/web --filter @chatbot/worker dev",
+    "dev": "pnpm db:migrate && pnpm -r --parallel --filter @chatbot/server --filter @chatbot/web --filter @chatbot/worker run dev",
     "build": "pnpm typecheck && pnpm --filter @chatbot/web build",
     "typecheck": "pnpm -r --parallel typecheck",
     "lint": "eslint .",

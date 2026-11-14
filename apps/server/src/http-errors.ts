@@ -1,0 +1,45 @@
+import type { ApiError, ApiErrorCode } from "@chatbot/contracts";
+import { ChatServiceError } from "@chatbot/core";
+import { ZodError } from "zod";
+
+export class HttpError extends Error {
+  readonly status: number;
+  readonly code: ApiErrorCode;
+
+  constructor(status: number, code: ApiErrorCode, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.name = "HttpError";
+  }
+}
+
+function chatServiceErrorStatus(code: ChatServiceError["code"]): number {
+  switch (code) {
+    case "character_not_found":
+    case "conversation_not_found":
+      return 404;
+    case "regenerate_target_invalid":
+    case "context_budget_exceeded":
+      return 400;
+  }
+}
+
+export function toApiError(error: unknown): { status: number; body: ApiError } {
+  if (error instanceof HttpError)
+    return { status: error.status, body: { code: error.code, message: error.message } };
+  if (error instanceof ChatServiceError)
+    return {
+      status: chatServiceErrorStatus(error.code),
+      body: {
+        code: chatServiceErrorStatus(error.code) === 404 ? "not_found" : "bad_request",
+        message: error.message,
+      },
+    };
+  if (error instanceof ZodError)
+    return {
+      status: 400,
+      body: { code: "bad_request", message: error.issues[0]?.message ?? "请求参数无效" },
+    };
+  return { status: 500, body: { code: "internal", message: "服务器内部错误" } };
+}

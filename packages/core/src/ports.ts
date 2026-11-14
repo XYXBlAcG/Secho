@@ -1,8 +1,4 @@
-import type {
-  CharacterCore,
-  LlmProvider,
-  PromptPlan,
-} from "@chatbot/contracts";
+import type { CharacterCore, LlmProvider, PromptPlan } from "@chatbot/contracts";
 import type {
   CharacterRecord,
   CharacterVersion,

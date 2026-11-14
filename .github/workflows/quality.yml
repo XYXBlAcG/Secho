@@ -1,0 +1,55 @@
+name: quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: chatbot
+          POSTGRES_PASSWORD: chatbot
+          POSTGRES_DB: chatbot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U chatbot -d chatbot"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm --filter @chatbot/web build
+      - run: psql postgres://chatbot:chatbot@localhost:5432/chatbot -c "CREATE DATABASE chatbot_test"
+      - run: pnpm test:integration
+        env:
+          DATABASE_URL: postgres://chatbot:chatbot@localhost:5432/chatbot
+          TEST_DATABASE_URL: postgres://chatbot:chatbot@localhost:5432/chatbot_test
+          BETTER_AUTH_SECRET: ci-only-secret-0123456789abcdefghijklmnop
+          BETTER_AUTH_URL: http://localhost:3000
+          WEB_ORIGINS: http://localhost:3000

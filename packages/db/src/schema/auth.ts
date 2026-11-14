@@ -8,7 +8,9 @@ export const users = pgTable("users", {
   image: text("image"),
   timezone: text("timezone").default("UTC").notNull(),
   locale: text("locale").default("zh-CN").notNull(),
-  role: text("role", { enum: ["user", "admin"] }).default("user").notNull(),
+  role: text("role", { enum: ["user", "admin"] })
+    .default("user")
+    .notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

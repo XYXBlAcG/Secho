@@ -1,5 +1,14 @@
 import type { CharacterCore } from "@chatbot/contracts";
-import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { users } from "./auth.ts";
 
 export const characters = pgTable(
@@ -11,7 +20,9 @@ export const characters = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     nickname: text("nickname"),
-    visibility: text("visibility", { enum: ["private", "public"] }).default("private").notNull(),
+    visibility: text("visibility", { enum: ["private", "public"] })
+      .default("private")
+      .notNull(),
     currentVersionId: uuid("current_version_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },

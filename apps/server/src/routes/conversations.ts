@@ -1,0 +1,38 @@
+import { createConversationInputSchema } from "@chatbot/contracts";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import type { AppContext } from "../context.ts";
+import { parseBody, parseParams } from "../parsers.ts";
+import { authenticate } from "../session.ts";
+
+const conversationParamsSchema = z.object({ id: z.uuid() });
+
+export function registerConversationRoutes(app: FastifyInstance, context: AppContext): void {
+  app.get("/api/conversations", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    return context.services.conversations.list(user.id);
+  });
+
+  app.post("/api/conversations", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const input = parseBody(request, createConversationInputSchema);
+    const conversation = await context.services.conversations.create(user.id, input);
+    return reply.code(201).send(conversation);
+  });
+
+  app.get("/api/conversations/:id", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, conversationParamsSchema);
+    return context.services.conversations.get(user.id, id);
+  });
+
+  app.get("/api/conversations/:id/messages", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, conversationParamsSchema);
+    return context.services.conversations.listMessages(user.id, id);
+  });
+}

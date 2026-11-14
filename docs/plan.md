@@ -1,6 +1,6 @@
 # ChatBot 实施计划
 
-> 状态：待评审  
+> 状态：执行中（M0 已交付，2026-11-14）  
 > 日期：2026-11-14  
 > 范围：产品定位、关键设计、技术架构、数据模型、共享内核、联合开发、里程碑、验收与风险  
 > 共享内核：`companion-core`（与 OnlineBGClient 的 AI 桌搭子共用）  
@@ -20,31 +20,31 @@ SillyTavern 的价值在角色卡生态、提示词控制、世界书和群聊�
 
 ### 0.1 六个诉求与实现抓手
 
-| 诉求 | 产品答案 | 技术抓手 | 里程碑 |
-| --- | --- | --- | --- |
-| 列举属性、自由调比例 | 属性工坊 | `AttributeDefinition` + `PersonaCompiler` | M1 |
-| 对话中调整性格 | 双层人格：基础人格 + 关系中的人格 | `TraitEvidence` + `TraitUpdate` + 有界漂移 | M2 |
-| 了解用户后主动对话 | 关系驱动的主动引擎 | 记忆流 + `ProactivePolicy` + 价值评分 | M3 |
-| Telegram 随时聊 | 原生 Bot Gateway | grammY + Webhook 队列 + 多租户路由 | M3 |
-| 多角色群聊/后宫 | 多角色舞台 | `Scene` + Turn Director + 知识隔离 | M4 |
-| 角色变 Agent 管 GitHub | 超级 Agent | Supervisor + 子代理 + 持久化工作流 + Octokit | M5 |
+| 诉求                   | 产品答案                          | 技术抓手                                     | 里程碑 |
+| ---------------------- | --------------------------------- | -------------------------------------------- | ------ |
+| 列举属性、自由调比例   | 属性工坊                          | `AttributeDefinition` + `PersonaCompiler`    | M1     |
+| 对话中调整性格         | 双层人格：基础人格 + 关系中的人格 | `TraitEvidence` + `TraitUpdate` + 有界漂移   | M2     |
+| 了解用户后主动对话     | 关系驱动的主动引擎                | 记忆流 + `ProactivePolicy` + 价值评分        | M3     |
+| Telegram 随时聊        | 原生 Bot Gateway                  | grammY + Webhook 队列 + 多租户路由           | M3     |
+| 多角色群聊/后宫        | 多角色舞台                        | `Scene` + Turn Director + 知识隔离           | M4     |
+| 角色变 Agent 管 GitHub | 超级 Agent                        | Supervisor + 子代理 + 持久化工作流 + Octokit | M5     |
 
 ### 0.2 关键技术决策
 
-| 决策 | 选择 | 理由 |
-| --- | --- | --- |
-| 是否 fork SillyTavern | 否，从零构建，只兼容角色卡规范 | ST 是 AGPL、单机文件架构；fork 会把我们锁进它的提示词和数据模型 |
-| 语言与仓库 | TypeScript strict + pnpm monorepo | Web、Bot、Agent、共享类型同语言；降低跨端契约成本 |
-| API | Fastify | 成熟、插件化、SSE/Webhook 支持好；比 NestJS 轻，比 Hono 更适合长驻 Node 服务 |
-| 数据库 | PostgreSQL + pgvector | 关系、事件、向量、队列统一在一个备份/事务边界内 |
-| 队列 | pg-boss | 不引入 Redis；事务型业务用 Postgres 队列足够，后期再按需加 Redis |
-| LLM 层 | Vercel AI SDK v7 | 提供商无关、流式/结构化输出/工具循环/子代理/审批齐全 |
-| Telegram | grammY | TypeScript 类型最好，中间件、会话、限流插件完整 |
-| GitHub | GitHub App + Octokit | 细粒度权限、短期安装令牌、Webhook；MCP 作为可选扩展 |
-| 前端 | React + Vite + TanStack + Tailwind | 工作室型 SPA，不需要 SSR；聊天流式与状态管理简单 |
-| Agent 编排 | AI SDK `ToolLoopAgent` + 自有持久化任务状态机 | 核心链路不依赖 RC 框架；eve 作为对照与可选适配 |
-| 人格模型 | 基础人格与关系人格分离，追加式证据账本 | 可回滚、可解释、可评估，避免“越聊越像用户” |
-| 共享内核 | `companion-core` 独立包/仓库 | 与 OnlineBGClient 的 AI 桌搭子复用 PromptPlan/LlmPort/Policy/sanitize/eval，避免两套实现 |
+| 决策                  | 选择                                          | 理由                                                                                     |
+| --------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 是否 fork SillyTavern | 否，从零构建，只兼容角色卡规范                | ST 是 AGPL、单机文件架构；fork 会把我们锁进它的提示词和数据模型                          |
+| 语言与仓库            | TypeScript strict + pnpm monorepo             | Web、Bot、Agent、共享类型同语言；降低跨端契约成本                                        |
+| API                   | Fastify                                       | 成熟、插件化、SSE/Webhook 支持好；比 NestJS 轻，比 Hono 更适合长驻 Node 服务             |
+| 数据库                | PostgreSQL + pgvector                         | 关系、事件、向量、队列统一在一个备份/事务边界内                                          |
+| 队列                  | pg-boss                                       | 不引入 Redis；事务型业务用 Postgres 队列足够，后期再按需加 Redis                         |
+| LLM 层                | Vercel AI SDK v7                              | 提供商无关、流式/结构化输出/工具循环/子代理/审批齐全                                     |
+| Telegram              | grammY                                        | TypeScript 类型最好，中间件、会话、限流插件完整                                          |
+| GitHub                | GitHub App + Octokit                          | 细粒度权限、短期安装令牌、Webhook；MCP 作为可选扩展                                      |
+| 前端                  | React + Vite + TanStack + Tailwind            | 工作室型 SPA，不需要 SSR；聊天流式与状态管理简单                                         |
+| Agent 编排            | AI SDK `ToolLoopAgent` + 自有持久化任务状态机 | 核心链路不依赖 RC 框架；eve 作为对照与可选适配                                           |
+| 人格模型              | 基础人格与关系人格分离，追加式证据账本        | 可回滚、可解释、可评估，避免“越聊越像用户”                                               |
+| 共享内核              | `companion-core` 独立包/仓库                  | 与 OnlineBGClient 的 AI 桌搭子复用 PromptPlan/LlmPort/Policy/sanitize/eval，避免两套实现 |
 
 ### 0.3 分期判断
 
@@ -80,28 +80,28 @@ MVP 不是“六个功能都做一点”；首个可发布版本（v0.3）= **M1
 
 它的核心机制值得研究：
 
-| 机制 | SillyTavern 的做法 | 对我们的启示 |
-| --- | --- | --- |
-| 角色卡 | 角色卡是提示词集合；V2/V3 规范定义字段、内嵌世界书、扩展字段 | 角色卡是导入/导出的生态入口，不应是我们的内部数据模型 |
+| 机制        | SillyTavern 的做法                                                           | 对我们的启示                                                                  |
+| ----------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 角色卡      | 角色卡是提示词集合；V2/V3 规范定义字段、内嵌世界书、扩展字段                 | 角色卡是导入/导出的生态入口，不应是我们的内部数据模型                         |
 | Prompt 构建 | 角色描述/性格/场景常驻，首条消息、示例对话、作者注释、世界书、历史按预算拼装 | 必须有类型化、可解释、可快照的 Prompt 编译器（与游戏侧共用 `companion-core`） |
-| 世界书 | 关键词/正则触发，支持顺序、位置、概率、包含组、定时效果、递归、预算 | 保留“按需注入知识”的思想；用检索与规则统一实现，不照搬全部 UI |
-| Data Bank | 全局/角色/聊天三种范围，文档切块、向量检索 | 记忆也必须有范围与权限，不能一个角色知道所有事 |
-| 群聊 | 手动/自然/列表/池化回复顺序；加入或交换角色卡；自动模式；话痨度 | “谁来说话”是独立问题；共享历史不等于共享知识 |
-| 扩展 | 前端扩展 + 服务端插件，生态丰富 | 我们不做 ST 扩展兼容；用工具、技能、MCP 作为新的扩展面 |
+| 世界书      | 关键词/正则触发，支持顺序、位置、概率、包含组、定时效果、递归、预算          | 保留“按需注入知识”的思想；用检索与规则统一实现，不照搬全部 UI                 |
+| Data Bank   | 全局/角色/聊天三种范围，文档切块、向量检索                                   | 记忆也必须有范围与权限，不能一个角色知道所有事                                |
+| 群聊        | 手动/自然/列表/池化回复顺序；加入或交换角色卡；自动模式；话痨度              | “谁来说话”是独立问题；共享历史不等于共享知识                                  |
+| 扩展        | 前端扩展 + 服务端插件，生态丰富                                              | 我们不做 ST 扩展兼容；用工具、技能、MCP 作为新的扩展面                        |
 
 SillyTavern 官方文档自己也指出：群聊使用“合并角色卡”模式时，可能出现角色自我认知混乱、人格融合、属性不确定等问题。这说明**多角色不是把多张卡拼进一个 Prompt**，而是需要场景、视角和知识边界。
 
 它的强项和我们的差异：
 
-| 维度 | SillyTavern | 我们要做的 |
-| --- | --- | --- |
-| 上手 | 面向高级玩家，概念多、配置深 | 10 分钟内完成第一个可聊角色 |
-| 人格 | 静态角色卡，靠用户手写提示词 | 属性比例 + 对话演化，可解释可回滚 |
-| 记忆 | 世界书/Data Bank 主要靠手动维护 | 自动抽取、巩固、检索、用户可纠正 |
-| 主动性 | 基本没有 | 关系与事件驱动的主动对话 |
-| 跨端 | 本地 Web，Telegram 靠社区桥接 | Telegram 原生，Web 作为工作室 |
-| 多人 | 单用户为主 | 多租户、多用户场景、多角色舞台 |
-| 工作 | 无 | 角色可切换为可审批的 GitHub Agent |
+| 维度   | SillyTavern                     | 我们要做的                        |
+| ------ | ------------------------------- | --------------------------------- |
+| 上手   | 面向高级玩家，概念多、配置深    | 10 分钟内完成第一个可聊角色       |
+| 人格   | 静态角色卡，靠用户手写提示词    | 属性比例 + 对话演化，可解释可回滚 |
+| 记忆   | 世界书/Data Bank 主要靠手动维护 | 自动抽取、巩固、检索、用户可纠正  |
+| 主动性 | 基本没有                        | 关系与事件驱动的主动对话          |
+| 跨端   | 本地 Web，Telegram 靠社区桥接   | Telegram 原生，Web 作为工作室     |
+| 多人   | 单用户为主                      | 多租户、多用户场景、多角色舞台    |
+| 工作   | 无                              | 角色可切换为可审批的 GitHub Agent |
 
 **结论：借鉴规范与交互思想，不复制代码。** SillyTavern 代码是 AGPL；角色卡规范（CCv2/CCv3）是公开的互操作规范，可以独立实现。萌娘百科的属性内容有非商用限制，属性种子数据应做 curation 与署名，不做整站抓取。
 
@@ -207,11 +207,11 @@ Telegram Bot API 的限流没有公开的精确阈值，但有几条可靠上限
 
 三种模式：
 
-| 模式 | 场景 | 角色行为 | 主要入口 |
-| --- | --- | --- | --- |
-| Companion | 一对一日常 | 陪伴、倾听、角色扮演、记住偏好 | Telegram / Web |
-| Stage | 多角色/多人场景 | 角色之间互动、争宠、合作、冲突 | Web 舞台 / Telegram 群 |
-| Work | GitHub 项目 | 计划、侦察、实现、审查、汇报 | Telegram 指令 / Web 任务板 |
+| 模式      | 场景            | 角色行为                       | 主要入口                   |
+| --------- | --------------- | ------------------------------ | -------------------------- |
+| Companion | 一对一日常      | 陪伴、倾听、角色扮演、记住偏好 | Telegram / Web             |
+| Stage     | 多角色/多人场景 | 角色之间互动、争宠、合作、冲突 | Web 舞台 / Telegram 群     |
+| Work      | GitHub 项目     | 计划、侦察、实现、审查、汇报   | Telegram 指令 / Web 任务板 |
 
 非目标（至少到 M6 不做）：
 
@@ -232,20 +232,20 @@ Telegram Bot API 的限流没有公开的精确阈值，但有几条可靠上限
 
 ### 2.2 核心对象
 
-| 对象 | 含义 | 关键关系 |
-| --- | --- | --- |
-| User | 真实用户 | 拥有 Persona、角色、会话、记忆、Agent 任务 |
-| Persona | 用户在角色扮演中的身份 | 一个用户可有多个 Persona；会话绑定一个 |
-| Character | 角色 | 拥有多个不可变版本；可被多个用户/会话使用 |
-| CharacterVersion | 角色某一版设定 | 核心设定 + 属性权重 + 提示词覆盖 + 来源卡 |
-| AttributeDefinition | 属性定义 | 名称、分类、行为片段、强度带、冲突、协同 |
-| Conversation | 会话 | 1:1、群聊、Agent 任务会话；有参与者和消息树 |
-| Scene | 场景 | 地点、时间、在场角色、共享摘要、关系张力 |
-| Message | 消息 | 属于会话；有发送者、可见性、父消息、快照引用 |
-| Memory | 记忆 | 事实/偏好/边界/事件/摘要/承诺；有范围和置信度 |
-| Relationship | 关系 | 用户×角色的熟悉、信任、好感、张力；阶段与意图 |
-| ProactivePolicy | 主动策略 | 频率、安静时段、渠道、每日上限、关系门槛 |
-| AgentTask | 工作 Agent 任务 | 目标、仓库、计划、步骤、预算、审批、产物 |
+| 对象                | 含义                   | 关键关系                                      |
+| ------------------- | ---------------------- | --------------------------------------------- |
+| User                | 真实用户               | 拥有 Persona、角色、会话、记忆、Agent 任务    |
+| Persona             | 用户在角色扮演中的身份 | 一个用户可有多个 Persona；会话绑定一个        |
+| Character           | 角色                   | 拥有多个不可变版本；可被多个用户/会话使用     |
+| CharacterVersion    | 角色某一版设定         | 核心设定 + 属性权重 + 提示词覆盖 + 来源卡     |
+| AttributeDefinition | 属性定义               | 名称、分类、行为片段、强度带、冲突、协同      |
+| Conversation        | 会话                   | 1:1、群聊、Agent 任务会话；有参与者和消息树   |
+| Scene               | 场景                   | 地点、时间、在场角色、共享摘要、关系张力      |
+| Message             | 消息                   | 属于会话；有发送者、可见性、父消息、快照引用  |
+| Memory              | 记忆                   | 事实/偏好/边界/事件/摘要/承诺；有范围和置信度 |
+| Relationship        | 关系                   | 用户×角色的熟悉、信任、好感、张力；阶段与意图 |
+| ProactivePolicy     | 主动策略               | 频率、安静时段、渠道、每日上限、关系门槛      |
+| AgentTask           | 工作 Agent 任务        | 目标、仓库、计划、步骤、预算、审批、产物      |
 
 三个规模层次必须同时成立：
 
@@ -276,13 +276,7 @@ Telegram Bot API 的限流没有公开的精确阈值，但有几条可靠上限
 ```ts
 type AttributeId = string;
 type AttributeCategory =
-  | "appearance"
-  | "personality"
-  | "relationship"
-  | "speech"
-  | "habit"
-  | "ability"
-  | "background";
+  "appearance" | "personality" | "relationship" | "speech" | "habit" | "ability" | "background";
 
 interface AttributeDefinition {
   id: AttributeId;
@@ -319,14 +313,14 @@ interface CharacterAttribute {
 
 一个滑杆同时控制强度、出现频率和触发场景，但用户只需要理解“强度”：
 
-| 权重 | 语义 | 在 Prompt 中的表现 |
-| --- | --- | --- |
-| 0 | 不启用 | 不出现 |
-| 1-20 | 痕迹 | 偶尔一个词、一个反应 |
-| 21-40 | 可感知 | 在合适场景明显出现 |
-| 41-60 | 明确 | 稳定的行为模式 |
-| 61-80 | 强 | 定义性的说话/行动方式 |
-| 81-100 | 核心 | 几乎每场都体现，作为角色主轴 |
+| 权重   | 语义   | 在 Prompt 中的表现           |
+| ------ | ------ | ---------------------------- |
+| 0      | 不启用 | 不出现                       |
+| 1-20   | 痕迹   | 偶尔一个词、一个反应         |
+| 21-40  | 可感知 | 在合适场景明显出现           |
+| 41-60  | 明确   | 稳定的行为模式               |
+| 61-80  | 强     | 定义性的说话/行动方式        |
+| 81-100 | 核心   | 几乎每场都体现，作为角色主轴 |
 
 UI 同时显示：
 
@@ -356,12 +350,12 @@ UI 同时显示：
 
 冲突规则示例：
 
-| 类型 | 例子 | 处理 |
-| --- | --- | --- |
-| 硬冲突 | 双马尾 vs 光头；无口 vs 话痨 | 不允许同时启用；要求选择 |
-| 软张力 | 傲娇 vs 直率；病娇 vs 温柔 | 允许共存，但生成和解说明，降低双方 band |
-| 协同 | 傲娇 + 口是心非 + 脸红 | 合并为一个更具体的表演片段，避免重复 |
-| 依赖 | 女仆 + 毒舌 | 毒舌的措辞受女仆礼仪约束 |
+| 类型   | 例子                         | 处理                                    |
+| ------ | ---------------------------- | --------------------------------------- |
+| 硬冲突 | 双马尾 vs 光头；无口 vs 话痨 | 不允许同时启用；要求选择                |
+| 软张力 | 傲娇 vs 直率；病娇 vs 温柔   | 允许共存，但生成和解说明，降低双方 band |
+| 协同   | 傲娇 + 口是心非 + 脸红       | 合并为一个更具体的表演片段，避免重复    |
+| 依赖   | 女仆 + 毒舌                  | 毒舌的措辞受女仆礼仪约束                |
 
 #### 2.4.4 属性库与内容生产
 
@@ -391,17 +385,17 @@ UI 同时显示：
 
 #### 2.4.7 角色卡兼容边界
 
-| 卡字段（CCv2/V3） | 内部映射 | 处理 |
-| --- | --- | --- |
-| `name` / `nickname` | `characters.name` / `nickname` | `nickname` 用于 `{{char}}` 与群内称呼 |
-| `description` / `personality` / `scenario` | `character_versions.core` | 作为核心设定；不强行拆成属性 |
-| `first_mes` / `alternate_greetings` / `group_only_greetings` | greetings | 群聊开场只使用群聊问候或随机问候 |
-| `mes_example` | examples | 可裁剪；不作为永久上下文 |
-| `system_prompt` / `post_history_instructions` | prompt overrides | 导入但不裸执行；与平台契约合并/净化 |
-| `character_book` | `lorebooks` / `lore_entries` | 支持 keys、regex、constant、order、position、budget；V3 decorators 子集 |
-| `tags` | tags + 属性建议 | 仅用于推荐，不自动改权重 |
-| `assets` | `assets` | 存储；头像/背景优先，表情/立绘按客户端支持度渲染 |
-| `extensions` | `source_card.extensions` | 原样保留，不执行未知逻辑 |
+| 卡字段（CCv2/V3）                                            | 内部映射                       | 处理                                                                    |
+| ------------------------------------------------------------ | ------------------------------ | ----------------------------------------------------------------------- |
+| `name` / `nickname`                                          | `characters.name` / `nickname` | `nickname` 用于 `{{char}}` 与群内称呼                                   |
+| `description` / `personality` / `scenario`                   | `character_versions.core`      | 作为核心设定；不强行拆成属性                                            |
+| `first_mes` / `alternate_greetings` / `group_only_greetings` | greetings                      | 群聊开场只使用群聊问候或随机问候                                        |
+| `mes_example`                                                | examples                       | 可裁剪；不作为永久上下文                                                |
+| `system_prompt` / `post_history_instructions`                | prompt overrides               | 导入但不裸执行；与平台契约合并/净化                                     |
+| `character_book`                                             | `lorebooks` / `lore_entries`   | 支持 keys、regex、constant、order、position、budget；V3 decorators 子集 |
+| `tags`                                                       | tags + 属性建议                | 仅用于推荐，不自动改权重                                                |
+| `assets`                                                     | `assets`                       | 存储；头像/背景优先，表情/立绘按客户端支持度渲染                        |
+| `extensions`                                                 | `source_card.extensions`       | 原样保留，不执行未知逻辑                                                |
 
 明确支持：CCv2/CCv3 JSON、带 `chara`/`ccv3` 数据块的 PNG、`character_book` 的常用子集、V3 的昵称/群聊问候/资产字段。
 V3 decorators 首批支持：`@@depth`、`@@activate_only_after`、`@@keep_activate_after_match`、`@@ignore_on_max_context`；未知 decorator 忽略并记录警告，不阻断导入。
@@ -411,11 +405,11 @@ V3 decorators 首批支持：`@@depth`、`@@activate_only_after`、`@@keep_activ
 
 #### 2.5.1 三层人格
 
-| 层 | 内容 | 可变性 | 谁能改 |
-| --- | --- | --- | --- |
-| 核心身份 | 名字、背景、价值观、底线、说话底色 | 低；需显式确认 | 角色所有者/用户显式编辑 |
-| 适应层 | 属性权重的有界偏移、偏好、口头禅、相处方式 | 中；有证据、有上限、可衰减 | 系统建议 + 用户批准/自动（可配置） |
-| 关系层 | 熟悉、信任、好感、张力、阶段、关系意图 | 高；随互动变化 | 系统更新 + 用户可校正 |
+| 层       | 内容                                       | 可变性                     | 谁能改                             |
+| -------- | ------------------------------------------ | -------------------------- | ---------------------------------- |
+| 核心身份 | 名字、背景、价值观、底线、说话底色         | 低；需显式确认             | 角色所有者/用户显式编辑            |
+| 适应层   | 属性权重的有界偏移、偏好、口头禅、相处方式 | 中；有证据、有上限、可衰减 | 系统建议 + 用户批准/自动（可配置） |
+| 关系层   | 熟悉、信任、好感、张力、阶段、关系意图     | 高；随互动变化             | 系统更新 + 用户可校正              |
 
 关键：**基础人格与关系人格分离。** 用户 A 和用户 B 可以和同一个角色有不同关系，但角色的核心不会分叉成两个人。基础权重是角色版本；适应层是 `(user, character)` 的增量。
 
@@ -423,13 +417,13 @@ V3 decorators 首批支持：`@@depth`、`@@activate_only_after`、`@@keep_activ
 
 #### 2.5.2 信号与更新规则
 
-| 信号 | 例子 | 最大步长 | 生效条件 | 衰减 |
-| --- | --- | --- | --- | --- |
-| 显式偏好 | “我喜欢你温柔一点” | ±15 | 立即；可锁 | 锁定后不衰减；未锁定缓慢回落 |
-| 纠正 | “你刚才太凶了” | ±8 | 1 条高置信证据 | 缓慢 |
-| 赞扬/互动 | 用户对某种语气持续积极回应 | ±3/周 | ≥ 3 条独立证据 | 每周向基础回落 |
-| 推断 | 用户偏好安静、不喜欢被追问 | ±2/周 | 置信度 ≥ 0.7 且非敏感 | 每周回落 |
-| 负反馈 | 用户明确拒绝某种行为 | 立即降权/禁用 | 立即 | 不自动恢复 |
+| 信号      | 例子                       | 最大步长      | 生效条件              | 衰减                         |
+| --------- | -------------------------- | ------------- | --------------------- | ---------------------------- |
+| 显式偏好  | “我喜欢你温柔一点”         | ±15           | 立即；可锁            | 锁定后不衰减；未锁定缓慢回落 |
+| 纠正      | “你刚才太凶了”             | ±8            | 1 条高置信证据        | 缓慢                         |
+| 赞扬/互动 | 用户对某种语气持续积极回应 | ±3/周         | ≥ 3 条独立证据        | 每周向基础回落               |
+| 推断      | 用户偏好安静、不喜欢被追问 | ±2/周         | 置信度 ≥ 0.7 且非敏感 | 每周回落                     |
+| 负反馈    | 用户明确拒绝某种行为       | 立即降权/禁用 | 立即                  | 不自动恢复                   |
 
 规则：
 
@@ -468,13 +462,13 @@ V3 decorators 首批支持：`@@depth`、`@@activate_only_after`、`@@keep_activ
 
 #### 2.6.1 记忆分类与范围
 
-| 维度 | 取值 | 说明 |
-| --- | --- | --- |
-| kind | fact / preference / boundary / episode / summary / promise / relationship_event | 事实、偏好、边界、事件、摘要、承诺、关系事件 |
-| scope | user_global / character_user / conversation | 全局（需用户同意）/ 角色×用户（默认）/ 单会话 |
-| confidence | 0-1 | 推断越低；显式确认最高 |
-| sensitivity | normal / sensitive / secret | 敏感内容不用于主动、不跨角色 |
-| source | message IDs + extractor version | 可追溯、可删除 |
+| 维度        | 取值                                                                            | 说明                                          |
+| ----------- | ------------------------------------------------------------------------------- | --------------------------------------------- |
+| kind        | fact / preference / boundary / episode / summary / promise / relationship_event | 事实、偏好、边界、事件、摘要、承诺、关系事件  |
+| scope       | user_global / character_user / conversation                                     | 全局（需用户同意）/ 角色×用户（默认）/ 单会话 |
+| confidence  | 0-1                                                                             | 推断越低；显式确认最高                        |
+| sensitivity | normal / sensitive / secret                                                     | 敏感内容不用于主动、不跨角色                  |
+| source      | message IDs + extractor version                                                 | 可追溯、可删除                                |
 
 关键规则：
 
@@ -508,14 +502,14 @@ score = 0.45 * relevance
 
 触发类型：
 
-| 触发 | 例子 | 依赖 |
-| --- | --- | --- |
-| 跟进 | “你上次说周五面试，怎么样了？” | promise/episode 记忆 |
-| 失联 | 熟悉的人 2-3 天没出现 | 关系阶段 + 最后互动 |
-| 习惯 | 用户通常晚上 11 点出现 | 活跃时间分布 |
-| 事件 | GitHub PR 被 review、CI 失败 | Agent/外部事件 |
-| 情绪 | 检测到用户低落且关系足够近 | 情绪信号 + 同意 |
-| 随机念头 | 低概率分享一首歌/一个想法 | 人设 + 去重 |
+| 触发     | 例子                           | 依赖                 |
+| -------- | ------------------------------ | -------------------- |
+| 跟进     | “你上次说周五面试，怎么样了？” | promise/episode 记忆 |
+| 失联     | 熟悉的人 2-3 天没出现          | 关系阶段 + 最后互动  |
+| 习惯     | 用户通常晚上 11 点出现         | 活跃时间分布         |
+| 事件     | GitHub PR 被 review、CI 失败   | Agent/外部事件       |
+| 情绪     | 检测到用户低落且关系足够近     | 情绪信号 + 同意      |
+| 随机念头 | 低概率分享一首歌/一个想法      | 人设 + 去重          |
 
 硬门槛：
 
@@ -598,20 +592,20 @@ Telegram Update
 
 #### 2.7.4 命令
 
-| 命令 | 作用 |
-| --- | --- |
-| `/start <code>` | 绑定账号 |
-| `/characters` | 选择/切换角色 |
-| `/new` | 新会话 |
-| `/scene` | 场景信息/切换/绑定 |
-| `/mode` | companion / stage / work |
-| `/persona` | 查看/调整人格（含锁定/回滚） |
-| `/memory` | 查看/删除记忆 |
-| `/quiet` | 安静时段/频率 |
-| `/agent` | 进入工作模式/查看任务 |
-| `/approve` `/reject` | 审批 Agent 动作 |
-| `/stop` | 取消当前生成/任务 |
-| `/help` | 简短帮助 |
+| 命令                 | 作用                         |
+| -------------------- | ---------------------------- |
+| `/start <code>`      | 绑定账号                     |
+| `/characters`        | 选择/切换角色                |
+| `/new`               | 新会话                       |
+| `/scene`             | 场景信息/切换/绑定           |
+| `/mode`              | companion / stage / work     |
+| `/persona`           | 查看/调整人格（含锁定/回滚） |
+| `/memory`            | 查看/删除记忆                |
+| `/quiet`             | 安静时段/频率                |
+| `/agent`             | 进入工作模式/查看任务        |
+| `/approve` `/reject` | 审批 Agent 动作              |
+| `/stop`              | 取消当前生成/任务            |
+| `/help`              | 简短帮助                     |
 
 Inline keyboard 用于角色选择、模式切换、审批（Approve / Reject / Details）、主动消息反馈（More / Less / Stop）。`callback_data` 只放短 ID，服务端查库，不信任客户端。
 
@@ -654,12 +648,12 @@ Inline keyboard 用于角色选择、模式切换、审批（Approve / Reject / 
 
 四种模式：
 
-| 模式 | 规则 | 适用 |
-| --- | --- | --- |
-| 手动 | 用户点谁/`@谁`，谁回 | 精确控制 |
-| 自然 | 提及优先，其次话痨度加权随机 | 轻松群聊 |
+| 模式 | 规则                                                    | 适用       |
+| ---- | ------------------------------------------------------- | ---------- |
+| 手动 | 用户点谁/`@谁`，谁回                                    | 精确控制   |
+| 自然 | 提及优先，其次话痨度加权随机                            | 轻松群聊   |
 | 导演 | 便宜模型根据场景张力、关系、话题选择 1-3 个发言者与意图 | 高质量舞台 |
-| 对唱 | 指定两个角色轮流 | 双人戏 |
+| 对唱 | 指定两个角色轮流                                        | 双人戏     |
 
 导演输出：
 
@@ -729,14 +723,14 @@ Prompt 明确写：“你只知道以下内容；不要替其他角色说话；�
 
 #### 2.9.2 Super Agent 结构
 
-| 角色 | 职责 | 工具权限 |
-| --- | --- | --- |
-| Supervisor | 接目标、澄清、计划、分配、预算、验收、汇报 | 只读 + 调度 + 审批请求 |
-| RepoAnalyst | 代码库侦察、issue/PR 检索、架构摘要 | 只读 |
-| Planner | 拆任务、写规格、风险与测试计划 | 只读 |
-| Implementer | 在沙箱改代码、跑测试、生成 diff | 沙箱写 + 本地测试 |
-| Reviewer | 独立审查 diff、测试、风险、风格 | 只读 + 沙箱测试 |
-| ReleaseManager | 开分支/PR、写变更说明、请求合并 | 写入需审批 |
+| 角色           | 职责                                       | 工具权限               |
+| -------------- | ------------------------------------------ | ---------------------- |
+| Supervisor     | 接目标、澄清、计划、分配、预算、验收、汇报 | 只读 + 调度 + 审批请求 |
+| RepoAnalyst    | 代码库侦察、issue/PR 检索、架构摘要        | 只读                   |
+| Planner        | 拆任务、写规格、风险与测试计划             | 只读                   |
+| Implementer    | 在沙箱改代码、跑测试、生成 diff            | 沙箱写 + 本地测试      |
+| Reviewer       | 独立审查 diff、测试、风险、风格            | 只读 + 沙箱测试        |
+| ReleaseManager | 开分支/PR、写变更说明、请求合并            | 写入需审批             |
 
 Implementer 只在沙箱内 commit，把 diff 交给 Supervisor/Reviewer；ReleaseManager 在批准后把 commit push 到远端分支并开 draft PR。Supervisor 不直接改代码；它通过子 Agent 和工具完成任务，并控制预算与停止条件。这符合 AI SDK 的 subagent 模式：每个子 Agent 有独立上下文，只回传摘要，避免主上下文爆炸。
 
@@ -782,14 +776,14 @@ draft
 
 #### 2.9.6 工具策略与审批
 
-| 工具类别 | 例子 | 默认 | 审批 |
-| --- | --- | --- | --- |
-| 只读 | 读取 issue/PR/代码、搜索 | 允许 | 无 |
-| 沙箱写 | 改文件、跑测试、git commit 到本地 | 允许 | 无 |
-| 远端写 | push 分支、开 draft PR、评论 | 需计划批准 | 一次批准，限定仓库/分支 |
-| 高危 | merge、删除分支/issue、force push、改保护分支 | 拒绝 | 二次显式批准，逐次 |
-| 秘密 | 读取 token、环境变量、部署密钥 | 拒绝 | 不支持 |
-| 网络 | 任意出网、访问内网 | 拒绝 | 白名单 |
+| 工具类别 | 例子                                          | 默认       | 审批                    |
+| -------- | --------------------------------------------- | ---------- | ----------------------- |
+| 只读     | 读取 issue/PR/代码、搜索                      | 允许       | 无                      |
+| 沙箱写   | 改文件、跑测试、git commit 到本地             | 允许       | 无                      |
+| 远端写   | push 分支、开 draft PR、评论                  | 需计划批准 | 一次批准，限定仓库/分支 |
+| 高危     | merge、删除分支/issue、force push、改保护分支 | 拒绝       | 二次显式批准，逐次      |
+| 秘密     | 读取 token、环境变量、部署密钥                | 拒绝       | 不支持                  |
+| 网络     | 任意出网、访问内网                            | 拒绝       | 白名单                  |
 
 策略是确定性的代码/OPA 规则，不靠模型自觉。AI SDK 的 tool approval 可在工具执行前暂停，Telegram/Web 展示审批卡；审批结果写审计。
 
@@ -845,25 +839,25 @@ Prompt 注入防御：
 
 ### 3.1 选型
 
-| 层 | 选择 | 理由 | 备选/拒绝 |
-| --- | --- | --- | --- |
-| 语言 | TypeScript strict | 前后端/Agent/Bot 同语言；类型契约共享 | Python：Telegram/Agent 生态也好，但跨端类型与 Web 集成弱 |
-| 运行时 | Node.js 24+ | LTS、AI SDK/grammY/Octokit 兼容 | Bun：生态仍不齐 |
-| 包管理 | pnpm workspace | 快、严格、monorepo 标准 | npm/yarn |
-| API | Fastify | 插件、SSE、Webhook、性能；比 Nest 轻 | Hono（边缘优先，但长驻服务生态弱） |
-| 数据库 | PostgreSQL 17 + pgvector | 关系/向量/队列/事务统一 | SQLite（单机简单，但多租户/并发/向量弱） |
-| ORM | Drizzle | SQL 优先、类型推断、pgvector 友好 | Prisma（迁移/关系强，但向量与 SQL 控制弱） |
-| 队列 | pg-boss | 复用 Postgres；cron/重试/单例/死信 | BullMQ + Redis（多一层运维） |
-| LLM | AI SDK v7 | 提供商无关、流式、结构化、工具、子代理、审批 | 直接 SDK（多提供商适配成本高） |
-| 共享内核 | `companion-core` 独立包/仓库 | 两个产品复用 PromptPlan/LlmPort/Policy/sanitize/eval；ES2022 ESM、Zod peer、无 Node/DB/UI | 各自复制一套 Prompt/LLM（拒绝） |
-| Telegram | grammY | 类型、中间件、限流/重试/会话插件 | Telegraf（类型与维护弱） |
-| GitHub | GitHub App + Octokit | 细粒度、短令牌、Webhook | PAT（权限过大、轮换麻烦） |
-| 前端 | React + Vite + TanStack + Tailwind | SPA、流式、类型安全 | Next.js（SSR 非必需，增加部署复杂度） |
-| 鉴权 | Better Auth | 会话/OAuth/适配 Drizzle | 自研（重复造轮子） |
-| 校验 | Zod | 运行时 + 类型 + OpenAPI | TypeBox（也可，但 AI SDK 生态 Zod 更顺） |
-| 测试 | Vitest + Testcontainers + Playwright | 单元/集成/E2E | Jest（慢、生态迁移） |
-| 观测 | pino + OpenTelemetry | 结构化日志、LLM/工具追踪 | 仅日志（无法定位 Agent 问题） |
-| 部署 | Docker Compose + Caddy | 自托管一键；TLS 简单 | K8s（早期过重） |
+| 层       | 选择                                 | 理由                                                                                      | 备选/拒绝                                                |
+| -------- | ------------------------------------ | ----------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 语言     | TypeScript strict                    | 前后端/Agent/Bot 同语言；类型契约共享                                                     | Python：Telegram/Agent 生态也好，但跨端类型与 Web 集成弱 |
+| 运行时   | Node.js 24+                          | LTS、AI SDK/grammY/Octokit 兼容                                                           | Bun：生态仍不齐                                          |
+| 包管理   | pnpm workspace                       | 快、严格、monorepo 标准                                                                   | npm/yarn                                                 |
+| API      | Fastify                              | 插件、SSE、Webhook、性能；比 Nest 轻                                                      | Hono（边缘优先，但长驻服务生态弱）                       |
+| 数据库   | PostgreSQL 17 + pgvector             | 关系/向量/队列/事务统一                                                                   | SQLite（单机简单，但多租户/并发/向量弱）                 |
+| ORM      | Drizzle                              | SQL 优先、类型推断、pgvector 友好                                                         | Prisma（迁移/关系强，但向量与 SQL 控制弱）               |
+| 队列     | pg-boss                              | 复用 Postgres；cron/重试/单例/死信                                                        | BullMQ + Redis（多一层运维）                             |
+| LLM      | AI SDK v7                            | 提供商无关、流式、结构化、工具、子代理、审批                                              | 直接 SDK（多提供商适配成本高）                           |
+| 共享内核 | `companion-core` 独立包/仓库         | 两个产品复用 PromptPlan/LlmPort/Policy/sanitize/eval；ES2022 ESM、Zod peer、无 Node/DB/UI | 各自复制一套 Prompt/LLM（拒绝）                          |
+| Telegram | grammY                               | 类型、中间件、限流/重试/会话插件                                                          | Telegraf（类型与维护弱）                                 |
+| GitHub   | GitHub App + Octokit                 | 细粒度、短令牌、Webhook                                                                   | PAT（权限过大、轮换麻烦）                                |
+| 前端     | React + Vite + TanStack + Tailwind   | SPA、流式、类型安全                                                                       | Next.js（SSR 非必需，增加部署复杂度）                    |
+| 鉴权     | Better Auth                          | 会话/OAuth/适配 Drizzle                                                                   | 自研（重复造轮子）                                       |
+| 校验     | Zod                                  | 运行时 + 类型 + OpenAPI                                                                   | TypeBox（也可，但 AI SDK 生态 Zod 更顺）                 |
+| 测试     | Vitest + Testcontainers + Playwright | 单元/集成/E2E                                                                             | Jest（慢、生态迁移）                                     |
+| 观测     | pino + OpenTelemetry                 | 结构化日志、LLM/工具追踪                                                                  | 仅日志（无法定位 Agent 问题）                            |
+| 部署     | Docker Compose + Caddy               | 自托管一键；TLS 简单                                                                      | K8s（早期过重）                                          |
 
 ### 3.2 仓库结构
 
@@ -930,17 +924,17 @@ flowchart LR
 
 ### 3.4 领域边界
 
-| 上下文 | 职责 | 不负责 |
-| --- | --- | --- |
-| Identity | 用户、会话、Persona、Telegram 绑定 | 角色内容 |
-| Characters | 角色、版本、属性权重、卡导入导出 | 聊天生成 |
-| Attributes | 属性定义、冲突、编译 | 用户关系 |
-| Conversations | 会话、消息树、场景、参与者 | 记忆抽取 |
-| Memory | 抽取、巩固、检索、隐私范围 | 人格规则 |
-| Relationships | 关系状态、人格适应、证据账本 | Prompt 渲染 |
-| Proactivity | 触发、评分、频率、投递 | 消息生成细节 |
-| Agent | 任务、步骤、工具、审批、沙箱、GitHub | 陪伴记忆 |
-| Platform | 模型路由、队列、存储、观测、配额 | 领域规则 |
+| 上下文        | 职责                                 | 不负责       |
+| ------------- | ------------------------------------ | ------------ |
+| Identity      | 用户、会话、Persona、Telegram 绑定   | 角色内容     |
+| Characters    | 角色、版本、属性权重、卡导入导出     | 聊天生成     |
+| Attributes    | 属性定义、冲突、编译                 | 用户关系     |
+| Conversations | 会话、消息树、场景、参与者           | 记忆抽取     |
+| Memory        | 抽取、巩固、检索、隐私范围           | 人格规则     |
+| Relationships | 关系状态、人格适应、证据账本         | Prompt 渲染  |
+| Proactivity   | 触发、评分、频率、投递               | 消息生成细节 |
+| Agent         | 任务、步骤、工具、审批、沙箱、GitHub | 陪伴记忆     |
+| Platform      | 模型路由、队列、存储、观测、配额     | 领域规则     |
 
 领域层用实体、值对象和领域服务承载不变量；规则计算用纯函数补充；避免贫血模型和“路由里写业务”。跨上下文只通过用例或事件协作。
 
@@ -950,35 +944,35 @@ flowchart LR
 
 #### 3.5.1 聚合与关键字段
 
-| 表/聚合 | 关键字段 | 关键约束 |
-| --- | --- | --- |
-| `users` | id, email, name, timezone, locale, role | email 唯一 |
-| `personas` | id, user_id, name, description, avatar_asset_id | 每用户一个默认 |
-| `characters` | id, owner_id, name, nickname, visibility, current_version_id | owner 外键 |
-| `character_versions` | id, character_id, version, core jsonb, attribute_weights jsonb, source_card jsonb, created_by | (character_id, version) 唯一；不可变 |
-| `attribute_definitions` | id, category, names jsonb, fragments jsonb, bands jsonb, conflicts jsonb, source, version | id 稳定 |
-| `conversations` | id, owner_id, type, title, mode, settings jsonb, active_leaf_message_id | owner 外键 |
-| `conversation_participants` | conversation_id, actor_type, actor_id, role, muted, talkativeness | 唯一 (conversation, actor) |
-| `messages` | id, conversation_id, parent_id, sender_type, sender_id, content, visibility, addressed_to, metadata jsonb, prompt_snapshot_id | parent 同会话；索引 (conversation_id, created_at) |
-| `memories` | id, user_id, character_id, conversation_id, scope, kind, content, importance, confidence, sensitivity, embedding, source_message_ids | 范围检查；HNSW 索引 |
-| `relationship_states` | user_id, character_id, familiarity, trust, affection, tension, stage, intent | 唯一 (user, character) |
-| `trait_evidence` | id, user_id, character_id, trait_id, direction, strength, confidence, kind, source_message_ids | 追加式 |
-| `trait_updates` | id, user_id, character_id, trait_id, before_weight, after_weight, reason, evidence_ids, approved_by | 追加式 |
-| `scenes` | id, conversation_id, location, time, summary, state jsonb | 1:1 会话 |
-| `proactive_policies` | user_id, character_id, enabled, frequency, quiet_hours, channels, max_per_day | 唯一 (user, character) |
-| `proactive_messages` | id, user_id, character_id, dedupe_key, reason, content, status, sent_at, response | 唯一 (dedupe_key) |
-| `agent_tasks` | id, user_id, repo, goal, status, plan jsonb, budget, created_at | 状态机 |
-| `agent_steps` | id, task_id, seq, kind, status, input, output, tokens, cost, started_at, ended_at | (task, seq) 唯一 |
-| `agent_approvals` | id, task_id, step_id, kind, status, payload, decided_by | 高危动作逐次 |
-| `github_connections` | id, user_id, installation_id, account, repos, token_encrypted | token 加密 |
-| `prompt_snapshots` | id, conversation_id, message_id, model, template_version, plan jsonb, token_counts, hash | 不可变 |
-| `telegram_links` | user_id, telegram_user_id, username | 双向唯一 |
-| `telegram_chats` | chat_id, thread_id, conversation_id, bot_id | 路由键唯一 |
-| `bot_identities` | id, character_id, token_encrypted, username, webhook_secret | token 加密 |
-| `lorebooks` / `lore_entries` | id, character_id, keys, content, position, order, probability, enabled | 兼容 CCv3 子集 |
-| `usage_events` | user_id, task_kind, model, input_tokens, output_tokens, cost, latency | 只追加 |
-| `audit_logs` | actor, action, target, before, after, ip, created_at | 只追加 |
-| `outbox` | id, type, payload, status, created_at | 事务内写入 |
+| 表/聚合                      | 关键字段                                                                                                                             | 关键约束                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| `users`                      | id, email, name, timezone, locale, role                                                                                              | email 唯一                                        |
+| `personas`                   | id, user_id, name, description, avatar_asset_id                                                                                      | 每用户一个默认                                    |
+| `characters`                 | id, owner_id, name, nickname, visibility, current_version_id                                                                         | owner 外键                                        |
+| `character_versions`         | id, character_id, version, core jsonb, attribute_weights jsonb, source_card jsonb, created_by                                        | (character_id, version) 唯一；不可变              |
+| `attribute_definitions`      | id, category, names jsonb, fragments jsonb, bands jsonb, conflicts jsonb, source, version                                            | id 稳定                                           |
+| `conversations`              | id, owner_id, type, title, mode, settings jsonb, active_leaf_message_id                                                              | owner 外键                                        |
+| `conversation_participants`  | conversation_id, actor_type, actor_id, role, muted, talkativeness                                                                    | 唯一 (conversation, actor)                        |
+| `messages`                   | id, conversation_id, parent_id, sender_type, sender_id, content, visibility, addressed_to, metadata jsonb, prompt_snapshot_id        | parent 同会话；索引 (conversation_id, created_at) |
+| `memories`                   | id, user_id, character_id, conversation_id, scope, kind, content, importance, confidence, sensitivity, embedding, source_message_ids | 范围检查；HNSW 索引                               |
+| `relationship_states`        | user_id, character_id, familiarity, trust, affection, tension, stage, intent                                                         | 唯一 (user, character)                            |
+| `trait_evidence`             | id, user_id, character_id, trait_id, direction, strength, confidence, kind, source_message_ids                                       | 追加式                                            |
+| `trait_updates`              | id, user_id, character_id, trait_id, before_weight, after_weight, reason, evidence_ids, approved_by                                  | 追加式                                            |
+| `scenes`                     | id, conversation_id, location, time, summary, state jsonb                                                                            | 1:1 会话                                          |
+| `proactive_policies`         | user_id, character_id, enabled, frequency, quiet_hours, channels, max_per_day                                                        | 唯一 (user, character)                            |
+| `proactive_messages`         | id, user_id, character_id, dedupe_key, reason, content, status, sent_at, response                                                    | 唯一 (dedupe_key)                                 |
+| `agent_tasks`                | id, user_id, repo, goal, status, plan jsonb, budget, created_at                                                                      | 状态机                                            |
+| `agent_steps`                | id, task_id, seq, kind, status, input, output, tokens, cost, started_at, ended_at                                                    | (task, seq) 唯一                                  |
+| `agent_approvals`            | id, task_id, step_id, kind, status, payload, decided_by                                                                              | 高危动作逐次                                      |
+| `github_connections`         | id, user_id, installation_id, account, repos, token_encrypted                                                                        | token 加密                                        |
+| `prompt_snapshots`           | id, conversation_id, message_id, model, template_version, plan jsonb, token_counts, hash                                             | 不可变                                            |
+| `telegram_links`             | user_id, telegram_user_id, username                                                                                                  | 双向唯一                                          |
+| `telegram_chats`             | chat_id, thread_id, conversation_id, bot_id                                                                                          | 路由键唯一                                        |
+| `bot_identities`             | id, character_id, token_encrypted, username, webhook_secret                                                                          | token 加密                                        |
+| `lorebooks` / `lore_entries` | id, character_id, keys, content, position, order, probability, enabled                                                               | 兼容 CCv3 子集                                    |
+| `usage_events`               | user_id, task_kind, model, input_tokens, output_tokens, cost, latency                                                                | 只追加                                            |
+| `audit_logs`                 | actor, action, target, before, after, ip, created_at                                                                                 | 只追加                                            |
+| `outbox`                     | id, type, payload, status, created_at                                                                                                | 事务内写入                                        |
 
 ID 用 UUIDv7（时间有序，便于分页/索引）；时间统一 `timestamptz` UTC；金额/成本用最小单位整数；权重/评分用 `smallint`/`numeric` 并加 check。命名统一 snake_case；外键 `<entity>_id`；索引 `idx_<table>_<cols>`；约束 `chk_`/`uq_`/`fk_` 前缀；迁移与 Drizzle schema 同源。
 
@@ -1032,18 +1026,18 @@ interface PromptSnapshot {
 
 #### 3.6.2 段顺序
 
-| 顺序 | 段 | 内容 | 裁剪策略 |
-| --- | --- | --- | --- |
-| 1 | System | 角色扮演契约、输出格式、安全与边界 | 永不裁剪 |
-| 2 | Character Core | 名字、身份、背景、价值观、底线 | 永不裁剪 |
-| 3 | Attribute Persona | 属性编译出的行为/语言/外貌片段 | 按预算裁剪低权重 |
-| 4 | Adaptive State | 当前性情、关系阶段、称呼 | 少量，固定 |
-| 5 | User Profile | 相关事实/偏好/边界（按 scope 过滤） | 按相关性裁剪 |
-| 6 | Scene | 地点、时间、在场者、公开摘要 | 固定上限 |
-| 7 | Memory / Lore | 检索到的记忆、世界书条目 | Top K + 预算 |
-| 8 | Examples | 角色卡示例对话 | 先删/按需保留 |
-| 9 | History | 最近消息；更早的用摘要 | 从旧到新裁剪 |
-| 10 | Post-history | 模式指令（陪伴/舞台/工作） | 永不裁剪 |
+| 顺序 | 段                | 内容                                | 裁剪策略         |
+| ---- | ----------------- | ----------------------------------- | ---------------- |
+| 1    | System            | 角色扮演契约、输出格式、安全与边界  | 永不裁剪         |
+| 2    | Character Core    | 名字、身份、背景、价值观、底线      | 永不裁剪         |
+| 3    | Attribute Persona | 属性编译出的行为/语言/外貌片段      | 按预算裁剪低权重 |
+| 4    | Adaptive State    | 当前性情、关系阶段、称呼            | 少量，固定       |
+| 5    | User Profile      | 相关事实/偏好/边界（按 scope 过滤） | 按相关性裁剪     |
+| 6    | Scene             | 地点、时间、在场者、公开摘要        | 固定上限         |
+| 7    | Memory / Lore     | 检索到的记忆、世界书条目            | Top K + 预算     |
+| 8    | Examples          | 角色卡示例对话                      | 先删/按需保留    |
+| 9    | History           | 最近消息；更早的用摘要              | 从旧到新裁剪     |
+| 10   | Post-history      | 模式指令（陪伴/舞台/工作）          | 永不裁剪         |
 
 稳定前缀（1-3）尽量不变，方便提供商前缀缓存；动态内容（4-9）放后面。不要把时间戳、随机 ID 放进前缀。
 
@@ -1078,15 +1072,15 @@ interface PromptSnapshot {
 
 任务路由：
 
-| 任务 | 默认模型档位 | 要求 |
-| --- | --- | --- |
-| chat | 高质量对话模型 | 流式、角色扮演、长上下文 |
-| director | 便宜快速模型 | JSON 输出、选择发言者 |
-| extraction | 便宜模型 | Zod 结构化输出 |
-| summary | 中等模型 | 长文压缩、事实保真 |
-| embedding | 嵌入模型 | 维度固定、批量 |
-| agent_worker | 强工具调用模型 | 代码/工具、长上下文 |
-| agent_review | 强推理模型 | 审查、风险 |
+| 任务         | 默认模型档位   | 要求                     |
+| ------------ | -------------- | ------------------------ |
+| chat         | 高质量对话模型 | 流式、角色扮演、长上下文 |
+| director     | 便宜快速模型   | JSON 输出、选择发言者    |
+| extraction   | 便宜模型       | Zod 结构化输出           |
+| summary      | 中等模型       | 长文压缩、事实保真       |
+| embedding    | 嵌入模型       | 维度固定、批量           |
+| agent_worker | 强工具调用模型 | 代码/工具、长上下文      |
+| agent_review | 强推理模型     | 审查、风险               |
 
 能力：
 
@@ -1196,17 +1190,18 @@ interface PromptSnapshot {
 
 测试金字塔：
 
-| 层 | 范围 | 工具 |
-| --- | --- | --- |
-| 单元 | 属性编译、冲突、预算、评分、状态机、工具策略 | Vitest |
+| 层   | 范围                                          | 工具                           |
+| ---- | --------------------------------------------- | ------------------------------ |
+| 单元 | 属性编译、冲突、预算、评分、状态机、工具策略  | Vitest                         |
 | 集成 | 仓储、迁移、队列、API、Webhook、Telegram 路由 | Testcontainers + 真实 Postgres |
-| 契约 | DTO/OpenAPI、事件 schema、模型结构化输出 | Zod + 快照 |
-| E2E | Web 关键路径、Telegram 文本聊天、Agent 审批 | Playwright + 假 Telegram |
-| 评测 | 角色保真、记忆、主动、群聊、Agent | LLM-as-judge + 人工 rubric |
+| 契约 | DTO/OpenAPI、事件 schema、模型结构化输出      | Zod + 快照                     |
+| E2E  | Web 关键路径、Telegram 文本聊天、Agent 审批   | Playwright + 假 Telegram       |
+| 评测 | 角色保真、记忆、主动、群聊、Agent             | LLM-as-judge + 人工 rubric     |
 
 - **共享内核**：`companion-core` 单测（预算/裁剪/hash、Provider 超时/取消/429、参与策略、清洗）；无 Node/DB/UI 依赖；`npm pack` 后安装测试；两个消费端 smoke。
 - **游戏侧**：隐藏手牌/身份/私聊不进入 Prompt；超时/停用/重连幂等；不改变房间状态、动作、回放、成就；游戏界面由用户手动验收，不做浏览器/桌面自动化。
 - **ChatBot 接入**：基础聊天 Prompt 必须使用内核 `PromptPlan`；Provider 契约、快照、结构化输出；不出现第二套预算/裁剪逻辑。
+- **M0 实现**：集成测试直接使用真实 Postgres（`TEST_DATABASE_URL`），Testcontainers 暂不作为前置，见 [ADR 0001](./adr/0001-integration-tests-real-postgres.md)。
 
 评测集（M6 前逐步建立）：
 
@@ -1233,15 +1228,15 @@ interface PromptSnapshot {
 
 ### 4.1 里程碑总览
 
-| 里程碑 | 目标 | 主要交付 | 退出标准 |
-| --- | --- | --- | --- |
-| M0 地基 | 能跑、能测、能部署 | monorepo、CI、DB/迁移、鉴权、`companion-core` 接入、基础聊天、Compose | 新建用户可登录；内核消费端测试通过；本地一键启动 |
-| M1 人格核心 | 角色可捏、可聊 | 角色卡导入、属性库/编译器、Studio、单角色聊天、消息树、内核快照 | 导入卡→调属性→聊 50 轮；快照可复现；G2 适配可用（可选） |
-| M2 连续性 | 角色记得、会变 | 记忆抽取/巩固/检索、用户画像、关系状态、人格演化、隐私 UI | 100 轮记住种子事实；反馈可改人格并回滚 |
-| M3 随时在场 | Telegram + 主动 | Bot、绑定、命令、限流、主动引擎、安静时段、通知 | Telegram 20 轮；主动合规；429 可恢复 |
-| M4 舞台 | 多角色/多人 | Scene、参与者、导演、可见性、私密记忆、多 Bot 可选 | 3 角色 20 轮不串味；无泄密；可强制/静音 |
-| M5 工作 | GitHub Agent | Supervisor、子代理、GitHub App、沙箱、审批、审计 | issue→draft PR；未批准写入 = 0；注入被拒 |
-| M6 产品化 | 可运营 | 评测、压测、备份恢复、监控、文档、引导 | 一键部署；恢复演练；指标看板；发布检查表 |
+| 里程碑      | 目标               | 主要交付                                                              | 退出标准                                                |
+| ----------- | ------------------ | --------------------------------------------------------------------- | ------------------------------------------------------- |
+| M0 地基     | 能跑、能测、能部署 | monorepo、CI、DB/迁移、鉴权、`companion-core` 接入、基础聊天、Compose | 新建用户可登录；内核消费端测试通过；本地一键启动        |
+| M1 人格核心 | 角色可捏、可聊     | 角色卡导入、属性库/编译器、Studio、单角色聊天、消息树、内核快照       | 导入卡→调属性→聊 50 轮；快照可复现；G2 适配可用（可选） |
+| M2 连续性   | 角色记得、会变     | 记忆抽取/巩固/检索、用户画像、关系状态、人格演化、隐私 UI             | 100 轮记住种子事实；反馈可改人格并回滚                  |
+| M3 随时在场 | Telegram + 主动    | Bot、绑定、命令、限流、主动引擎、安静时段、通知                       | Telegram 20 轮；主动合规；429 可恢复                    |
+| M4 舞台     | 多角色/多人        | Scene、参与者、导演、可见性、私密记忆、多 Bot 可选                    | 3 角色 20 轮不串味；无泄密；可强制/静音                 |
+| M5 工作     | GitHub Agent       | Supervisor、子代理、GitHub App、沙箱、审批、审计                      | issue→draft PR；未批准写入 = 0；注入被拒                |
+| M6 产品化   | 可运营             | 评测、压测、备份恢复、监控、文档、引导                                | 一键部署；恢复演练；指标看板；发布检查表                |
 
 上表是 ChatBot 轨道 M0-M6。与桌游 AI 桌搭子的联合阶段 J0-J2 见 4.2；J0/J1 会约束 M0/M1 的内核接入方式。
 
@@ -1259,19 +1254,19 @@ interface PromptSnapshot {
 
 #### 4.2.2 联合里程碑
 
-| 阶段 | ChatBot 轨道 | 桌游轨道 | 共享内核 | 退出标准 |
-| --- | --- | --- | --- | --- |
-| J0 | M0 地基 | G0 桌搭子骨架 + FakeProvider | v0.1（新建仓库） | 内核单测与 `npm pack` 通过；游戏房间可开关桌搭子、AI 消息可见；ChatBot 基础聊天使用同一 `PromptPlan`/`LlmPort`（流式为可选） |
-| J1 | M1 人格核心 | G1 真实 Provider + 房主环境变量 + 手动验收 | v0.2 | @桌搭子可回复；ChatBot 属性工坊/聊天走同一 `PromptPlan`/内核；游戏隐藏信息测试通过 |
-| J2 | M2 连续性（并行） | G2 ChatBot 角色引用（M1 后可选） | v0.3 | `CharacterVersion -> CompanionProfile` 只读适配可用；游戏只读公开信息；不接 ChatBot 记忆 |
-| J3+ | M3-M6 | 维护/按游戏自身路线推进 | patch | 两产品独立发布；内核变更必须双端测试 |
+| 阶段 | ChatBot 轨道      | 桌游轨道                                   | 共享内核         | 退出标准                                                                                                                     |
+| ---- | ----------------- | ------------------------------------------ | ---------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| J0   | M0 地基           | G0 桌搭子骨架 + FakeProvider               | v0.1（新建仓库） | 内核单测与 `npm pack` 通过；游戏房间可开关桌搭子、AI 消息可见；ChatBot 基础聊天使用同一 `PromptPlan`/`LlmPort`（流式为可选） |
+| J1   | M1 人格核心       | G1 真实 Provider + 房主环境变量 + 手动验收 | v0.2             | @桌搭子可回复；ChatBot 属性工坊/聊天走同一 `PromptPlan`/内核；游戏隐藏信息测试通过                                           |
+| J2   | M2 连续性（并行） | G2 ChatBot 角色引用（M1 后可选）           | v0.3             | `CharacterVersion -> CompanionProfile` 只读适配可用；游戏只读公开信息；不接 ChatBot 记忆                                     |
+| J3+  | M3-M6             | 维护/按游戏自身路线推进                    | patch            | 两产品独立发布；内核变更必须双端测试                                                                                         |
 
 G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 M2 的记忆；J2 表格里的 M2 是并行关系，不是 G2 的前置条件。
 
 #### 4.2.3 跨仓库规则
 
 - **所有权**：默认由 ChatBot 架构 owner 主写内核，游戏侧 reviewer 验收游戏相关契约（决策 11）；产品代码不得直接改内核源码，必须走 `companion-core` 仓库 PR。
-- **版本**：两边精确锁 `companion-core` 版本（不用 `^`）；升级走独立 PR + 双端测试。
+- **版本**：两边精确锁 `companion-core` 版本（不用 `^`）；升级走独立 PR + 双端测试。当前内核最新为 v0.2.0（新增可选流式，见 [ADR 0002](./adr/0002-companion-core-streaming.md)）；游戏侧仍锁 v0.1.0，G1 联合阶段统一升级。
 - **分发**：v0.x 用公开 GitHub 仓库 + git tag（`github:owner/companion-core#v0.x.y`）；游戏仓库 `npm ci` 必须能直接安装；不把私有 registry 作为第一版前提。备选是 vendored tarball，但必须进 CI 校验。G0 合并前更新 `package-lock.json`，并做一次干净 `npm ci`。
 - **边界**：内核只依赖 `fetch`/`AbortSignal` 和 `zod` peer（游戏与 ChatBot 都是 zod 4）；不依赖 Node、数据库、HTTP 服务、React、AI SDK、游戏规则。`zod` 用 peer，避免两个版本导致 schema 身份不一致。流式能力放在 `LlmPort` 的可选方法里，不在 ChatBot 侧另建绕过内核的聊天生成路径。
 - **变更**：内核公共 API 变更必须 semver + 迁移说明；ChatBot 和游戏在同一个联合阶段升级；不允许从另一仓库相对路径直接 import，也不允许两边各改一份。
@@ -1303,6 +1298,8 @@ G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 
 退出：本地 `docker compose up` + `pnpm dev` 可完成一次对话；CI 绿；数据库迁移可重复执行；`companion-core` 消费端测试与 G0 FakeProvider 通过。
 
 不做：属性、记忆、Telegram、群聊、Agent；不自造 Prompt/LLM 内核。
+
+实现记录（2026-11-14）：验收命令与运行方式见 [dev.md](./dev.md)；决策补充见 ADR 0001-0003；入口 [apps/server/src/main.ts](../apps/server/src/main.ts)、[apps/web/src/main.tsx](../apps/web/src/main.tsx)、[apps/worker/src/main.ts](../apps/worker/src/main.ts)、[packages/db/drizzle](../packages/db/drizzle)、[test/global-setup.ts](../test/global-setup.ts)；内核 v0.2.0 tag <https://github.com/XYXBlAcG/companion-core/tree/v0.2.0>。M0 验收：单元 37、集成 19、typecheck/lint/prettier 全绿，真实 Postgres 下 `pnpm dev` 完成注册→创建角色→流式对话→重新生成，生产构建由 server 托管（Docker/CI 未在本机验证，见 dev.md 与 ADR 0001）。
 
 ### 4.4 M1：人格核心
 
@@ -1404,11 +1401,11 @@ G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 
 
 ### 4.10 桌游轨道 G0-G2
 
-| 阶段 | 范围 | 退出标准 |
-| --- | --- | --- |
-| G0 | `companion-core` v0.1；游戏房间配置、AI 消息写入口、`publicContext`、FakeProvider、设置/快照、隐藏信息测试 | 房间可开关桌搭子；AI 消息可见且有序；隐藏手牌/身份/私聊不进 Prompt；定向测试通过；干净 `npm ci` + `npm run quality` 通过 |
-| G1 | 真实 OpenAI 兼容 Provider；房主服务端环境变量；超时/取消/静默回退；手动验收 | @桌搭子可回复；超时/停用/重连行为正确；不改变房间状态、动作、回放、成就 |
-| G2 | ChatBot 角色引用：`CharacterVersion -> CompanionProfile`；只读公开信息；不接 ChatBot 记忆/账号 | 游戏侧可使用 ChatBot 角色的名字/头像/人设；无跨产品记忆；不引入 ChatBot 登录 |
+| 阶段 | 范围                                                                                                       | 退出标准                                                                                                                 |
+| ---- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| G0   | `companion-core` v0.1；游戏房间配置、AI 消息写入口、`publicContext`、FakeProvider、设置/快照、隐藏信息测试 | 房间可开关桌搭子；AI 消息可见且有序；隐藏手牌/身份/私聊不进 Prompt；定向测试通过；干净 `npm ci` + `npm run quality` 通过 |
+| G1   | 真实 OpenAI 兼容 Provider；房主服务端环境变量；超时/取消/静默回退；手动验收                                | @桌搭子可回复；超时/停用/重连行为正确；不改变房间状态、动作、回放、成就                                                  |
+| G2   | ChatBot 角色引用：`CharacterVersion -> CompanionProfile`；只读公开信息；不接 ChatBot 记忆/账号             | 游戏侧可使用 ChatBot 角色的名字/头像/人设；无跨产品记忆；不引入 ChatBot 登录                                             |
 
 游戏侧的范围、接入点、字段和测试以游戏仓库的 [社交舞台与 LLM 桌搭子计划](https://github.com/XYXBlAcG/OnlineBGClient/blob/main/docs/social-stage-llm-plan.md)、[架构](https://github.com/XYXBlAcG/OnlineBGClient/blob/main/docs/architecture.md) 与 [验证](https://github.com/XYXBlAcG/OnlineBGClient/blob/main/docs/verification.md) 为准。ChatBot 只负责共享内核与 `CompanionProfile` 适配，不在本仓库复制游戏房间逻辑。
 
@@ -1433,18 +1430,18 @@ G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 
 
 ### 5.1 产品指标
 
-| 指标 | 定义 | 初始目标 |
-| --- | --- | --- |
-| 首次价值时间 | 注册到第一条满意回复 | < 10 分钟 |
-| 次日/7 日留存 | 有聊天的用户 | 基线后校准 |
-| 日均消息 | 活跃用户 | 20+ |
-| 属性使用率 | 创建角色时调整 ≥ 3 个属性 | > 70% |
-| 记忆纠正率 | 用户编辑/删除记忆的比例 | < 10% 且可解释 |
-| 主动接受率 | 主动消息获得回复/正反馈 | > 30% |
-| 主动关闭率 | 30 天内关闭主动 | < 15% |
-| 群聊留存 | 创建舞台后 7 天仍使用 | > 40% |
-| Agent 任务完成率 | 到 draft PR | > 50% |
-| 单用户日成本 | LLM + 基础设施 | 按定价校准 |
+| 指标             | 定义                      | 初始目标       |
+| ---------------- | ------------------------- | -------------- |
+| 首次价值时间     | 注册到第一条满意回复      | < 10 分钟      |
+| 次日/7 日留存    | 有聊天的用户              | 基线后校准     |
+| 日均消息         | 活跃用户                  | 20+            |
+| 属性使用率       | 创建角色时调整 ≥ 3 个属性 | > 70%          |
+| 记忆纠正率       | 用户编辑/删除记忆的比例   | < 10% 且可解释 |
+| 主动接受率       | 主动消息获得回复/正反馈   | > 30%          |
+| 主动关闭率       | 30 天内关闭主动           | < 15%          |
+| 群聊留存         | 创建舞台后 7 天仍使用     | > 40%          |
+| Agent 任务完成率 | 到 draft PR               | > 50%          |
+| 单用户日成本     | LLM + 基础设施            | 按定价校准     |
 
 ### 5.2 质量门槛
 
@@ -1462,77 +1459,77 @@ G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 
 
 ### 5.3 测试矩阵
 
-| 模块 | 单元 | 集成 | E2E/评测 |
-| --- | --- | --- | --- |
-| 属性编译器 | 冲突/预算/band | seed 加载/版本 | 盲测区分 |
-| Prompt | section 构建/快照 | 模型桩/契约 | 角色保真 |
-| 记忆 | 评分/去重 | Postgres/向量 | 召回/泄漏 |
-| 人格 | 步长/衰减/锁 | 证据→投影 | 稳定/回滚 |
-| Telegram | 路由/格式/限流 | 假 Update/队列 | 真 Bot 手测 |
-| 共享内核 | 预算/裁剪/hash/Provider/策略/清洗/流式可选 | `npm pack`/双端消费 | 双端 smoke |
-| 桌游桌搭子 | 隐藏信息/超时/幂等 | 房间公开上下文/FakeProvider | 手动验收 |
-| 群聊 | 导演/发言限制 | 3 角色场景 | 知识隔离 |
-| Agent | 策略/状态机 | fixture 仓库/沙箱 | 端到端 PR |
-| 安全 | 租户/密钥/注入 | Webhook 验签 | 对抗用例 |
+| 模块       | 单元                                       | 集成                        | E2E/评测    |
+| ---------- | ------------------------------------------ | --------------------------- | ----------- |
+| 属性编译器 | 冲突/预算/band                             | seed 加载/版本              | 盲测区分    |
+| Prompt     | section 构建/快照                          | 模型桩/契约                 | 角色保真    |
+| 记忆       | 评分/去重                                  | Postgres/向量               | 召回/泄漏   |
+| 人格       | 步长/衰减/锁                               | 证据→投影                   | 稳定/回滚   |
+| Telegram   | 路由/格式/限流                             | 假 Update/队列              | 真 Bot 手测 |
+| 共享内核   | 预算/裁剪/hash/Provider/策略/清洗/流式可选 | `npm pack`/双端消费         | 双端 smoke  |
+| 桌游桌搭子 | 隐藏信息/超时/幂等                         | 房间公开上下文/FakeProvider | 手动验收    |
+| 群聊       | 导演/发言限制                              | 3 角色场景                  | 知识隔离    |
+| Agent      | 策略/状态机                                | fixture 仓库/沙箱           | 端到端 PR   |
+| 安全       | 租户/密钥/注入                             | Webhook 验签                | 对抗用例    |
 
 ### 5.4 联合验收
 
-| 联合阶段 | 验收 |
-| --- | --- |
-| J0 | `companion-core` 单测与 `npm pack` 通过；游戏 G0 房间可开关桌搭子、AI 消息可见、隐藏信息不进 Prompt；ChatBot M0 基础聊天使用同一 `PromptPlan`/`LlmPort`（流式可选） |
-| J1 | 游戏 @桌搭子可回复，超时/停用/重连正确；ChatBot M1 属性工坊与聊天使用同一 `PromptPlan`/内核；双方 Prompt 契约测试通过 |
-| J2 | `CharacterVersion -> CompanionProfile` 只读适配可用；游戏只读公开信息；无跨产品记忆、无 ChatBot 账号耦合 |
-| 跨仓库 | 两边精确锁定同一内核版本；游戏 `npm ci` 可安装；内核变更双端 smoke 通过；无第二套 Prompt/LLM 实现 |
+| 联合阶段 | 验收                                                                                                                                                                |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| J0       | `companion-core` 单测与 `npm pack` 通过；游戏 G0 房间可开关桌搭子、AI 消息可见、隐藏信息不进 Prompt；ChatBot M0 基础聊天使用同一 `PromptPlan`/`LlmPort`（流式可选） |
+| J1       | 游戏 @桌搭子可回复，超时/停用/重连正确；ChatBot M1 属性工坊与聊天使用同一 `PromptPlan`/内核；双方 Prompt 契约测试通过                                               |
+| J2       | `CharacterVersion -> CompanionProfile` 只读适配可用；游戏只读公开信息；无跨产品记忆、无 ChatBot 账号耦合                                                            |
+| 跨仓库   | 两边精确锁定同一内核版本；游戏 `npm ci` 可安装；内核变更双端 smoke 通过；无第二套 Prompt/LLM 实现                                                                   |
 
 ---
 
 ## 6. 风险与对策
 
-| 风险 | 表现 | 对策 | 触发信号 |
-| --- | --- | --- | --- |
-| 范围爆炸 | 六个功能同时做，半年不可用 | 垂直切片；每期可演示；非目标写死 | 里程碑延期且无可演示 |
-| Prompt 膨胀 | 属性/记忆/世界书塞满，回复变差 | 预算、裁剪、快照、评测；Top K | token 超限、回复重复 |
-| 人格漂移/谄媚 | 越聊越像用户，失去角色 | 基础/适应分离、上限、衰减、反谄媚评测 | 盲测认不出角色 |
-| 记忆污染/泄漏 | 错误记忆、跨角色知道秘密 | 置信度、来源、范围、删除、隔离测试 | 用户纠正率高、泄密用例失败 |
-| 主动变骚扰 | 频繁、无关、愧疚式 | 默认低频、价值评分、安静时段、反馈学习 | 关闭率上升、负反馈 |
-| 群聊混乱 | 抢话、人格融合、刷屏 | 导演、回合上限、知识隔离、节奏 | 用户静音/退出 |
-| Agent 破坏 | 误 push/merge/删库 | 最小权限、审批、沙箱、分支保护、审计 | 未批准写、策略拒绝 |
-| Prompt 注入 | issue/网页诱导 Agent 泄密 | 数据/指令分离、工具策略、无密钥沙箱 | 对抗用例失败 |
-| Telegram 限流 | 429、消息丢失/乱序 | 队列、串行、退避、幂等、死信 | 429 率高、重复 |
-| 成本失控 | 长上下文、群聊、Agent | 路由、预算、小模型、缓存、降级 | 单用户成本超阈值 |
-| 多租户泄漏 | 跨用户数据/文件 | owner 过滤、测试、RLS 后期、审计 | 越权测试失败 |
-| 提供商波动 | 模型下线/限流/价格变 | 网关抽象、备用路由、错误隔离 | 错误率/成本突变 |
-| 框架风险 | eve/AI SDK 大版本变化 | 核心不绑 RC；接口隔离；锁版本 | 升级破坏 |
-| 跨仓库版本漂移 | 两端使用不同内核版本，Prompt 行为分叉 | 精确锁版本；升级走双端 PR；CI 消费端 smoke | 两端 snapshot hash 不一致 |
-| 共享包分发失败 | 游戏 `npm ci` 装不上内核 | v0.x 公开仓库 + git tag；`npm pack` 验证；必要时 vendored tarball | 游戏 CI 安装失败 |
-| 内核范围膨胀 | 游戏规则/ChatBot 记忆塞进内核 | 内核只收两边都需要的通用契约；领域逻辑留产品 | 内核出现 DB/React/游戏类型 |
-| 游戏仓库冲突 | 未提交工作树/手动验收被干扰 | ChatBot 任务不默认改游戏仓库；游戏改动单独分支；不跑 UI 自动化 | 工作树被覆盖/验收失败 |
-| 隐藏信息泄漏 | 游戏私牌/身份进入 Prompt | 只用 `publicContext`；隐藏信息测试；数据/指令分离 | 测试失败/玩家报告 |
-| 双产品节奏互相阻塞 | 游戏发版卡住 ChatBot | 联合里程碑只锁内核与 G0/G1；ChatBot M3-M6 独立 | 里程碑等待 |
-| 密钥环境变量 | 房主 Key 进入客户端/日志 | 仅服务端 env；不进快照/聊天/日志；日志脱敏 | 泄漏扫描 |
-| 内容/许可 | 属性/角色卡版权 | curated + 署名；用户导入；不整站抓取 | 投诉/下架 |
+| 风险               | 表现                                  | 对策                                                              | 触发信号                   |
+| ------------------ | ------------------------------------- | ----------------------------------------------------------------- | -------------------------- |
+| 范围爆炸           | 六个功能同时做，半年不可用            | 垂直切片；每期可演示；非目标写死                                  | 里程碑延期且无可演示       |
+| Prompt 膨胀        | 属性/记忆/世界书塞满，回复变差        | 预算、裁剪、快照、评测；Top K                                     | token 超限、回复重复       |
+| 人格漂移/谄媚      | 越聊越像用户，失去角色                | 基础/适应分离、上限、衰减、反谄媚评测                             | 盲测认不出角色             |
+| 记忆污染/泄漏      | 错误记忆、跨角色知道秘密              | 置信度、来源、范围、删除、隔离测试                                | 用户纠正率高、泄密用例失败 |
+| 主动变骚扰         | 频繁、无关、愧疚式                    | 默认低频、价值评分、安静时段、反馈学习                            | 关闭率上升、负反馈         |
+| 群聊混乱           | 抢话、人格融合、刷屏                  | 导演、回合上限、知识隔离、节奏                                    | 用户静音/退出              |
+| Agent 破坏         | 误 push/merge/删库                    | 最小权限、审批、沙箱、分支保护、审计                              | 未批准写、策略拒绝         |
+| Prompt 注入        | issue/网页诱导 Agent 泄密             | 数据/指令分离、工具策略、无密钥沙箱                               | 对抗用例失败               |
+| Telegram 限流      | 429、消息丢失/乱序                    | 队列、串行、退避、幂等、死信                                      | 429 率高、重复             |
+| 成本失控           | 长上下文、群聊、Agent                 | 路由、预算、小模型、缓存、降级                                    | 单用户成本超阈值           |
+| 多租户泄漏         | 跨用户数据/文件                       | owner 过滤、测试、RLS 后期、审计                                  | 越权测试失败               |
+| 提供商波动         | 模型下线/限流/价格变                  | 网关抽象、备用路由、错误隔离                                      | 错误率/成本突变            |
+| 框架风险           | eve/AI SDK 大版本变化                 | 核心不绑 RC；接口隔离；锁版本                                     | 升级破坏                   |
+| 跨仓库版本漂移     | 两端使用不同内核版本，Prompt 行为分叉 | 精确锁版本；升级走双端 PR；CI 消费端 smoke                        | 两端 snapshot hash 不一致  |
+| 共享包分发失败     | 游戏 `npm ci` 装不上内核              | v0.x 公开仓库 + git tag；`npm pack` 验证；必要时 vendored tarball | 游戏 CI 安装失败           |
+| 内核范围膨胀       | 游戏规则/ChatBot 记忆塞进内核         | 内核只收两边都需要的通用契约；领域逻辑留产品                      | 内核出现 DB/React/游戏类型 |
+| 游戏仓库冲突       | 未提交工作树/手动验收被干扰           | ChatBot 任务不默认改游戏仓库；游戏改动单独分支；不跑 UI 自动化    | 工作树被覆盖/验收失败      |
+| 隐藏信息泄漏       | 游戏私牌/身份进入 Prompt              | 只用 `publicContext`；隐藏信息测试；数据/指令分离                 | 测试失败/玩家报告          |
+| 双产品节奏互相阻塞 | 游戏发版卡住 ChatBot                  | 联合里程碑只锁内核与 G0/G1；ChatBot M3-M6 独立                    | 里程碑等待                 |
+| 密钥环境变量       | 房主 Key 进入客户端/日志              | 仅服务端 env；不进快照/聊天/日志；日志脱敏                        | 泄漏扫描                   |
+| 内容/许可          | 属性/角色卡版权                       | curated + 署名；用户导入；不整站抓取                              | 投诉/下架                  |
 
 ---
 
 ## 7. 待确认决策
 
-| # | 决策 | 建议 | 备选 | 影响 |
-| --- | --- | --- | --- | --- |
-| 1 | 从零构建还是 fork SillyTavern | 从零构建，兼容卡规范 | fork + 魔改 | 架构自由度、许可证、长期维护 |
-| 2 | 技术栈 | TypeScript monorepo | Python 为主 | 跨端类型、Agent/Bot 生态、招聘 |
-| 3 | 租户模型 | 多租户数据模型，单用户部署默认 | 纯单用户 | SaaS 可能性、隔离复杂度 |
-| 4 | Telegram 身份 | 单 Bot 默认，多 Bot 可选 | 一开始多 Bot | 体验、配置成本、群协调 |
-| 5 | Agent 自主度 | draft PR + 审批，不自动 merge | 自动 merge | 安全、信任、运营 |
-| 6 | 属性内容 | curated 300-500 + 用户自定义 | 全量抓取/自动生成 | 质量、许可、维护 |
-| 7 | 首发入口 | Telegram 日常 + Web 工作室 | 纯 Web 或纯 Bot | 留存、编辑体验 |
-| 8 | 是否引入 eve | M5 做 spike，不先依赖 | 直接采用 | 交付速度、RC 风险 |
-| 9 | 共享内核仓库与分发 | 独立公开仓库 + git tag，精确版本 | 私有 registry / vendored tarball | 游戏 CI 安装、双端升级 |
-| 10 | 是否合并仓库 | 第一版不合并；保持两个产品独立 | 单 monorepo | 发布节奏、构建复杂度 |
-| 11 | 内核所有权 | ChatBot 架构 owner + 游戏 reviewer | 游戏侧主导 | 变更效率、边界 |
-| 12 | 桌游 v1 配置与默认 | 房主服务端 env；mention-only、默认关闭 | Tauri keyring + 设置页 / chatty | 首版范围、密钥链路 |
-| 13 | ChatBot 角色引用时机 | ChatBot M1 稳定后接 G2，只传 profile | 首版即接 | 游戏复杂度、记忆边界 |
+| #   | 决策                          | 建议                                   | 备选                             | 影响                           | 状态            |
+| --- | ----------------------------- | -------------------------------------- | -------------------------------- | ------------------------------ | --------------- |
+| 1   | 从零构建还是 fork SillyTavern | 从零构建，兼容卡规范                   | fork + 魔改                      | 架构自由度、许可证、长期维护   | 已确认          |
+| 2   | 技术栈                        | TypeScript monorepo                    | Python 为主                      | 跨端类型、Agent/Bot 生态、招聘 | 已确认          |
+| 3   | 租户模型                      | 多租户数据模型，单用户部署默认         | 纯单用户                         | SaaS 可能性、隔离复杂度        | 已确认          |
+| 4   | Telegram 身份                 | 单 Bot 默认，多 Bot 可选               | 一开始多 Bot                     | 体验、配置成本、群协调         | 待确认（M3 前） |
+| 5   | Agent 自主度                  | draft PR + 审批，不自动 merge          | 自动 merge                       | 安全、信任、运营               | 待确认（M5 前） |
+| 6   | 属性内容                      | curated 300-500 + 用户自定义           | 全量抓取/自动生成                | 质量、许可、维护               | 待确认（M1）    |
+| 7   | 首发入口                      | Telegram 日常 + Web 工作室             | 纯 Web 或纯 Bot                  | 留存、编辑体验                 | 待确认（M3 前） |
+| 8   | 是否引入 eve                  | M5 做 spike，不先依赖                  | 直接采用                         | 交付速度、RC 风险              | 待确认（M5 前） |
+| 9   | 共享内核仓库与分发            | 独立公开仓库 + git tag，精确版本       | 私有 registry / vendored tarball | 游戏 CI 安装、双端升级         | 已确认          |
+| 10  | 是否合并仓库                  | 第一版不合并；保持两个产品独立         | 单 monorepo                      | 发布节奏、构建复杂度           | 已确认          |
+| 11  | 内核所有权                    | ChatBot 架构 owner + 游戏 reviewer     | 游戏侧主导                       | 变更效率、边界                 | 已确认          |
+| 12  | 桌游 v1 配置与默认            | 房主服务端 env；mention-only、默认关闭 | Tauri keyring + 设置页 / chatty  | 首版范围、密钥链路             | 待确认（G1 前） |
+| 13  | ChatBot 角色引用时机          | ChatBot M1 稳定后接 G2，只传 profile   | 首版即接                         | 游戏复杂度、记忆边界           | 待确认（G2 前） |
 
-没有这些答案也可以启动 M0/M1；但 M3 前必须确认 3/4/7，M5 前必须确认 5/8；G0 合并前必须确认 9/10，G1 前确认 11/12，G2 前确认 13。
+已确认：1、2、3、9、10、11（2026-11-14）。仍未确认：M1 前 6；M3 前 4、7；M5 前 5、8；G1 前 12；G2 前 13。决策理由见 0.2 与 4.2，本节只记录状态。
 
 ---
 

@@ -278,11 +278,13 @@ export interface CoreFixture {
   model: ChatModelConfig;
 }
 
-export function createCoreFixture(overrides: {
-  llm?: LlmProvider;
-  composer?: PromptComposer;
-  model?: Partial<ChatModelConfig>;
-} = {}): CoreFixture {
+export function createCoreFixture(
+  overrides: {
+    llm?: LlmProvider;
+    composer?: PromptComposer;
+    model?: Partial<ChatModelConfig>;
+  } = {},
+): CoreFixture {
   return {
     repositories: new InMemoryRepositories(),
     clock: createFixedClock(),

@@ -4,12 +4,8 @@ import { ChatService } from "./chat-service.ts";
 import { CharacterService } from "./character-service.ts";
 import { ConversationService } from "./conversation-service.ts";
 import { ChatServiceError } from "./errors.ts";
-import {
-  StubLlmProvider,
-  StubPromptComposer,
-  createCoreFixture,
-  type CoreFixture,
-} from "./testing/in-memory.ts";
+import { StubLlmProvider, createCoreFixture } from "./testing/in-memory.ts";
+import type { CoreFixture, StubPromptComposer } from "./testing/in-memory.ts";
 
 const OWNER_ID = "owner-1";
 
@@ -45,10 +41,22 @@ async function seed(fixture: CoreFixture): Promise<Seed> {
   });
   const character = await characters.create(OWNER_ID, {
     name: "小满",
-    core: { description: "安静的女仆", personality: "嘴硬心软", scenario: "", firstMessage: "", exampleDialogue: "" },
+    core: {
+      description: "安静的女仆",
+      personality: "嘴硬心软",
+      scenario: "",
+      firstMessage: "",
+      exampleDialogue: "",
+    },
   });
   const conversation = await conversations.create(OWNER_ID, { characterId: character.id });
-  return { chat, characters, conversations, characterId: character.id, conversationId: conversation.id };
+  return {
+    chat,
+    characters,
+    conversations,
+    characterId: character.id,
+    conversationId: conversation.id,
+  };
 }
 
 async function collect(iterable: AsyncIterable<ChatStreamEvent>): Promise<ChatStreamEvent[]> {
@@ -104,7 +112,11 @@ describe("ChatService.send", () => {
 
     const events = await collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "hi" }));
 
-    expect(events.map((event) => event.type)).toEqual(["message.start", "message.delta", "message.done"]);
+    expect(events.map((event) => event.type)).toEqual([
+      "message.start",
+      "message.delta",
+      "message.done",
+    ]);
     expect(fixture.repositories.messages.items.at(-1)?.content).toBe("整段回复");
   });
 

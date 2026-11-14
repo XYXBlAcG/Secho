@@ -17,7 +17,6 @@
     "@fastify/static": "10.1.11",
     "better-auth": "1.7.23",
     "fastify": "5.12.8",
-    "pino": "10.4.0",
     "zod": "4.6.7"
   }
 }

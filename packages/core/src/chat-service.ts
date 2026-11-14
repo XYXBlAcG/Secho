@@ -7,7 +7,13 @@ import type {
 } from "@chatbot/contracts";
 import { LlmError, PromptBudgetError } from "@chatbot/contracts";
 import { toMessageDto } from "./dto.ts";
-import type { CharacterRecord, Conversation, Message, PromptSnapshot, UsageEvent } from "./entities.ts";
+import type {
+  CharacterRecord,
+  Conversation,
+  Message,
+  PromptSnapshot,
+  UsageEvent,
+} from "./entities.ts";
 import { ChatServiceError } from "./errors.ts";
 import type { CompiledPrompt, ServiceDependencies } from "./ports.ts";
 
@@ -75,10 +81,7 @@ export class ChatService {
       input.conversationId,
     );
     if (conversation.activeLeafMessageId !== input.messageId)
-      throw new ChatServiceError(
-        "regenerate_target_invalid",
-        "只能重新生成当前分支的最新一条回复",
-      );
+      throw new ChatServiceError("regenerate_target_invalid", "只能重新生成当前分支的最新一条回复");
     const target = await this.deps.repositories.messages.findById(input.messageId);
     if (!target || target.conversationId !== conversation.id || target.senderType !== "character")
       throw new ChatServiceError("regenerate_target_invalid", "目标消息不可重新生成");

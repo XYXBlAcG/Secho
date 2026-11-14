@@ -1,0 +1,124 @@
+import type { ChatStreamErrorCode, ChatStreamEvent } from "@chatbot/contracts";
+import {
+  encodeChatStreamEvent,
+  regenerateMessageInputSchema,
+  sendMessageInputSchema,
+} from "@chatbot/contracts";
+import { ChatServiceError } from "@chatbot/core";
+import type { ChatServiceErrorCode } from "@chatbot/core";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import type { AppContext } from "../context.ts";
+import { releaseConversationStream, tryAcquireConversationStream } from "../idle-streams.ts";
+import { parseBody, parseParams } from "../parsers.ts";
+import { authenticate } from "../session.ts";
+
+const conversationParamsSchema = z.object({ id: z.uuid() });
+const HEARTBEAT_INTERVAL_MS = 15000;
+
+type EventFactory = (signal: AbortSignal) => AsyncIterable<ChatStreamEvent>;
+
+function toStreamErrorCode(code: ChatServiceErrorCode): ChatStreamErrorCode {
+  switch (code) {
+    case "character_not_found":
+    case "conversation_not_found":
+      return "conversation_not_found";
+    case "regenerate_target_invalid":
+      return "regenerate_target_invalid";
+    case "context_budget_exceeded":
+      return "context_budget_exceeded";
+  }
+}
+
+async function streamReply(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  createEvents: EventFactory,
+): Promise<void> {
+  reply.hijack();
+  const raw = reply.raw;
+  raw.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+  raw.flushHeaders();
+  raw.socket?.setNoDelay(true);
+  const controller = new AbortController();
+  const onClose = () => {
+    if (!raw.writableEnded) controller.abort();
+  };
+  request.raw.once("close", onClose);
+  const heartbeat = setInterval(() => {
+    if (!raw.writableEnded) raw.write(": ping\n\n");
+  }, HEARTBEAT_INTERVAL_MS);
+  const write = (event: ChatStreamEvent) => {
+    if (!raw.writableEnded) raw.write(encodeChatStreamEvent(event));
+  };
+  try {
+    for await (const event of createEvents(controller.signal)) {
+      if (controller.signal.aborted) break;
+      write(event);
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      if (error instanceof ChatServiceError) {
+        write({ type: "error", code: toStreamErrorCode(error.code), message: error.message });
+      } else {
+        request.log.error({ err: error }, "chat stream failed");
+        write({ type: "error", code: "internal", message: "生成失败，请重试" });
+      }
+    }
+  } finally {
+    clearInterval(heartbeat);
+    request.raw.off("close", onClose);
+    if (!raw.writableEnded) raw.end();
+  }
+}
+
+export function registerChatRoutes(app: FastifyInstance, context: AppContext): void {
+  app.post("/api/conversations/:id/messages", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, conversationParamsSchema);
+    const input = parseBody(request, sendMessageInputSchema);
+    if (!tryAcquireConversationStream(id))
+      return reply.code(409).send({ code: "conflict", message: "上一条回复仍在生成中" });
+    try {
+      await streamReply(request, reply, (signal) =>
+        context.services.chat.send({
+          ownerId: user.id,
+          conversationId: id,
+          content: input.content,
+          signal,
+        }),
+      );
+    } finally {
+      releaseConversationStream(id);
+    }
+    return reply;
+  });
+
+  app.post("/api/conversations/:id/regenerate", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, conversationParamsSchema);
+    const input = parseBody(request, regenerateMessageInputSchema);
+    if (!tryAcquireConversationStream(id))
+      return reply.code(409).send({ code: "conflict", message: "上一条回复仍在生成中" });
+    try {
+      await streamReply(request, reply, (signal) =>
+        context.services.chat.regenerate({
+          ownerId: user.id,
+          conversationId: id,
+          messageId: input.messageId,
+          signal,
+        }),
+      );
+    } finally {
+      releaseConversationStream(id);
+    }
+    return reply;
+  });
+}

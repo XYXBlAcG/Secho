@@ -1,0 +1,309 @@
+import type { ChatStreamEvent, MessageDto } from "@chatbot/contracts";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Link, Navigate, useNavigate, useParams } from "react-router";
+import { ApiError, regenerate, sendMessage, type StreamHandlers } from "../lib/api.ts";
+import { isUnauthorizedError } from "../lib/api-error.ts";
+import { authClient } from "../lib/auth-client.ts";
+import { queryKeys, useConversationOverview, useMessages } from "../lib/queries.ts";
+import { ErrorBar } from "../components/error-bar.tsx";
+import { LoadingDots } from "../components/loading-dots.tsx";
+
+const EMPTY_MESSAGES: MessageDto[] = [];
+
+export function ChatRoute() {
+  const { conversationId } = useParams();
+  if (!conversationId) return <Navigate to="/" replace />;
+  return <ChatPage conversationId={conversationId} />;
+}
+
+export function ChatPage({ conversationId }: { conversationId: string }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const session = authClient.useSession();
+  const overview = useConversationOverview(conversationId);
+  const messagesQuery = useMessages(conversationId);
+  const [draft, setDraft] = useState("");
+  const [streaming, setStreaming] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const messagesKey = queryKeys.messages(conversationId);
+  const messages = messagesQuery.data ?? EMPTY_MESSAGES;
+  const lastMessage = messages.at(-1);
+  const characterId = overview.data?.character.id ?? "";
+  const characterName = overview.data?.character.name;
+
+  const mutateMessages = (update: (current: MessageDto[]) => MessageDto[]) => {
+    queryClient.setQueryData<MessageDto[]>(messagesKey, (current) => update(current ?? []));
+  };
+
+  const run = async (
+    start: (handlers: StreamHandlers) => Promise<void>,
+    placeholderParentId: string | null,
+    placeholderSenderId: string,
+  ) => {
+    if (abortRef.current !== null) return;
+    setError(null);
+    setStreaming(true);
+    setTyping(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let placeholderId: string | null = null;
+    const removePlaceholder = () => {
+      if (placeholderId === null) return;
+      const failedId = placeholderId;
+      mutateMessages((current) => current.filter((message) => message.id !== failedId));
+    };
+    try {
+      await start({
+        signal: controller.signal,
+        onEvent: (event: ChatStreamEvent) => {
+          if (event.type === "message.start") {
+            placeholderId = event.messageId;
+            setTyping(false);
+            mutateMessages((current) => [
+              ...current,
+              {
+                id: event.messageId,
+                conversationId,
+                parentId: placeholderParentId,
+                senderType: "character",
+                senderId: placeholderSenderId,
+                content: "",
+                promptSnapshotId: event.snapshotId,
+                createdAt: new Date().toISOString(),
+              },
+            ]);
+            return;
+          }
+          if (event.type === "message.delta") {
+            if (placeholderId === null) return;
+            const draftingId = placeholderId;
+            mutateMessages((current) =>
+              current.map((message) =>
+                message.id === draftingId
+                  ? { ...message, content: message.content + event.text }
+                  : message,
+              ),
+            );
+            return;
+          }
+          if (event.type === "message.done") {
+            mutateMessages((current) =>
+              current.map((message) => (message.id === event.message.id ? event.message : message)),
+            );
+            return;
+          }
+          removePlaceholder();
+          setError(event.message);
+        },
+      });
+    } catch (caught) {
+      if (!controller.signal.aborted) {
+        if (isUnauthorizedError(caught)) {
+          void navigate("/login", { replace: true });
+        } else {
+          setError(caught instanceof Error ? caught.message : "网络异常，请重试");
+        }
+        removePlaceholder();
+      }
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      setStreaming(false);
+      setTyping(false);
+      await queryClient.invalidateQueries({ queryKey: messagesKey });
+    }
+  };
+
+  const send = async () => {
+    const content = draft.trim();
+    const userId = session.data?.user.id;
+    if (content.length === 0 || userId === undefined || abortRef.current !== null) return;
+    const optimisticUser: MessageDto = {
+      id: crypto.randomUUID(),
+      conversationId,
+      parentId: lastMessage?.id ?? null,
+      senderType: "user",
+      senderId: userId,
+      content,
+      promptSnapshotId: null,
+      createdAt: new Date().toISOString(),
+    };
+    mutateMessages((current) => [...current, optimisticUser]);
+    setDraft("");
+    await run(
+      (handlers) => sendMessage(conversationId, content, handlers),
+      optimisticUser.id,
+      characterId,
+    );
+  };
+
+  const regenerateLast = async () => {
+    const target = messages.at(-1);
+    if (target === undefined || target.senderType !== "character" || abortRef.current !== null)
+      return;
+    mutateMessages((current) => current.filter((message) => message.id !== target.id));
+    await run(
+      (handlers) => regenerate(conversationId, target.id, handlers),
+      target.parentId,
+      target.senderId,
+    );
+  };
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (container === null) return;
+    container.scrollTop = container.scrollHeight;
+  }, [messages, typing]);
+
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+    },
+    [],
+  );
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void send();
+  };
+
+  const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void send();
+    }
+  };
+
+  if (isUnauthorizedError(overview.error) || isUnauthorizedError(messagesQuery.error)) {
+    return <Navigate to="/login" replace />;
+  }
+
+  const conversationMissing =
+    messagesQuery.error instanceof ApiError && messagesQuery.error.code === "not_found";
+  const canRegenerate = !streaming && lastMessage?.senderType === "character";
+
+  return (
+    <main className="flex h-dvh flex-col">
+      <header className="mx-auto flex w-full max-w-2xl items-center gap-1 px-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] pb-2">
+        <Link
+          to="/"
+          aria-label="返回角色"
+          className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-panel hover:text-ink"
+        >
+          ←
+        </Link>
+        <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink/90">{characterName}</p>
+      </header>
+
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-4 py-3">
+          {conversationMissing ? (
+            <div className="flex flex-col items-center gap-4 pt-24">
+              <p className="text-sm text-muted">会话不存在</p>
+              <Link
+                to="/"
+                className="rounded-full bg-panel px-4 py-2 text-sm text-ink transition-colors hover:bg-panel/70"
+              >
+                返回角色
+              </Link>
+            </div>
+          ) : messagesQuery.isPending ? (
+            <div className="flex justify-center pt-24 text-muted">
+              <LoadingDots />
+            </div>
+          ) : (
+            <>
+              {messages.map((message) => (
+                <MessageBubble key={message.id} message={message} />
+              ))}
+              {typing && <TypingBubble />}
+              {canRegenerate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void regenerateLast();
+                  }}
+                  className="self-start rounded-full px-3 py-1.5 text-xs text-muted transition-colors hover:bg-panel hover:text-ink"
+                >
+                  重新生成
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {messagesQuery.error !== null &&
+        !conversationMissing &&
+        !isUnauthorizedError(messagesQuery.error) && (
+          <div className="mx-auto w-full max-w-2xl px-4 pb-2">
+            <ErrorBar
+              message={messagesQuery.error.message}
+              action="重试"
+              onAction={() => {
+                void messagesQuery.refetch();
+              }}
+            />
+          </div>
+        )}
+
+      {error !== null && (
+        <div className="mx-auto w-full max-w-2xl px-4 pb-2">
+          <ErrorBar message={error} onClose={() => setError(null)} />
+        </div>
+      )}
+
+      {!conversationMissing && (
+        <div className="mx-auto w-full max-w-2xl shrink-0 px-3 pt-1 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+          <form onSubmit={submit} className="flex items-end gap-2">
+            <textarea
+              aria-label="消息"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={handleComposerKeyDown}
+              rows={1}
+              placeholder="说点什么…"
+              className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl bg-panel px-4 py-2.5 text-[15px] leading-6 text-ink placeholder:text-muted/60 focus:outline-none focus:ring-2 focus:ring-accent/30"
+            />
+            <button
+              type="submit"
+              disabled={streaming || draft.trim().length === 0}
+              className="h-11 shrink-0 rounded-full bg-accent px-4 text-sm font-medium text-canvas transition-opacity hover:opacity-90 disabled:opacity-30"
+            >
+              发送
+            </button>
+          </form>
+        </div>
+      )}
+    </main>
+  );
+}
+
+function MessageBubble({ message }: { message: MessageDto }) {
+  if (message.senderType === "user") {
+    return (
+      <div className="max-w-[85%] self-end whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-accent px-3.5 py-2 text-[15px] leading-relaxed text-canvas">
+        {message.content}
+      </div>
+    );
+  }
+  if (message.senderType === "system") {
+    return <div className="self-center text-xs text-muted">{message.content}</div>;
+  }
+  return (
+    <div className="max-w-[85%] self-start whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-panel px-3.5 py-2 text-[15px] leading-relaxed text-ink">
+      {message.content.length > 0 ? message.content : <LoadingDots className="py-1 text-muted" />}
+    </div>
+  );
+}
+
+function TypingBubble() {
+  return (
+    <div className="self-start rounded-2xl rounded-bl-sm bg-panel px-3.5 py-2 text-muted">
+      <LoadingDots />
+    </div>
+  );
+}

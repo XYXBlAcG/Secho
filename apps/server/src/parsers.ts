@@ -1,0 +1,21 @@
+import type { FastifyReply, FastifyRequest } from "fastify";
+import type { z } from "zod";
+import { HttpError } from "./http-errors.ts";
+
+export function parseBody<T>(request: FastifyRequest, schema: z.ZodType<T>): T {
+  const result = schema.safeParse(request.body);
+  if (!result.success)
+    throw new HttpError(400, "bad_request", result.error.issues[0]?.message ?? "请求参数无效");
+  return result.data;
+}
+
+export function parseParams<T>(request: FastifyRequest, schema: z.ZodType<T>): T {
+  const result = schema.safeParse(request.params);
+  if (!result.success)
+    throw new HttpError(400, "bad_request", result.error.issues[0]?.message ?? "路径参数无效");
+  return result.data;
+}
+
+export function notFound(reply: FastifyReply): FastifyReply {
+  return reply.code(404).send({ code: "not_found", message: "资源不存在" });
+}

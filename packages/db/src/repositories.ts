@@ -1,0 +1,356 @@
+import type {
+  CharacterRecord,
+  CharacterRepository,
+  CharacterVersion,
+  Conversation,
+  ConversationRepository,
+  CreateCharacterRecord,
+  CreateConversationRecord,
+  Message,
+  MessageRepository,
+  PromptSnapshot,
+  PromptSnapshotRepository,
+  Repositories,
+  UsageEvent,
+  UsageRepository,
+} from "@chatbot/core";
+import { asc, desc, eq, sql } from "drizzle-orm";
+import type { DbExecutor } from "./executor.ts";
+import {
+  characterVersions,
+  characters,
+  conversations,
+  messages,
+  promptSnapshots,
+  usageEvents,
+} from "./schema/index.ts";
+
+type CharacterRow = typeof characters.$inferSelect;
+type CharacterVersionRow = typeof characterVersions.$inferSelect;
+type ConversationRow = typeof conversations.$inferSelect;
+type MessageRow = typeof messages.$inferSelect;
+type PromptSnapshotRow = typeof promptSnapshots.$inferSelect;
+
+type MessageColumns = Pick<
+  MessageRow,
+  | "id"
+  | "conversationId"
+  | "parentId"
+  | "senderType"
+  | "senderId"
+  | "content"
+  | "promptSnapshotId"
+  | "createdAt"
+>;
+
+type MessagePathRow = Omit<MessageColumns, "createdAt"> & { createdAtMs: number };
+
+function toCharacterVersion(row: CharacterVersionRow): CharacterVersion {
+  return {
+    id: row.id,
+    characterId: row.characterId,
+    version: row.version,
+    core: row.core,
+    createdAt: row.createdAt,
+  };
+}
+
+function toCharacterRecord(character: CharacterRow, version: CharacterVersionRow): CharacterRecord {
+  return {
+    id: character.id,
+    ownerId: character.ownerId,
+    name: character.name,
+    nickname: character.nickname,
+    visibility: character.visibility,
+    currentVersionId: character.currentVersionId,
+    currentVersion: toCharacterVersion(version),
+    createdAt: character.createdAt,
+  };
+}
+
+function toConversation(row: ConversationRow): Conversation {
+  return {
+    id: row.id,
+    ownerId: row.ownerId,
+    characterId: row.characterId,
+    characterVersionId: row.characterVersionId,
+    mode: row.mode,
+    title: row.title,
+    activeLeafMessageId: row.activeLeafMessageId,
+    createdAt: row.createdAt,
+  };
+}
+
+function toMessage(row: MessageColumns): Message {
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    parentId: row.parentId,
+    senderType: row.senderType,
+    senderId: row.senderId,
+    content: row.content,
+    promptSnapshotId: row.promptSnapshotId,
+    createdAt: row.createdAt,
+  };
+}
+
+function toPromptSnapshot(row: PromptSnapshotRow): PromptSnapshot {
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    messageId: row.messageId,
+    model: row.model,
+    templateVersion: row.templateVersion,
+    plan: row.plan,
+    tokenCounts: row.tokenCounts,
+    hash: row.hash,
+    createdAt: row.createdAt,
+  };
+}
+
+class PostgresCharacterRepository implements CharacterRepository {
+  private readonly db: DbExecutor;
+
+  constructor(db: DbExecutor) {
+    this.db = db;
+  }
+
+  async createWithVersion(input: CreateCharacterRecord): Promise<CharacterRecord> {
+    const currentVersion: CharacterVersion = {
+      id: input.versionId,
+      characterId: input.id,
+      version: 1,
+      core: input.core,
+      createdAt: input.createdAt,
+    };
+    await this.db.transaction(async (tx) => {
+      await tx.insert(characters).values({
+        id: input.id,
+        ownerId: input.ownerId,
+        name: input.name,
+        nickname: input.nickname,
+        visibility: "private",
+        currentVersionId: input.versionId,
+        createdAt: input.createdAt,
+      });
+      await tx.insert(characterVersions).values({
+        id: input.versionId,
+        characterId: input.id,
+        version: 1,
+        core: input.core,
+        createdBy: input.ownerId,
+        createdAt: input.createdAt,
+      });
+    });
+    return {
+      id: input.id,
+      ownerId: input.ownerId,
+      name: input.name,
+      nickname: input.nickname,
+      visibility: "private",
+      currentVersionId: currentVersion.id,
+      currentVersion,
+      createdAt: input.createdAt,
+    };
+  }
+
+  async findById(id: string): Promise<CharacterRecord | null> {
+    const rows = await this.db
+      .select({ character: characters, version: characterVersions })
+      .from(characters)
+      .innerJoin(characterVersions, eq(characters.currentVersionId, characterVersions.id))
+      .where(eq(characters.id, id))
+      .limit(1);
+    const row = rows[0];
+    return row ? toCharacterRecord(row.character, row.version) : null;
+  }
+
+  async findVersion(versionId: string): Promise<CharacterVersion | null> {
+    const rows = await this.db
+      .select()
+      .from(characterVersions)
+      .where(eq(characterVersions.id, versionId))
+      .limit(1);
+    const row = rows[0];
+    return row ? toCharacterVersion(row) : null;
+  }
+
+  async listByOwner(ownerId: string): Promise<CharacterRecord[]> {
+    const rows = await this.db
+      .select({ character: characters, version: characterVersions })
+      .from(characters)
+      .innerJoin(characterVersions, eq(characters.currentVersionId, characterVersions.id))
+      .where(eq(characters.ownerId, ownerId))
+      .orderBy(asc(characters.createdAt));
+    return rows.map((row) => toCharacterRecord(row.character, row.version));
+  }
+}
+
+class PostgresConversationRepository implements ConversationRepository {
+  private readonly db: DbExecutor;
+
+  constructor(db: DbExecutor) {
+    this.db = db;
+  }
+
+  async create(input: CreateConversationRecord): Promise<Conversation> {
+    await this.db.insert(conversations).values({
+      id: input.id,
+      ownerId: input.ownerId,
+      characterId: input.characterId,
+      characterVersionId: input.characterVersionId,
+      mode: input.mode,
+      title: input.title,
+      createdAt: input.createdAt,
+      updatedAt: input.createdAt,
+    });
+    return {
+      id: input.id,
+      ownerId: input.ownerId,
+      characterId: input.characterId,
+      characterVersionId: input.characterVersionId,
+      mode: input.mode,
+      title: input.title,
+      activeLeafMessageId: null,
+      createdAt: input.createdAt,
+    };
+  }
+
+  async findById(id: string): Promise<Conversation | null> {
+    const rows = await this.db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, id))
+      .limit(1);
+    const row = rows[0];
+    return row ? toConversation(row) : null;
+  }
+
+  async listByOwner(ownerId: string): Promise<Conversation[]> {
+    const rows = await this.db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.ownerId, ownerId))
+      .orderBy(desc(conversations.createdAt));
+    return rows.map(toConversation);
+  }
+
+  async setActiveLeaf(conversationId: string, messageId: string): Promise<void> {
+    await this.db
+      .update(conversations)
+      .set({ activeLeafMessageId: messageId, updatedAt: sql`now()` })
+      .where(eq(conversations.id, conversationId));
+  }
+}
+
+class PostgresMessageRepository implements MessageRepository {
+  private readonly db: DbExecutor;
+
+  constructor(db: DbExecutor) {
+    this.db = db;
+  }
+
+  async insert(message: Message): Promise<void> {
+    await this.db.insert(messages).values({
+      id: message.id,
+      conversationId: message.conversationId,
+      parentId: message.parentId,
+      senderType: message.senderType,
+      senderId: message.senderId,
+      content: message.content,
+      promptSnapshotId: message.promptSnapshotId,
+      createdAt: message.createdAt,
+    });
+  }
+
+  async findById(id: string): Promise<Message | null> {
+    const rows = await this.db.select().from(messages).where(eq(messages.id, id)).limit(1);
+    const row = rows[0];
+    return row ? toMessage(row) : null;
+  }
+
+  async listPathTo(messageId: string | null): Promise<Message[]> {
+    if (messageId === null) return [];
+    const result = await this.db.execute<MessagePathRow>(sql`
+      with recursive ancestors as (
+        select id, conversation_id, parent_id, sender_type, sender_id, content, prompt_snapshot_id, created_at
+        from messages
+        where id = ${messageId}
+        union all
+        select m.id, m.conversation_id, m.parent_id, m.sender_type, m.sender_id, m.content, m.prompt_snapshot_id, m.created_at
+        from messages m
+        join ancestors a on m.id = a.parent_id
+      )
+      select id, conversation_id as "conversationId", parent_id as "parentId", sender_type as "senderType", sender_id as "senderId", content, prompt_snapshot_id as "promptSnapshotId", round(extract(epoch from created_at) * 1000)::double precision as "createdAtMs"
+      from ancestors
+      order by created_at asc
+    `);
+    return result.rows.map(({ createdAtMs, ...row }) =>
+      toMessage({ ...row, createdAt: new Date(createdAtMs) }),
+    );
+  }
+}
+
+class PostgresPromptSnapshotRepository implements PromptSnapshotRepository {
+  private readonly db: DbExecutor;
+
+  constructor(db: DbExecutor) {
+    this.db = db;
+  }
+
+  async insert(snapshot: PromptSnapshot): Promise<void> {
+    await this.db.insert(promptSnapshots).values({
+      id: snapshot.id,
+      conversationId: snapshot.conversationId,
+      messageId: snapshot.messageId,
+      model: snapshot.model,
+      templateVersion: snapshot.templateVersion,
+      plan: snapshot.plan,
+      tokenCounts: snapshot.tokenCounts,
+      hash: snapshot.hash,
+      createdAt: snapshot.createdAt,
+    });
+  }
+
+  async findById(id: string): Promise<PromptSnapshot | null> {
+    const rows = await this.db
+      .select()
+      .from(promptSnapshots)
+      .where(eq(promptSnapshots.id, id))
+      .limit(1);
+    const row = rows[0];
+    return row ? toPromptSnapshot(row) : null;
+  }
+}
+
+class PostgresUsageRepository implements UsageRepository {
+  private readonly db: DbExecutor;
+
+  constructor(db: DbExecutor) {
+    this.db = db;
+  }
+
+  async insert(event: UsageEvent): Promise<void> {
+    await this.db.insert(usageEvents).values({
+      id: event.id,
+      userId: event.userId,
+      conversationId: event.conversationId,
+      kind: event.kind,
+      model: event.model,
+      inputTokens: event.inputTokens,
+      outputTokens: event.outputTokens,
+      latencyMs: event.latencyMs,
+      createdAt: event.createdAt,
+    });
+  }
+}
+
+export function createRepositories(executor: DbExecutor): Repositories {
+  return {
+    characters: new PostgresCharacterRepository(executor),
+    conversations: new PostgresConversationRepository(executor),
+    messages: new PostgresMessageRepository(executor),
+    snapshots: new PostgresPromptSnapshotRepository(executor),
+    usage: new PostgresUsageRepository(executor),
+  };
+}

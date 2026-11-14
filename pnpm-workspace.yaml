@@ -5,15 +5,15 @@ allowBuilds:
   "companion-core@git+https://github.com/XYXBlAcG/companion-core.git": true
   esbuild: true
 minimumReleaseAgeExclude:
-  - '@better-auth/core@1.7.23'
-  - '@better-auth/drizzle-adapter@1.7.23'
-  - '@better-auth/kysely-adapter@1.7.23'
-  - '@better-auth/memory-adapter@1.7.23'
-  - '@better-auth/mongo-adapter@1.7.23'
-  - '@better-auth/prisma-adapter@1.7.23'
-  - '@better-auth/telemetry@1.7.23'
-  - '@eslint/config-array@0.23.6'
-  - '@fastify/cors@11.4.3'
-  - '@fastify/static@10.1.11'
+  - "@better-auth/core@1.7.23"
+  - "@better-auth/drizzle-adapter@1.7.23"
+  - "@better-auth/kysely-adapter@1.7.23"
+  - "@better-auth/memory-adapter@1.7.23"
+  - "@better-auth/mongo-adapter@1.7.23"
+  - "@better-auth/prisma-adapter@1.7.23"
+  - "@better-auth/telemetry@1.7.23"
+  - "@eslint/config-array@0.23.6"
+  - "@fastify/cors@11.4.3"
+  - "@fastify/static@10.1.11"
   - better-auth@1.7.23
   - eslint@10.15.0

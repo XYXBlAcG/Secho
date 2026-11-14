@@ -1,10 +1,12 @@
-import type {
-  ConversationDto,
-  CreateConversationInput,
-  MessageDto,
-} from "@chatbot/contracts";
+import type { ConversationDto, CreateConversationInput, MessageDto } from "@chatbot/contracts";
 import { toConversationDto, toMessageDto } from "./dto.ts";
-import type { CharacterRepository, Clock, ConversationRepository, IdGenerator, MessageRepository } from "./ports.ts";
+import type {
+  CharacterRepository,
+  Clock,
+  ConversationRepository,
+  IdGenerator,
+  MessageRepository,
+} from "./ports.ts";
 import { ChatServiceError } from "./errors.ts";
 
 export interface ConversationServiceDependencies {

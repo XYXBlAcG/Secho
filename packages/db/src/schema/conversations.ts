@@ -1,15 +1,7 @@
 import type { PromptPlan } from "@chatbot/contracts";
 import type { PromptTokenCounts } from "@chatbot/core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import {
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  text,
-  timestamp,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { users } from "./auth.ts";
 import { characterVersions, characters } from "./characters.ts";
 
@@ -26,8 +18,12 @@ export const conversations = pgTable(
     characterVersionId: uuid("character_version_id")
       .notNull()
       .references(() => characterVersions.id, { onDelete: "restrict" }),
-    type: text("type", { enum: ["chat"] }).default("chat").notNull(),
-    mode: text("mode", { enum: ["companion", "stage", "work"] }).default("companion").notNull(),
+    type: text("type", { enum: ["chat"] })
+      .default("chat")
+      .notNull(),
+    mode: text("mode", { enum: ["companion", "stage", "work"] })
+      .default("companion")
+      .notNull(),
     title: text("title"),
     settings: jsonb("settings").$type<Record<string, unknown>>().default({}).notNull(),
     activeLeafMessageId: uuid("active_leaf_message_id"),
@@ -50,12 +46,16 @@ export const messages = pgTable(
     senderType: text("sender_type", { enum: ["user", "character", "system"] }).notNull(),
     senderId: text("sender_id").notNull(),
     content: text("content").notNull(),
-    visibility: text("visibility", { enum: ["public", "private"] }).default("public").notNull(),
+    visibility: text("visibility", { enum: ["public", "private"] })
+      .default("public")
+      .notNull(),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}).notNull(),
     promptSnapshotId: uuid("prompt_snapshot_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index("idx_messages_conversation_id_created_at").on(table.conversationId, table.createdAt)],
+  (table) => [
+    index("idx_messages_conversation_id_created_at").on(table.conversationId, table.createdAt),
+  ],
 );
 
 export const promptSnapshots = pgTable(

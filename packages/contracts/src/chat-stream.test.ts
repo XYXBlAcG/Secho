@@ -34,9 +34,7 @@ describe("chat stream wire format", () => {
   it("round trips events through the sse parser", () => {
     const parse = createChatStreamParser();
     const payload = events.map((event) => encodeChatStreamEvent(event)).join("");
-    const parsed = payload
-      .split(/(?<=\n\n)/)
-      .flatMap((chunk) => parse(chunk));
+    const parsed = payload.split(/(?<=\n\n)/).flatMap((chunk) => parse(chunk));
     expect(parsed).toEqual(events);
   });
 

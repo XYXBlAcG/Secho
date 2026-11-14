@@ -29,7 +29,13 @@ describe("CharacterService", () => {
 
     const created = await characters.create(OWNER_ID, {
       name: "小满",
-      core: { description: "安静的女仆", personality: "", scenario: "", firstMessage: "", exampleDialogue: "" },
+      core: {
+        description: "安静的女仆",
+        personality: "",
+        scenario: "",
+        firstMessage: "",
+        exampleDialogue: "",
+      },
     });
 
     expect(created.id).toBe("id-1");
@@ -43,7 +49,13 @@ describe("CharacterService", () => {
     const { characters } = build(fixture);
     const created = await characters.create(OWNER_ID, {
       name: "小满",
-      core: { description: "设定", personality: "", scenario: "", firstMessage: "", exampleDialogue: "" },
+      core: {
+        description: "设定",
+        personality: "",
+        scenario: "",
+        firstMessage: "",
+        exampleDialogue: "",
+      },
     });
 
     await expect(characters.get("other", created.id)).rejects.toMatchObject({
@@ -58,7 +70,13 @@ describe("ConversationService", () => {
     const { characters, conversations } = build(fixture);
     const character = await characters.create(OWNER_ID, {
       name: "小满",
-      core: { description: "设定", personality: "", scenario: "", firstMessage: "", exampleDialogue: "" },
+      core: {
+        description: "设定",
+        personality: "",
+        scenario: "",
+        firstMessage: "",
+        exampleDialogue: "",
+      },
     });
 
     const conversation = await conversations.create(OWNER_ID, { characterId: character.id });
@@ -73,7 +91,13 @@ describe("ConversationService", () => {
     const { characters, conversations } = build(fixture);
     const character = await characters.create(OWNER_ID, {
       name: "小满",
-      core: { description: "设定", personality: "", scenario: "", firstMessage: "", exampleDialogue: "" },
+      core: {
+        description: "设定",
+        personality: "",
+        scenario: "",
+        firstMessage: "",
+        exampleDialogue: "",
+      },
     });
     const conversation = await conversations.create(OWNER_ID, { characterId: character.id });
     fixture.repositories.messages.items.push(

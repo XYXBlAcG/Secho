@@ -69,13 +69,14 @@ export class ConfigError extends Error {
   }
 }
 
-export function findRepoRoot(startDirectory = path.dirname(fileURLToPath(import.meta.url))): string {
+export function findRepoRoot(
+  startDirectory = path.dirname(fileURLToPath(import.meta.url)),
+): string {
   let current = startDirectory;
   for (;;) {
     if (existsSync(path.join(current, "pnpm-workspace.yaml"))) return current;
     const parent = path.dirname(current);
-    if (parent === current)
-      throw new ConfigError("无法定位仓库根目录（缺少 pnpm-workspace.yaml）");
+    if (parent === current) throw new ConfigError("无法定位仓库根目录（缺少 pnpm-workspace.yaml）");
     current = parent;
   }
 }
@@ -104,7 +105,9 @@ export function parseConfig(environment: NodeJS.ProcessEnv): AppConfig {
   if (env.LLM_RESERVED_OUTPUT >= env.LLM_CONTEXT_WINDOW)
     throw new ConfigError("LLM_RESERVED_OUTPUT 必须小于 LLM_CONTEXT_WINDOW");
   if (env.LLM_RESERVED_OUTPUT + env.LLM_MAX_OUTPUT_TOKENS > env.LLM_CONTEXT_WINDOW)
-    throw new ConfigError("LLM_RESERVED_OUTPUT + LLM_MAX_OUTPUT_TOKENS 不能超过 LLM_CONTEXT_WINDOW");
+    throw new ConfigError(
+      "LLM_RESERVED_OUTPUT + LLM_MAX_OUTPUT_TOKENS 不能超过 LLM_CONTEXT_WINDOW",
+    );
   const webOrigins = env.WEB_ORIGINS.split(",")
     .map((origin) => origin.trim())
     .filter((origin) => origin.length > 0);

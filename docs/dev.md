@@ -1,0 +1,103 @@
+# 开发环境
+
+仓库结构、脚本与变量的唯一来源：[README](../README.md)、[package.json](../package.json)、[.env.example](../.env.example)、[plan.md](./plan.md)（3.2/3.3/3.12）。
+
+## 前置
+
+- Node.js >= 24（见 [package.json](../package.json) 的 `engines`）
+- pnpm 11（固定版本见 [package.json](../package.json) 的 `packageManager`，可 `corepack enable`）
+- PostgreSQL 17 + pgvector
+
+macOS（Homebrew）：
+
+```bash
+brew install postgresql@17 pgvector
+brew services start postgresql@17
+export PATH="$(brew --prefix postgresql@17)/bin:$PATH"
+```
+
+其他系统用 Docker：
+
+```bash
+docker run -d --name chatbot-db -p 5432:5432 \
+  -e POSTGRES_USER=chatbot -e POSTGRES_PASSWORD=chatbot -e POSTGRES_DB=chatbot \
+  pgvector/pgvector:pg17
+```
+
+## 首次建库
+
+macOS 本地：
+
+```bash
+psql postgres -c "CREATE ROLE chatbot LOGIN PASSWORD 'chatbot'"
+createdb -O chatbot chatbot
+createdb -O chatbot chatbot_test
+psql -d chatbot -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm;"
+psql -d chatbot_test -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm;"
+```
+
+扩展需由超级用户预先创建；迁移中的 `CREATE EXTENSION IF NOT EXISTS` 在已存在时为无操作，因此非超级用户的 `chatbot` 角色可以正常执行迁移。
+
+Docker：
+
+```bash
+docker exec chatbot-db createdb -U chatbot chatbot_test
+```
+
+扩展也在迁移中声明，见 [packages/db/drizzle](../packages/db/drizzle)。
+
+## 配置与启动
+
+```bash
+pnpm install
+cp .env.example .env.local
+openssl rand -base64 32
+pnpm db:migrate
+pnpm dev
+```
+
+- `.env.local` 中填入 `BETTER_AUTH_SECRET`（上一条命令的输出）与 `DATABASE_URL`；完整变量清单见 [.env.example](../.env.example)。
+- 加载顺序（`.env.local` 优先于 `.env`）与启动期校验规则见 [packages/config/src/index.ts](../packages/config/src/index.ts)。
+- 端口：server 3000（`/health`、`/ready`）、web 5173（dev proxy 到 3000）、worker 无端口。入口见 [apps/server/src/main.ts](../apps/server/src/main.ts)、[apps/web](../apps/web)、[apps/worker/src/main.ts](../apps/worker/src/main.ts)。
+
+## 测试与质量门禁
+
+```bash
+pnpm test               # 单元测试
+pnpm test:integration   # 集成测试，需先建好 chatbot_test 库
+pnpm lint
+pnpm typecheck
+pnpm build
+```
+
+集成测试启动前会迁移 `TEST_DATABASE_URL` 指向的库（[test/global-setup.ts](../test/global-setup.ts)），测试会清空该库数据，因此必须指向独立的测试库，不要使用开发库。CI 步骤见 [.github/workflows/quality.yml](../.github/workflows/quality.yml)。
+
+## Docker Compose
+
+```bash
+cp .env.example .env
+docker compose build
+docker compose run --rm server node packages/db/src/migrate.ts
+docker compose up -d
+```
+
+浏览器访问 <http://localhost:3000>：server 同时托管 web 构建产物（`WEB_DIST_DIR=/app/apps/web/dist`）。服务编排见 [docker-compose.yml](../docker-compose.yml)，镜像定义见 [Dockerfile](../Dockerfile)，多阶段构建 web，运行阶段用系统 Node 直接执行 TypeScript 源码。
+
+- Compose 会强制容器内 `DATABASE_URL` 为 `postgres://chatbot:chatbot@db:5432/chatbot`；`.env` 中的 `DATABASE_URL` 只对宿主机进程（`pnpm dev`、`pnpm db:migrate`）生效。
+- `env_file: .env` 要求 `.env` 已存在，先复制再执行 Compose。
+- 数据库未映射到宿主机端口；需要 psql 时用 `docker compose exec db psql -U chatbot -d chatbot`。
+
+## LLM Provider
+
+默认 `LLM_PROVIDER=fake`，离线可用。切换真实模型时按 [.env.example](../.env.example) 设置变量，Provider 工厂见 [packages/llm/src/provider.ts](../packages/llm/src/provider.ts)：
+
+- `openai-compatible`：`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`。
+- `ollama`：启动 Ollama 后设置 `LLM_BASE_URL=http://127.0.0.1:11434/v1` 与 `LLM_MODEL`。
+
+变量缺失或越界会在启动时校验失败，规则见 [packages/config/src/index.ts](../packages/config/src/index.ts)。
+
+## 常见问题
+
+- **pgvector 扩展创建失败**：迁移中的 `CREATE EXTENSION vector` 需要库 owner 或超级用户权限；确认 `pgvector` 已安装且与 PostgreSQL 17 匹配，或改用官方 `pgvector/pgvector:pg17` 镜像。
+- **端口占用**：3000、5173、5432 被占用时，用 `lsof -i :3000` 定位并停止旧进程；PostgreSQL 未启动时迁移会报连接失败。
+- **worker 日志**：结构化 JSON 输出到 stdout，级别由 `LOG_LEVEL` 控制，队列 schema 为 `pgboss`。
