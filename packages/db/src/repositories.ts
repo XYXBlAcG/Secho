@@ -17,9 +17,12 @@ import type {
 } from "@secho/core";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
+import { PostgresLlmProviderSettingsRepository } from "./llm-settings-repository.ts";
+import { PostgresLoreEntryRepository } from "./lore-repository.ts";
 import {
   characterVersions,
   characters,
+  loreEntries,
   conversations,
   messages,
   promptSnapshots,
@@ -53,6 +56,7 @@ function toCharacterVersion(row: CharacterVersionRow): CharacterVersion {
     version: row.version,
     core: row.core,
     attributeWeights: row.attributeWeights,
+    sourceCard: row.sourceCard,
     createdAt: row.createdAt,
   };
 }
@@ -125,6 +129,7 @@ class PostgresCharacterRepository implements CharacterRepository {
       version: 1,
       core: input.core,
       attributeWeights: input.attributeWeights,
+      sourceCard: input.sourceCard,
       createdAt: input.createdAt,
     };
     await this.db.transaction(async (tx) => {
@@ -143,9 +148,28 @@ class PostgresCharacterRepository implements CharacterRepository {
         version: 1,
         core: input.core,
         attributeWeights: input.attributeWeights,
+        sourceCard: input.sourceCard,
         createdBy: input.ownerId,
         createdAt: input.createdAt,
       });
+      if (input.loreEntries.length > 0) {
+        await tx.insert(loreEntries).values(
+          input.loreEntries.map((entry) => ({
+            id: entry.id,
+            characterVersionId: input.versionId,
+            keys: entry.keys,
+            secondaryKeys: entry.secondaryKeys,
+            content: entry.content,
+            enabled: entry.enabled,
+            constant: entry.constant,
+            selective: entry.selective,
+            insertionOrder: entry.insertionOrder,
+            position: entry.position,
+            caseSensitive: entry.caseSensitive,
+            name: entry.name,
+          })),
+        );
+      }
     });
     return {
       id: input.id,
@@ -421,5 +445,7 @@ export function createRepositories(executor: DbExecutor): Repositories {
     messages: new PostgresMessageRepository(executor),
     snapshots: new PostgresPromptSnapshotRepository(executor),
     usage: new PostgresUsageRepository(executor),
+    llmSettings: new PostgresLlmProviderSettingsRepository(executor),
+    lore: new PostgresLoreEntryRepository(executor),
   };
 }

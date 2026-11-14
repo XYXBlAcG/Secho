@@ -1,9 +1,13 @@
 import type { AttributeCategory, AttributeWeights } from "@secho/contracts";
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useParams } from "react-router";
+import { Link, Navigate, useLocation, useParams } from "react-router";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
 import { isUnauthorizedError } from "../lib/api-error.ts";
+import {
+  mergeImportedAttributeWeights,
+  readCharacterImportNavigationState,
+} from "../lib/character-card.ts";
 import {
   buildCategoryViews,
   groupSelectionsByCategory,
@@ -53,11 +57,14 @@ export function StudioRoute() {
 }
 
 function StudioPage({ characterId }: { characterId: string }) {
+  const location = useLocation();
   const character = useCharacter(characterId);
   const catalog = useAttributeCatalog();
   const versions = useCharacterVersions(characterId);
   const createVersion = useCreateCharacterVersion(characterId);
   const activateVersion = useActivateCharacterVersion(characterId);
+  const [importState] = useState(() => readCharacterImportNavigationState(location.state));
+  const [importNoticeVisible, setImportNoticeVisible] = useState(importState !== null);
   const [draft, setDraft] = useState<WeightDraft | null>(null);
   const [category, setCategory] = useState<AttributeCategory>("personality");
   const [scenarioId, setScenarioId] = useState<ScenarioId>("first_meet");
@@ -91,6 +98,21 @@ function StudioPage({ characterId }: { characterId: string }) {
     previewWeights !== null,
   );
 
+  useEffect(() => {
+    if (currentVersion === undefined || importState === null) return;
+    setDraft((current) =>
+      current === null
+        ? {
+            versionId: currentVersion.id,
+            weights: mergeImportedAttributeWeights(
+              currentVersion.attributeWeights,
+              importState.suggestedAttributeWeights,
+            ),
+          }
+        : current,
+    );
+  }, [currentVersion, importState]);
+
   const changeWeight = (attributeId: string, weight: number) => {
     if (currentVersion === undefined) return;
     setDraft({
@@ -111,11 +133,15 @@ function StudioPage({ characterId }: { characterId: string }) {
 
   const reset = () => {
     setDraft(null);
+    setImportNoticeVisible(false);
   };
 
   const save = () => {
     if (currentVersion === undefined) return;
-    createVersion.mutate({ core: currentVersion.core, attributeWeights: weights });
+    createVersion.mutate(
+      { core: currentVersion.core, attributeWeights: weights },
+      { onSuccess: () => setImportNoticeVisible(false) },
+    );
   };
 
   const activate = (versionId: string) => {
@@ -206,6 +232,28 @@ function StudioPage({ characterId }: { characterId: string }) {
       </header>
 
       <div className="mx-auto w-full max-w-6xl px-3">
+        {(importNoticeVisible || (importState !== null && importState.warnings.length > 0)) && (
+          <div className="flex flex-col gap-1 pt-2">
+            {importNoticeVisible && (
+              <p className="text-xs text-muted">已按角色卡推荐属性，确认后保存</p>
+            )}
+            {importState !== null && importState.warnings.length > 0 && (
+              <details className="text-xs text-muted">
+                <summary className="w-fit cursor-pointer select-none">
+                  导入提示 {importState.warnings.length} 条
+                </summary>
+                <ul className="mt-1 flex flex-col gap-0.5 pl-4">
+                  {importState.warnings.map((warning, index) => (
+                    <li key={`${index}-${warning}`} className="list-disc break-words">
+                      {warning}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        )}
+
         {createVersion.error !== null && (
           <div className="pt-2">
             <ErrorBar

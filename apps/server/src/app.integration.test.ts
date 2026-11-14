@@ -1,9 +1,17 @@
+import { createServer } from "node:http";
+import { deflateSync } from "node:zlib";
+import type { AddressInfo } from "node:net";
 import { parseConfig } from "@secho/config";
+import { createSecretCipher } from "@secho/core";
 import {
   attributeCatalogSchema,
+  characterCardExportFileSchema,
+  characterCardImportResultSchema,
   characterSchema,
   conversationSchema,
   createChatStreamParser,
+  llmSettingsSchema,
+  llmSettingsTestResultSchema,
   messageListSchema,
   previewPersonaResultSchema,
   promptSnapshotDetailSchema,
@@ -366,5 +374,417 @@ describe("attribute persona", () => {
     expect(snapshot.templateVersion).toBe("chat-v2");
     expect(snapshot.tokenCounts.prompt).toBeGreaterThan(0);
     expect(snapshot.hash).toHaveLength(16);
+  });
+});
+
+interface MockModelRequest {
+  authorization: string | null;
+  model: string | null;
+}
+
+describe("web managed model credentials", () => {
+  const requests: MockModelRequest[] = [];
+  const mockServer = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk: Buffer) => {
+      body += chunk.toString("utf8");
+    });
+    request.on("end", () => {
+      const parsed = JSON.parse(body) as { model?: string; stream?: boolean };
+      requests.push({
+        authorization:
+          typeof request.headers.authorization === "string" ? request.headers.authorization : null,
+        model: parsed.model ?? null,
+      });
+      if (parsed.stream === true) {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        for (const text of ["来自 ", "mock 模型的回复"]) {
+          response.write(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`,
+          );
+        }
+        response.write(
+          `data: ${JSON.stringify({
+            choices: [{ delta: {} }],
+            usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+          })}\n\n`,
+        );
+        response.write("data: [DONE]\n\n");
+        response.end();
+        return;
+      }
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          choices: [{ message: { content: "来自 mock 模型的回复" } }],
+          usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+        }),
+      );
+    });
+  });
+  let mockBaseUrl = "";
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => mockServer.listen(0, "127.0.0.1", resolve));
+    const address = mockServer.address() as AddressInfo;
+    mockBaseUrl = `http://127.0.0.1:${address.port}/v1`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve, reject) =>
+      mockServer.close((error) => (error ? reject(error) : resolve())),
+    );
+  });
+
+  beforeEach(() => {
+    requests.length = 0;
+  });
+
+  it("reports the server default before any user settings exist", async () => {
+    const cookie = await signUp("settings-default@example.com");
+    const response = await fetch(`${baseUrl}/api/settings/llm`, { headers: { cookie } });
+    const settings = llmSettingsSchema.parse(await response.json());
+    expect(settings.source).toBe("server-default");
+    expect(settings.hasApiKey).toBe(false);
+  });
+
+  it("encrypts and never returns the API key", async () => {
+    const cookie = await signUp("settings-save@example.com");
+    const apiKey = "sk-live-integration-1234";
+    const saveResponse = await fetch(`${baseUrl}/api/settings/llm`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        baseUrl: mockBaseUrl,
+        model: "mock-model",
+        apiKey,
+      }),
+    });
+    expect(saveResponse.status).toBe(200);
+    const savedText = await saveResponse.text();
+    expect(savedText).not.toContain(apiKey);
+    const saved = llmSettingsSchema.parse(JSON.parse(savedText));
+    expect(saved).toMatchObject({
+      source: "user",
+      provider: "openai-compatible",
+      model: "mock-model",
+      hasApiKey: true,
+      apiKeyHint: "…1234",
+    });
+
+    const stored = await context.database.pool.query<{
+      user_id: string;
+      api_key_ciphertext: string;
+    }>("select user_id, api_key_ciphertext from llm_provider_settings");
+    const row = stored.rows[0];
+    if (!row) throw new Error("缺少保存的模型设置");
+    expect(row.api_key_ciphertext).not.toContain(apiKey);
+    const cipher = createSecretCipher(config.betterAuthSecret);
+    expect(cipher.decrypt(row.api_key_ciphertext)).toBe(apiKey);
+
+    const getResponse = await fetch(`${baseUrl}/api/settings/llm`, { headers: { cookie } });
+    const getText = await getResponse.text();
+    expect(getText).not.toContain(apiKey);
+    llmSettingsSchema.parse(JSON.parse(getText));
+  });
+
+  it("uses the user's own provider and key for chat", async () => {
+    const cookie = await signUp("settings-chat@example.com");
+    await fetch(`${baseUrl}/api/settings/llm`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        baseUrl: mockBaseUrl,
+        model: "mock-model",
+        apiKey: "sk-user-key-abcd",
+      }),
+    });
+    const character = await createCharacter(cookie);
+    const conversation = await createConversation(cookie, character.id);
+    const stream = await streamChat(`/api/conversations/${conversation.id}/messages`, cookie, {
+      content: "你好",
+    });
+    const done = stream.events.at(-1);
+    if (done?.type !== "message.done") throw new Error("缺少 message.done");
+    expect(done.message.content).toBe("来自 mock 模型的回复");
+    expect(requests.at(-1)).toEqual({
+      authorization: "Bearer sk-user-key-abcd",
+      model: "mock-model",
+    });
+  });
+
+  it("isolates settings between users", async () => {
+    const cookie = await signUp("settings-owner@example.com");
+    await fetch(`${baseUrl}/api/settings/llm`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        baseUrl: mockBaseUrl,
+        model: "mock-model",
+        apiKey: "sk-owner-key-9999",
+      }),
+    });
+    const otherCookie = await signUp("settings-other@example.com");
+    const otherResponse = await fetch(`${baseUrl}/api/settings/llm`, {
+      headers: { cookie: otherCookie },
+    });
+    const otherSettings = llmSettingsSchema.parse(await otherResponse.json());
+    expect(otherSettings.source).toBe("server-default");
+    expect(otherSettings.hasApiKey).toBe(false);
+  });
+
+  it("tests a connection without persisting the key", async () => {
+    const cookie = await signUp("settings-test@example.com");
+    const resultResponse = await fetch(`${baseUrl}/api/settings/llm/test`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        baseUrl: mockBaseUrl,
+        model: "mock-model",
+        apiKey: "sk-test-connection",
+      }),
+    });
+    const result = llmSettingsTestResultSchema.parse(await resultResponse.json());
+    expect(result.ok).toBe(true);
+    const settingsResponse = await fetch(`${baseUrl}/api/settings/llm`, { headers: { cookie } });
+    const settings = llmSettingsSchema.parse(await settingsResponse.json());
+    expect(settings.source).toBe("server-default");
+  });
+
+  it("validates base urls and clears settings", async () => {
+    const cookie = await signUp("settings-clear@example.com");
+    const invalidResponse = await fetch(`${baseUrl}/api/settings/llm`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        baseUrl: "http://remote.example.com/v1",
+        model: "mock-model",
+        apiKey: "sk-key",
+      }),
+    });
+    expect(invalidResponse.status).toBe(400);
+
+    await fetch(`${baseUrl}/api/settings/llm`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        baseUrl: mockBaseUrl,
+        model: "mock-model",
+        apiKey: "sk-key",
+      }),
+    });
+    const deleteResponse = await fetch(`${baseUrl}/api/settings/llm`, {
+      method: "DELETE",
+      headers: { cookie },
+    });
+    expect(deleteResponse.status).toBe(204);
+    const settingsResponse = await fetch(`${baseUrl}/api/settings/llm`, { headers: { cookie } });
+    expect(llmSettingsSchema.parse(await settingsResponse.json()).source).toBe("server-default");
+  });
+});
+
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const header = new Uint8Array(8);
+  new DataView(header.buffer).setUint32(0, data.length);
+  for (let index = 0; index < 4; index += 1) header[4 + index] = type.charCodeAt(index);
+  const chunk = new Uint8Array(8 + data.length + 4);
+  chunk.set(header, 0);
+  chunk.set(data, 8);
+  return chunk;
+}
+
+function buildCharacterCardPng(card: unknown): string {
+  const signature = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdr = pngChunk("IHDR", new Uint8Array(13));
+  const encoder = new TextEncoder();
+  const keyword = encoder.encode("chara\0");
+  const payload = encoder.encode(Buffer.from(JSON.stringify(card), "utf8").toString("base64"));
+  const text = pngChunk("tEXt", new Uint8Array([...keyword, ...payload]));
+  const compressed = pngChunk(
+    "zTXt",
+    new Uint8Array([...encoder.encode("unused\0"), 0, ...deflateSync(encoder.encode("{}"))]),
+  );
+  const iend = pngChunk("IEND", new Uint8Array(0));
+  const parts = [signature, ihdr, text, compressed, iend];
+  const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    bytes.set(part, offset);
+    offset += part.length;
+  }
+  return Buffer.from(bytes).toString("base64");
+}
+
+const cardFixture = {
+  spec: "chara_card_v2",
+  spec_version: "2.0",
+  data: {
+    name: "沈见微",
+    description: "旧城区深夜书店的店员，说话轻而慢。",
+    personality: "嘴硬心软。",
+    scenario: "打烊前的半小时。",
+    first_mes: "欢迎光临。",
+    mes_example: "用户：今天有点累。\n沈见微：坐一会儿吧。",
+    tags: ["傲娇", "银发"],
+    extensions: { source: "test" },
+  },
+};
+
+describe("character card import and export", () => {
+  it("imports a V2 card and suggests persona weights", async () => {
+    const cookie = await signUp("import-v2@example.com");
+    const response = await fetch(`${baseUrl}/api/characters/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ kind: "json", card: cardFixture }),
+    });
+    expect(response.status).toBe(201);
+    const result = characterCardImportResultSchema.parse(await response.json());
+    expect(result.character.name).toBe("沈见微");
+    expect(result.character.currentVersion.core).toMatchObject({
+      description: cardFixture.data.description,
+      personality: "嘴硬心软。",
+      firstMessage: "欢迎光临。",
+    });
+    expect(result.character.currentVersion.attributeWeights).toEqual({});
+    expect(result.suggestedAttributeWeights.tsundere).toEqual({ weight: 85, locked: false });
+    expect(result.suggestedAttributeWeights.silver_hair).toEqual({ weight: 85, locked: false });
+    expect(result.attributePlan.selections.length).toBeGreaterThan(0);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("imports a V3 card from PNG data", async () => {
+    const cookie = await signUp("import-png@example.com");
+    const v3 = {
+      spec: "chara_card_v3",
+      spec_version: "3.0",
+      data: { ...cardFixture.data, nickname: "小满" },
+    };
+    const response = await fetch(`${baseUrl}/api/characters/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ kind: "png", pngBase64: buildCharacterCardPng(v3) }),
+    });
+    expect(response.status).toBe(201);
+    const result = characterCardImportResultSchema.parse(await response.json());
+    expect(result.character.name).toBe("沈见微");
+    expect(result.character.nickname).toBe("小满");
+  });
+
+  it("rejects invalid cards", async () => {
+    const cookie = await signUp("import-invalid@example.com");
+    const response = await fetch(`${baseUrl}/api/characters/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ kind: "json", card: { spec: "chara_card_v2", data: {} } }),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "bad_request" });
+
+    const pngResponse = await fetch(`${baseUrl}/api/characters/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ kind: "png", pngBase64: "aGVsbG8=" }),
+    });
+    expect(pngResponse.status).toBe(400);
+  });
+
+  it("exports V2 and V3 cards for the current version", async () => {
+    const cookie = await signUp("export@example.com");
+    const imported = await fetch(`${baseUrl}/api/characters/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ kind: "json", card: cardFixture }),
+    });
+    const result = characterCardImportResultSchema.parse(await imported.json());
+
+    const v2Response = await fetch(
+      `${baseUrl}/api/characters/${result.character.id}/export?format=v2`,
+      { headers: { cookie } },
+    );
+    expect(v2Response.status).toBe(200);
+    expect(v2Response.headers.get("content-disposition")).toContain("attachment");
+    const v2 = characterCardExportFileSchema.parse(await v2Response.json());
+    expect(v2.spec).toBe("chara_card_v2");
+    expect(v2.data.name).toBe("沈见微");
+    expect(v2.data.extensions).toEqual({ source: "test" });
+
+    const v3Response = await fetch(
+      `${baseUrl}/api/characters/${result.character.id}/export?format=v3`,
+      { headers: { cookie } },
+    );
+    const v3 = characterCardExportFileSchema.parse(await v3Response.json());
+    expect(v3.spec).toBe("chara_card_v3");
+    expect(v3.data.group_only_greetings).toEqual([]);
+  });
+
+  it("imports character book entries as lore entries", async () => {
+    const cookie = await signUp("import-lore@example.com");
+    const cardWithBook = {
+      ...cardFixture,
+      data: {
+        ...cardFixture.data,
+        character_book: {
+          entries: [
+            {
+              keys: ["书店", "打烊"],
+              content: "书店在旧城区，晚上十点打烊。",
+              enabled: true,
+              insertion_order: 2,
+              position: "before_char",
+              name: "书店",
+            },
+            {
+              keys: [],
+              content: "旧城区常年下雨。",
+              constant: true,
+              name: "天气",
+            },
+          ],
+        },
+      },
+    };
+    const response = await fetch(`${baseUrl}/api/characters/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ kind: "json", card: cardWithBook }),
+    });
+    expect(response.status).toBe(201);
+    const result = characterCardImportResultSchema.parse(await response.json());
+    const rows = await context.database.pool.query<{
+      name: string;
+      keys: string[];
+      constant: boolean;
+      insertion_order: number;
+    }>(
+      "select name, keys, constant, insertion_order from lore_entries where character_version_id = $1 order by insertion_order",
+      [result.character.currentVersion.id],
+    );
+    expect(rows.rows).toEqual([
+      { name: "天气", keys: [], constant: true, insertion_order: 0 },
+      { name: "书店", keys: ["书店", "打烊"], constant: false, insertion_order: 2 },
+    ]);
+  });
+
+  it("isolates exports across users", async () => {
+    const ownerCookie = await signUp("export-owner@example.com");
+    const imported = await fetch(`${baseUrl}/api/characters/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: ownerCookie },
+      body: JSON.stringify({ kind: "json", card: cardFixture }),
+    });
+    const ownerResult = characterCardImportResultSchema.parse(await imported.json());
+    const otherCookie = await signUp("export-other@example.com");
+    const response = await fetch(
+      `${baseUrl}/api/characters/${ownerResult.character.id}/export?format=v3`,
+      { headers: { cookie: otherCookie } },
+    );
+    expect(response.status).toBe(404);
   });
 });

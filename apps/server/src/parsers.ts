@@ -16,6 +16,13 @@ export function parseParams<T>(request: FastifyRequest, schema: z.ZodType<T>): T
   return result.data;
 }
 
+export function parseQuery<T>(request: FastifyRequest, schema: z.ZodType<T>): T {
+  const result = schema.safeParse(request.query);
+  if (!result.success)
+    throw new HttpError(400, "bad_request", result.error.issues[0]?.message ?? "查询参数无效");
+  return result.data;
+}
+
 export function notFound(reply: FastifyReply): FastifyReply {
   return reply.code(404).send({ code: "not_found", message: "资源不存在" });
 }

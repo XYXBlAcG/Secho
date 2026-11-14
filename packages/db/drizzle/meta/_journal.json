@@ -15,6 +15,20 @@
       "when": 1794654447977,
       "tag": "0001_mature_medusa",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794659362426,
+      "tag": "0002_loose_loa",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794661177022,
+      "tag": "0003_melted_joystick",
+      "breakpoints": true
     }
   ]
 }

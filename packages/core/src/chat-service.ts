@@ -122,11 +122,16 @@ export class ChatService {
   private async *generateReply(input: GenerateReplyInput): AsyncIterable<ChatStreamEvent> {
     const { conversation, character, history, currentMessage, signal } = input;
     const model = this.deps.model;
+    const runtime = await this.deps.llmResolver.resolve(input.ownerId);
+    const loreEntries = await this.deps.repositories.lore.listByCharacterVersion(
+      conversation.characterVersionId,
+    );
     let compiled: CompiledPrompt;
     try {
       compiled = this.deps.composer.compose({
         character,
         attributeDefinitions: this.deps.attributeDefinitions,
+        loreEntries,
         history,
         currentMessage,
         model: model.model,
@@ -148,7 +153,7 @@ export class ChatService {
       id: this.deps.ids.next(),
       conversationId: conversation.id,
       messageId: null,
-      model: model.model,
+      model: runtime.model,
       templateVersion: compiled.templateVersion,
       plan: compiled.plan,
       attributePlan: compiled.attributePlan,
@@ -165,7 +170,7 @@ export class ChatService {
     yield { type: "message.start", messageId: assistantMessageId, snapshotId: snapshot.id };
     const messages: LlmMessage[] = [{ role: "user", content: currentMessage.content }];
     const request: LlmRequest = {
-      model: model.model,
+      model: runtime.model,
       system: compiled.system,
       messages,
       temperature: model.temperature,
@@ -175,8 +180,8 @@ export class ChatService {
     let text = "";
     let usage: LlmUsage | undefined;
     try {
-      if (this.deps.llm.streamText) {
-        const stream = await this.deps.llm.streamText(request);
+      if (runtime.provider.streamText) {
+        const stream = await runtime.provider.streamText(request);
         for await (const delta of stream.textStream) {
           if (signal?.aborted) return;
           text += delta;
@@ -184,7 +189,7 @@ export class ChatService {
         }
         usage = await stream.usage;
       } else {
-        const result = await this.deps.llm.generateText(request);
+        const result = await runtime.provider.generateText(request);
         text = result.text;
         usage = result.usage;
         yield { type: "message.delta", text: result.text };
@@ -224,7 +229,7 @@ export class ChatService {
       userId: input.ownerId,
       conversationId: conversation.id,
       kind: "chat",
-      model: model.model,
+      model: runtime.model,
       inputTokens: usageEvent.inputTokens,
       outputTokens: usageEvent.outputTokens,
       latencyMs: usageEvent.latencyMs,

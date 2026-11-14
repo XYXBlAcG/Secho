@@ -32,6 +32,7 @@ const envSchema = z.object({
   LLM_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().default(600),
   LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.9),
   WEB_DIST_DIR: optionalText,
+  APP_ENCRYPTION_KEY: optionalText,
 });
 
 export type LlmProviderName = z.infer<typeof llmProviderSchema>;
@@ -60,6 +61,7 @@ export interface AppConfig {
   webOrigins: string[];
   llm: LlmConfig;
   webDistDir: string | null;
+  appEncryptionKey: string | null;
 }
 
 export class ConfigError extends Error {
@@ -134,6 +136,7 @@ export function parseConfig(environment: NodeJS.ProcessEnv): AppConfig {
       temperature: env.LLM_TEMPERATURE,
     },
     webDistDir: env.WEB_DIST_DIR ?? null,
+    appEncryptionKey: env.APP_ENCRYPTION_KEY ?? null,
   };
 }
 

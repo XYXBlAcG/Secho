@@ -87,14 +87,19 @@ docker compose up -d
 - `env_file: .env` 要求 `.env` 已存在，先复制再执行 Compose。
 - 数据库未映射到宿主机端口；需要 psql 时用 `docker compose exec db psql -U secho -d secho`。
 
-## LLM Provider
+## 模型 Provider
 
-默认 `LLM_PROVIDER=fake`，离线可用。切换真实模型时按 [.env.example](../.env.example) 设置变量，Provider 工厂见 [packages/llm/src/provider.ts](../packages/llm/src/provider.ts)：
+**推荐在 Web 设置页（/settings）配置**：每个用户可保存自己的 Provider（OpenAI 兼容 / Ollama / fake）、Base URL、模型和 API Key；未配置时回退到服务端环境变量默认值。API Key 用 AES-256-GCM 加密存库，接口只返回末 4 位提示，明文永不离开服务端（见 [ADR 0006](./adr/0006-model-credentials.md)、[服务实现](../packages/core/src/llm-settings-service.ts)）。
 
-- `openai-compatible`：`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`。
-- `ollama`：启动 Ollama 后设置 `LLM_BASE_URL=http://127.0.0.1:11434/v1` 与 `LLM_MODEL`。
+- 加密密钥：生产建议在 `.env.local` 显式配置 `APP_ENCRYPTION_KEY`（`openssl rand -base64 32`）；未配置时从 `BETTER_AUTH_SECRET` 派生并在启动日志告警。更换该密钥会导致已保存的 Key 无法解密，需要重新保存。
+- Web 配置远程 Base URL 必须 HTTPS；本地 Ollama（`http://127.0.0.1:11434/v1`）允许 http。
+- 服务端默认值（可选）：`LLM_PROVIDER`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，未配置 Provider 的用户会使用它；变量与校验规则见 [.env.example](../.env.example) 与 [packages/config](../packages/config)。
 
-变量缺失或越界会在启动时校验失败，规则见 [packages/config/src/index.ts](../packages/config/src/index.ts)。
+## 角色卡与世界书
+
+- 支持 CCv2/CCv3 JSON 与带 `chara`/`ccv3` 数据块的 PNG 导入（tEXt/zTXt/iTXt），导出 V2/V3 JSON；入口在 Web 角色页。
+- 导入会保留原始卡到 `character_versions.source_card`，并生成属性权重**建议**（不自动覆盖，可在 Studio 确认后保存新版本）。
+- 角色书 `character_book` 子集导入为 `lore_entries`（keys/secondary_keys/constant/selective/order/position/enabled），聊天时按最近对话关键词匹配后注入 Prompt；正则关键词与 V3 decorator 目前忽略并给出警告。实现见 [character-card.ts](../packages/core/src/character-card.ts) 与 [lorebook.ts](../packages/core/src/lorebook.ts)。
 
 ## 属性内容维护
 

@@ -1,24 +1,32 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   AttributeWeights,
+  CharacterCardExportFormat,
   CharacterDto,
   ConversationDto,
   UpdateCharacterVersionInput,
 } from "@secho/contracts";
 import {
   activateCharacterVersion,
+  clearLlmSettings,
   createCharacter,
   createCharacterVersion,
   createConversation,
   fetchAttributeCatalog,
   fetchCharacter,
+  fetchCharacterCardExport,
   fetchCharacters,
   fetchCharacterVersions,
   fetchConversation,
+  fetchLlmSettings,
   fetchMessageSnapshot,
   fetchMessages,
+  importCharacterCard,
   previewPersona,
+  saveLlmSettings,
+  testLlmSettings,
 } from "./api.ts";
+import { characterCardFileName, downloadBlob } from "./character-card.ts";
 import { serializeWeights } from "./persona.ts";
 
 export const queryKeys = {
@@ -32,6 +40,7 @@ export const queryKeys = {
   messages: (conversationId: string) => ["conversations", conversationId, "messages"] as const,
   messageSnapshot: (conversationId: string, messageId: string) =>
     ["conversations", conversationId, "messages", messageId, "snapshot"] as const,
+  llmSettings: ["settings", "llm"] as const,
 };
 
 export interface ConversationOverview {
@@ -135,6 +144,54 @@ export function useActivateCharacterVersion(characterId: string) {
   });
 }
 
+export function useImportCharacterCard() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: importCharacterCard,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.characters }),
+  });
+}
+
+export function useExportCharacterCard() {
+  return useMutation({
+    mutationFn: async ({
+      character,
+      format,
+    }: {
+      character: CharacterDto;
+      format: CharacterCardExportFormat;
+    }) => {
+      const blob = await fetchCharacterCardExport(character.id, format);
+      return { blob, filename: characterCardFileName(character.name, format) };
+    },
+    onSuccess: ({ blob, filename }) => downloadBlob(blob, filename),
+  });
+}
+
 export function useCreateConversation() {
   return useMutation({ mutationFn: createConversation });
+}
+
+export function useLlmSettings() {
+  return useQuery({ queryKey: queryKeys.llmSettings, queryFn: fetchLlmSettings });
+}
+
+export function useSaveLlmSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: saveLlmSettings,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.llmSettings }),
+  });
+}
+
+export function useTestLlmSettings() {
+  return useMutation({ mutationFn: testLlmSettings });
+}
+
+export function useClearLlmSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: clearLlmSettings,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.llmSettings }),
+  });
 }

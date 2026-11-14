@@ -5,6 +5,7 @@ import {
   ATTRIBUTE_RENDER_ORDER,
   compilePersona,
 } from "@secho/attributes";
+import { selectLoreEntries } from "@secho/core";
 import type { CompiledPrompt, PromptComposeInput, PromptComposer } from "@secho/core";
 
 const TEMPLATE_VERSION = "chat-v2";
@@ -106,6 +107,23 @@ export class ChatPromptComposer implements PromptComposer {
         maxTokens: 900,
         trim: "drop",
         content: attributeContent,
+      });
+    }
+    const loreText = [
+      ...input.history.slice(-6).map((message) => message.content),
+      input.currentMessage.content,
+    ].join("\n");
+    const matchedLore = selectLoreEntries(input.loreEntries, { text: loreText });
+    if (matchedLore.length > 0) {
+      sections.push({
+        id: "lore",
+        priority: 55,
+        minTokens: 40,
+        maxTokens: 800,
+        trim: "drop",
+        content: ["世界设定（仅在相关时自然使用，不要逐条复述）："]
+          .concat(matchedLore.map((entry) => entry.content))
+          .join("\n---\n"),
       });
     }
     sections.push(

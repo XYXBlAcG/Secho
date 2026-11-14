@@ -4,6 +4,7 @@ import { authClient } from "./lib/auth-client.ts";
 import { CharactersPage } from "./pages/characters-page.tsx";
 import { ChatRoute } from "./pages/chat-page.tsx";
 import { LoginPage } from "./pages/login-page.tsx";
+import { SettingsPage } from "./pages/settings-page.tsx";
 import { StudioRoute } from "./pages/studio-page.tsx";
 
 function RequireAuth() {
@@ -25,6 +26,7 @@ const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [
       { path: "/", element: <CharactersPage /> },
+      { path: "/settings", element: <SettingsPage /> },
       { path: "/studio/:characterId", element: <StudioRoute /> },
       { path: "/chat/:conversationId", element: <ChatRoute /> },
     ],

@@ -11,6 +11,9 @@ import type {
   CharacterVersion,
   Conversation,
   ConversationMode,
+  LlmProviderSettingsRecord,
+  LoreEntry,
+  LoreEntryDraft,
   Message,
   PromptSnapshot,
   UsageEvent,
@@ -24,6 +27,8 @@ export interface CreateCharacterRecord {
   versionId: string;
   core: CharacterCore;
   attributeWeights: AttributeWeights;
+  sourceCard: Record<string, unknown>;
+  loreEntries: LoreEntryDraft[];
   createdAt: Date;
 }
 
@@ -78,12 +83,24 @@ export interface UsageRepository {
   insert(event: UsageEvent): Promise<void>;
 }
 
+export interface LoreEntryRepository {
+  listByCharacterVersion(characterVersionId: string): Promise<LoreEntry[]>;
+}
+
+export interface LlmProviderSettingsRepository {
+  findByUserId(userId: string): Promise<LlmProviderSettingsRecord | null>;
+  upsert(record: LlmProviderSettingsRecord): Promise<LlmProviderSettingsRecord>;
+  deleteByUserId(userId: string): Promise<void>;
+}
+
 export interface Repositories {
   characters: CharacterRepository;
   conversations: ConversationRepository;
   messages: MessageRepository;
   snapshots: PromptSnapshotRepository;
   usage: UsageRepository;
+  llmSettings: LlmProviderSettingsRepository;
+  lore: LoreEntryRepository;
 }
 
 export interface UnitOfWork {
@@ -93,6 +110,7 @@ export interface UnitOfWork {
 export interface PromptComposeInput {
   character: CharacterRecord;
   attributeDefinitions: AttributeDefinition[];
+  loreEntries: LoreEntry[];
   history: Message[];
   currentMessage: Message;
   model: string;
@@ -109,6 +127,15 @@ export interface CompiledPrompt {
 
 export interface PromptComposer {
   compose(input: PromptComposeInput): CompiledPrompt;
+}
+
+export interface LlmRuntime {
+  provider: LlmProvider;
+  model: string;
+}
+
+export interface LlmProviderResolver {
+  resolve(ownerId: string): Promise<LlmRuntime>;
 }
 
 export interface Clock {
@@ -132,7 +159,7 @@ export interface ServiceDependencies {
   unitOfWork: UnitOfWork;
   ids: IdGenerator;
   clock: Clock;
-  llm: LlmProvider;
+  llmResolver: LlmProviderResolver;
   composer: PromptComposer;
   model: ChatModelConfig;
   attributeDefinitions: AttributeDefinition[];

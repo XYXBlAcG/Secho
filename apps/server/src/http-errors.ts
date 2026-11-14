@@ -1,5 +1,5 @@
 import type { ApiError, ApiErrorCode } from "@secho/contracts";
-import { ChatServiceError } from "@secho/core";
+import { CharacterCardError, ChatServiceError, LlmSettingsError } from "@secho/core";
 import { ZodError } from "zod";
 
 export class HttpError extends Error {
@@ -38,6 +38,15 @@ export function toApiError(error: unknown): { status: number; body: ApiError } {
         message: error.message,
       },
     };
+  if (error instanceof LlmSettingsError) {
+    const status = error.code === "settings_unavailable" ? 409 : 400;
+    return {
+      status,
+      body: { code: status === 409 ? "conflict" : "bad_request", message: error.message },
+    };
+  }
+  if (error instanceof CharacterCardError)
+    return { status: 400, body: { code: "bad_request", message: error.message } };
   if (error instanceof ZodError)
     return {
       status: 400,

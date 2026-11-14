@@ -83,6 +83,8 @@ async function createCharacter(
     versionId: newId(),
     core,
     attributeWeights: {},
+    sourceCard: {},
+    loreEntries: [],
     createdAt,
   });
 }
@@ -138,6 +140,8 @@ describe("character repository", () => {
       versionId,
       core,
       attributeWeights: {},
+      sourceCard: {},
+      loreEntries: [],
       createdAt,
     };
     const expected: CharacterRecord = {
@@ -153,6 +157,7 @@ describe("character repository", () => {
         version: 1,
         core,
         attributeWeights: {},
+        sourceCard: {},
         createdAt,
       },
       createdAt,
@@ -184,6 +189,8 @@ describe("character repository", () => {
       versionId: existing.currentVersionId,
       core,
       attributeWeights: {},
+      sourceCard: {},
+      loreEntries: [],
       createdAt: baseTime,
     });
 
@@ -481,5 +488,62 @@ describe("unit of work", () => {
     await expect(repositories.messages.findById(message.id)).resolves.toEqual(message);
     const updated = await repositories.conversations.findById(conversation.id);
     expect(updated?.activeLeafMessageId).toBe(message.id);
+  });
+});
+
+describe("lore repository", () => {
+  it("stores lore entries with the first version and lists them by insertion order", async () => {
+    const ownerId = await createUser("lore-owner");
+    const characterId = newId();
+    const versionId = newId();
+    await repositories.characters.createWithVersion({
+      id: characterId,
+      ownerId,
+      name: "有世界书的角色",
+      nickname: null,
+      versionId,
+      core,
+      attributeWeights: {},
+      sourceCard: {},
+      loreEntries: [
+        {
+          id: newId(),
+          keys: ["书店", "打烊"],
+          secondaryKeys: [],
+          content: "书店在旧城区，晚上十点打烊。",
+          enabled: true,
+          constant: false,
+          selective: false,
+          insertionOrder: 5,
+          position: "before_char",
+          caseSensitive: false,
+          name: "书店",
+        },
+        {
+          id: newId(),
+          keys: [],
+          secondaryKeys: [],
+          content: "常驻设定：旧城区在下雨。",
+          enabled: true,
+          constant: true,
+          selective: false,
+          insertionOrder: 1,
+          position: "after_char",
+          caseSensitive: true,
+          name: "常驻",
+        },
+      ],
+      createdAt: baseTime,
+    });
+
+    const entries = await repositories.lore.listByCharacterVersion(versionId);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ name: "常驻", constant: true, insertionOrder: 1 });
+    expect(entries[1]).toMatchObject({
+      name: "书店",
+      keys: ["书店", "打烊"],
+      content: "书店在旧城区，晚上十点打烊。",
+      insertionOrder: 5,
+    });
   });
 });

@@ -12,6 +12,8 @@ import type {
   CharacterRecord,
   CharacterVersion,
   Conversation,
+  LlmProviderSettingsRecord,
+  LoreEntry,
   Message,
   PromptSnapshot,
   UsageEvent,
@@ -26,6 +28,9 @@ import type {
   CreateCharacterRecord,
   CreateConversationRecord,
   IdGenerator,
+  LlmProviderResolver,
+  LlmProviderSettingsRepository,
+  LoreEntryRepository,
   MessageRepository,
   PromptComposeInput,
   PromptComposer,
@@ -63,6 +68,11 @@ const DEFAULT_USAGE: LlmUsage = {
 export class InMemoryCharacterRepository implements CharacterRepository {
   readonly characters: CharacterRecord[] = [];
   readonly versions: CharacterVersion[] = [];
+  private readonly loreItems: LoreEntry[];
+
+  constructor(loreItems: LoreEntry[] = []) {
+    this.loreItems = loreItems;
+  }
 
   async createWithVersion(input: CreateCharacterRecord): Promise<CharacterRecord> {
     const version: CharacterVersion = {
@@ -71,6 +81,7 @@ export class InMemoryCharacterRepository implements CharacterRepository {
       version: 1,
       core: input.core,
       attributeWeights: input.attributeWeights,
+      sourceCard: input.sourceCard,
       createdAt: input.createdAt,
     };
     const record: CharacterRecord = {
@@ -85,6 +96,8 @@ export class InMemoryCharacterRepository implements CharacterRepository {
     };
     this.versions.push(version);
     this.characters.push(record);
+    for (const draft of input.loreEntries)
+      this.loreItems.push({ ...draft, characterVersionId: version.id });
     return record;
   }
 
@@ -97,6 +110,7 @@ export class InMemoryCharacterRepository implements CharacterRepository {
       version: character.currentVersion.version + 1,
       core: input.core,
       attributeWeights: input.attributeWeights,
+      sourceCard: {},
       createdAt: input.createdAt,
     };
     this.versions.push(version);
@@ -211,12 +225,49 @@ export class InMemoryUsageRepository implements UsageRepository {
   }
 }
 
+export class InMemoryLoreEntryRepository implements LoreEntryRepository {
+  readonly items: LoreEntry[] = [];
+
+  async listByCharacterVersion(characterVersionId: string): Promise<LoreEntry[]> {
+    return this.items.filter((entry) => entry.characterVersionId === characterVersionId);
+  }
+}
+
+export class InMemoryLlmSettingsRepository implements LlmProviderSettingsRepository {
+  readonly items: LlmProviderSettingsRecord[] = [];
+
+  async findByUserId(userId: string): Promise<LlmProviderSettingsRecord | null> {
+    return this.items.find((item) => item.userId === userId) ?? null;
+  }
+
+  async upsert(record: LlmProviderSettingsRecord): Promise<LlmProviderSettingsRecord> {
+    const index = this.items.findIndex((item) => item.userId === record.userId);
+    if (index >= 0) this.items[index] = record;
+    else this.items.push(record);
+    return record;
+  }
+
+  async deleteByUserId(userId: string): Promise<void> {
+    const index = this.items.findIndex((item) => item.userId === userId);
+    if (index >= 0) this.items.splice(index, 1);
+  }
+}
+
+export function createStaticLlmResolver(
+  provider: LlmProvider,
+  model = "test-model",
+): LlmProviderResolver {
+  return { resolve: async () => ({ provider, model }) };
+}
+
 export class InMemoryRepositories implements Repositories, UnitOfWork {
-  readonly characters = new InMemoryCharacterRepository();
+  readonly lore = new InMemoryLoreEntryRepository();
+  readonly characters = new InMemoryCharacterRepository(this.lore.items);
   readonly conversations = new InMemoryConversationRepository();
   readonly messages = new InMemoryMessageRepository();
   readonly snapshots = new InMemoryPromptSnapshotRepository();
   readonly usage = new InMemoryUsageRepository();
+  readonly llmSettings = new InMemoryLlmSettingsRepository();
 
   async run<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
     return work(this);
@@ -330,6 +381,7 @@ export interface CoreFixture {
   clock: Clock & { advance: (milliseconds: number) => void };
   ids: IdGenerator;
   llm: LlmProvider;
+  llmResolver: LlmProviderResolver;
   composer: PromptComposer;
   model: ChatModelConfig;
   attributeDefinitions: AttributeDefinition[];
@@ -342,11 +394,13 @@ export function createCoreFixture(
     model?: Partial<ChatModelConfig>;
   } = {},
 ): CoreFixture {
+  const llm = overrides.llm ?? new StubLlmProvider({ deltas: ["你", "好"] });
   return {
     repositories: new InMemoryRepositories(),
     clock: createFixedClock(),
     ids: createSequentialIds(),
-    llm: overrides.llm ?? new StubLlmProvider({ deltas: ["你", "好"] }),
+    llm,
+    llmResolver: createStaticLlmResolver(llm),
     composer: overrides.composer ?? new StubPromptComposer(),
     model: {
       model: "test-model",

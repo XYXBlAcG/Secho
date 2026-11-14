@@ -36,7 +36,7 @@ async function seed(fixture: CoreFixture): Promise<Seed> {
     unitOfWork: fixture.repositories,
     ids: fixture.ids,
     clock: fixture.clock,
-    llm: fixture.llm,
+    llmResolver: fixture.llmResolver,
     composer: fixture.composer,
     model: fixture.model,
     attributeDefinitions: fixture.attributeDefinitions,

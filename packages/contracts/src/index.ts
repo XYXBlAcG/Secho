@@ -1,8 +1,10 @@
 export * from "./attributes.ts";
+export * from "./character-card.ts";
 export * from "./characters.ts";
 export * from "./chat-stream.ts";
 export * from "./conversations.ts";
 export * from "./errors.ts";
+export * from "./llm-settings.ts";
 export * from "./messages.ts";
 export * from "./prompt.ts";
 

@@ -1,17 +1,22 @@
 import type {
   AttributeDefinition,
-  LlmProvider,
   PreviewPersonaInput,
   PreviewPersonaResult,
 } from "@secho/contracts";
 import { ChatServiceError } from "./errors.ts";
 import type { CharacterRecord, CharacterVersion } from "./entities.ts";
-import type { CharacterRepository, ChatModelConfig, Clock, PromptComposer } from "./ports.ts";
+import type {
+  CharacterRepository,
+  ChatModelConfig,
+  Clock,
+  LlmProviderResolver,
+  PromptComposer,
+} from "./ports.ts";
 
 export interface PersonaPreviewDependencies {
   characters: CharacterRepository;
   composer: PromptComposer;
-  llm: LlmProvider;
+  llmResolver: LlmProviderResolver;
   attributeDefinitions: AttributeDefinition[];
   model: ChatModelConfig;
   clock: Clock;
@@ -38,9 +43,11 @@ export class PersonaPreviewService {
     const scenario = input.scenario ?? "你好，初次见面。";
     const draftVersion: CharacterVersion = { ...version, attributeWeights: input.attributeWeights };
     const draftCharacter: CharacterRecord = { ...character, currentVersion: draftVersion };
+    const runtime = await this.deps.llmResolver.resolve(ownerId);
     const compiled = this.deps.composer.compose({
       character: draftCharacter,
       attributeDefinitions: this.deps.attributeDefinitions,
+      loreEntries: [],
       history: [],
       currentMessage: {
         id: "preview-message",
@@ -52,12 +59,12 @@ export class PersonaPreviewService {
         promptSnapshotId: null,
         createdAt: this.deps.clock.now(),
       },
-      model: this.deps.model.model,
+      model: runtime.model,
       contextWindow: this.deps.model.contextWindow,
       reservedOutput: this.deps.model.reservedOutput,
     });
-    const result = await this.deps.llm.generateText({
-      model: this.deps.model.model,
+    const result = await runtime.provider.generateText({
+      model: runtime.model,
       system: compiled.system,
       messages: [{ role: "user", content: scenario }],
       temperature: this.deps.model.temperature,

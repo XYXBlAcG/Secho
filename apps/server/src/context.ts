@@ -5,8 +5,10 @@ import {
   CharacterService,
   ChatService,
   ConversationService,
+  LlmSettingsService,
   PersonaPreviewService,
   createIdGenerator,
+  createSecretCipher,
   createSystemClock,
 } from "@secho/core";
 import {
@@ -34,6 +36,7 @@ export interface AppContext {
     conversations: ConversationService;
     chat: ChatService;
     preview: PersonaPreviewService;
+    llmSettings: LlmSettingsService;
   };
   attributeCatalog: AttributeCatalogDto;
   ping: () => Promise<void>;
@@ -48,6 +51,32 @@ export function createAppContext(config: AppConfig): AppContext {
   const clock = createSystemClock();
   const ids = createIdGenerator();
   const llm = createLlmProvider(config.llm);
+  const cipher = createSecretCipher(config.appEncryptionKey ?? config.betterAuthSecret);
+  const llmSettings = new LlmSettingsService({
+    settings: repositories.llmSettings,
+    cipher,
+    ids,
+    clock,
+    providerBuilder: (input) =>
+      createLlmProvider({
+        provider: input.provider,
+        baseUrl: input.baseUrl,
+        apiKey: input.apiKey,
+        model: input.model,
+        timeoutMs: config.llm.timeoutMs,
+        contextWindow: config.llm.contextWindow,
+        reservedOutput: config.llm.reservedOutput,
+        maxOutputTokens: config.llm.maxOutputTokens,
+        temperature: config.llm.temperature,
+      }),
+    fallbackProvider: llm,
+    fallbackConfig: {
+      provider: config.llm.provider,
+      baseUrl: config.llm.baseUrl,
+      model: config.llm.model,
+      hasApiKey: config.llm.apiKey !== null,
+    },
+  });
   const composer = new ChatPromptComposer();
   const model = {
     model: config.llm.model,
@@ -61,7 +90,7 @@ export function createAppContext(config: AppConfig): AppContext {
     unitOfWork,
     ids,
     clock,
-    llm,
+    llmResolver: llmSettings,
     composer,
     model,
     attributeDefinitions: curatedAttributes,
@@ -69,7 +98,7 @@ export function createAppContext(config: AppConfig): AppContext {
   const preview = new PersonaPreviewService({
     characters: repositories.characters,
     composer,
-    llm,
+    llmResolver: llmSettings,
     attributeDefinitions: curatedAttributes,
     model,
     clock,
@@ -94,6 +123,7 @@ export function createAppContext(config: AppConfig): AppContext {
       }),
       chat,
       preview,
+      llmSettings,
     },
     attributeCatalog: {
       definitions: curatedAttributes,

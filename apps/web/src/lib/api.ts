@@ -1,23 +1,33 @@
 import {
   attributeCatalogSchema,
+  characterCardExportFileSchema,
+  characterCardImportResultSchema,
   characterListSchema,
   characterSchema,
   characterVersionListSchema,
   conversationSchema,
+  llmSettingsSchema,
+  llmSettingsTestResultSchema,
   messageListSchema,
   previewPersonaResultSchema,
   promptSnapshotDetailSchema,
   type AttributeCatalogDto,
+  type CharacterCardExportFormat,
+  type CharacterCardImportInput,
+  type CharacterCardImportResult,
   type CharacterDto,
   type CharacterListDto,
   type CharacterVersionListDto,
   type ConversationDto,
   type CreateCharacterInput,
   type CreateConversationInput,
+  type LlmSettingsDto,
+  type LlmSettingsTestResult,
   type MessageListDto,
   type PreviewPersonaInput,
   type PreviewPersonaResult,
   type PromptSnapshotDetailDto,
+  type SaveLlmSettingsInput,
   type UpdateCharacterVersionInput,
 } from "@secho/contracts";
 import { readApiError } from "./api-error.ts";
@@ -32,15 +42,11 @@ interface Parser<T> {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   body?: unknown;
 }
 
-async function requestJson<T>(
-  path: string,
-  parser: Parser<T>,
-  options: RequestOptions = {},
-): Promise<T> {
+async function request(path: string, options: RequestOptions = {}): Promise<Response> {
   const response = await fetch(path, {
     method: options.method ?? "GET",
     credentials: "include",
@@ -49,7 +55,15 @@ async function requestJson<T>(
       : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(options.body) }),
   });
   if (!response.ok) throw await readApiError(response);
-  return parser.parse(await response.json());
+  return response;
+}
+
+async function requestJson<T>(
+  path: string,
+  parser: Parser<T>,
+  options: RequestOptions = {},
+): Promise<T> {
+  return parser.parse(await (await request(path, options)).json());
 }
 
 export function fetchCharacters(): Promise<CharacterListDto> {
@@ -111,6 +125,28 @@ export function previewPersona(
   );
 }
 
+export function importCharacterCard(
+  input: CharacterCardImportInput,
+): Promise<CharacterCardImportResult> {
+  return requestJson("/api/characters/import", characterCardImportResultSchema, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export async function fetchCharacterCardExport(
+  characterId: string,
+  format: CharacterCardExportFormat,
+): Promise<Blob> {
+  const response = await request(
+    `/api/characters/${encodeURIComponent(characterId)}/export?format=${format}`,
+  );
+  const text = await response.text();
+  const payload: unknown = JSON.parse(text);
+  characterCardExportFileSchema.parse(payload);
+  return new Blob([text], { type: "application/json" });
+}
+
 export function fetchConversation(conversationId: string): Promise<ConversationDto> {
   return requestJson(
     `/api/conversations/${encodeURIComponent(conversationId)}`,
@@ -161,4 +197,23 @@ export function regenerate(
     { messageId },
     handlers,
   );
+}
+
+export function fetchLlmSettings(): Promise<LlmSettingsDto> {
+  return requestJson("/api/settings/llm", llmSettingsSchema);
+}
+
+export function saveLlmSettings(input: SaveLlmSettingsInput): Promise<LlmSettingsDto> {
+  return requestJson("/api/settings/llm", llmSettingsSchema, { method: "PUT", body: input });
+}
+
+export function testLlmSettings(input: SaveLlmSettingsInput): Promise<LlmSettingsTestResult> {
+  return requestJson("/api/settings/llm/test", llmSettingsTestResultSchema, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export async function clearLlmSettings(): Promise<void> {
+  await request("/api/settings/llm", { method: "DELETE" });
 }

@@ -28,5 +28,10 @@ process.once("SIGINT", () => {
   void shutdown("SIGINT");
 });
 
+if (config.appEncryptionKey === null) {
+  app.log.warn(
+    "未配置 APP_ENCRYPTION_KEY，模型密钥加密使用 BETTER_AUTH_SECRET 派生；更换 BETTER_AUTH_SECRET 会导致已保存密钥不可用",
+  );
+}
 await app.listen({ port: config.port, host: config.host });
 app.log.info({ port: config.port, host: config.host }, "server 已启动");

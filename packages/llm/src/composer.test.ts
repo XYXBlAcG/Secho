@@ -35,6 +35,7 @@ function createCharacter(overrides: CharacterOverrides = {}): CharacterRecord {
       exampleDialogue: overrides.exampleDialogue ?? EXAMPLE_DIALOGUE,
     },
     attributeWeights: {},
+    sourceCard: {},
     createdAt: CREATED_AT,
   };
   return {
@@ -66,6 +67,7 @@ function createInput(overrides: Partial<PromptComposeInput> = {}): PromptCompose
   return {
     character: overrides.character ?? createCharacter(),
     attributeDefinitions: overrides.attributeDefinitions ?? [],
+    loreEntries: overrides.loreEntries ?? [],
     history: overrides.history ?? [],
     currentMessage: overrides.currentMessage ?? createMessage("user", "今天有点累。"),
     model: overrides.model ?? "test-model",
@@ -319,5 +321,48 @@ describe("ChatPromptComposer", () => {
     expect(result.system).toContain("口是心非");
     expect(result.system).not.toContain("直球表达");
     expect(result.attributePlan.conflicts.some((conflict) => conflict.kind === "hard")).toBe(true);
+  });
+
+  it("injects only matched lore entries into the prompt", () => {
+    const loreBase = {
+      characterVersionId: "version-1",
+      secondaryKeys: [],
+      enabled: true,
+      constant: false,
+      selective: false,
+      insertionOrder: 0,
+      position: "before_char" as const,
+      caseSensitive: false,
+    };
+    const loreEntries = [
+      {
+        ...loreBase,
+        id: "lore-bookstore",
+        keys: ["书店"],
+        content: "书店在旧城区，晚上十点打烊。",
+        name: "书店",
+      },
+      {
+        ...loreBase,
+        id: "lore-kitchen",
+        keys: ["厨房"],
+        content: "厨房里总有一壶热茶。",
+        name: "厨房",
+      },
+    ];
+    const result = new ChatPromptComposer().compose(
+      createInput({
+        currentMessage: createMessage("user", "今晚去书店坐坐吧。"),
+        loreEntries,
+      }),
+    );
+    expect(result.plan.sections.map((section) => section.id)).toContain("lore");
+    expect(result.system).toContain("书店在旧城区，晚上十点打烊。");
+    expect(result.system).not.toContain("厨房里总有一壶热茶。");
+  });
+
+  it("omits the lore section when nothing matches", () => {
+    const result = new ChatPromptComposer().compose(createInput());
+    expect(result.plan.sections.map((section) => section.id)).not.toContain("lore");
   });
 });

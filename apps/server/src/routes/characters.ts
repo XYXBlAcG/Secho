@@ -1,16 +1,26 @@
 import {
+  characterCardExportFormatSchema,
+  characterCardImportInputSchema,
   createCharacterInputSchema,
   previewPersonaInputSchema,
   updateCharacterVersionInputSchema,
 } from "@secho/contracts";
+import { compilePersona, suggestAttributeWeights } from "@secho/attributes";
+import {
+  CharacterCardError,
+  extractCharacterCardJsonFromPng,
+  parseCharacterCard,
+} from "@secho/core";
+import type { ParsedCharacterCard } from "@secho/core";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context.ts";
-import { parseBody, parseParams } from "../parsers.ts";
+import { parseBody, parseParams, parseQuery } from "../parsers.ts";
 import { authenticate } from "../session.ts";
 
 const characterParamsSchema = z.object({ id: z.uuid() });
 const characterVersionParamsSchema = z.object({ id: z.uuid(), versionId: z.uuid() });
+const exportQuerySchema = z.object({ format: characterCardExportFormatSchema.default("v3") });
 
 export function registerCharacterRoutes(app: FastifyInstance, context: AppContext): void {
   app.get("/api/characters", async (request, reply) => {
@@ -63,5 +73,57 @@ export function registerCharacterRoutes(app: FastifyInstance, context: AppContex
     const { id } = parseParams(request, characterParamsSchema);
     const input = parseBody(request, previewPersonaInputSchema);
     return context.services.preview.preview(user.id, id, input);
+  });
+
+  app.post("/api/characters/import", { bodyLimit: 16 * 1024 * 1024 }, async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const input = parseBody(request, characterCardImportInputSchema);
+    let parsed: ParsedCharacterCard;
+    if (input.kind === "json") {
+      parsed = parseCharacterCard(input.card);
+    } else {
+      const bytes = Buffer.from(input.pngBase64, "base64");
+      if (bytes.length === 0) throw new CharacterCardError("invalid_png", "PNG 数据无效");
+      const extracted = extractCharacterCardJsonFromPng(bytes);
+      parsed = parseCharacterCard(extracted.card);
+      parsed.warnings.push(...extracted.warnings);
+    }
+    const character = await context.services.characters.importCard(user.id, parsed);
+    const suggestedAttributeWeights = suggestAttributeWeights({
+      text: [
+        parsed.core.description,
+        parsed.core.personality,
+        parsed.core.scenario,
+        parsed.core.exampleDialogue,
+      ].join("\n"),
+      tags: parsed.tags,
+      definitions: context.attributeCatalog.definitions,
+    });
+    const attributePlan = compilePersona({
+      weights: suggestedAttributeWeights,
+      definitions: context.attributeCatalog.definitions,
+    });
+    return reply.code(201).send({
+      character,
+      suggestedAttributeWeights,
+      attributePlan,
+      warnings: parsed.warnings,
+    });
+  });
+
+  app.get("/api/characters/:id/export", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, characterParamsSchema);
+    const { format } = parseQuery(request, exportQuerySchema);
+    const file = await context.services.characters.exportCard(user.id, id, format);
+    const name = typeof file.data.name === "string" ? file.data.name : "character";
+    return reply
+      .header(
+        "content-disposition",
+        `attachment; filename="${encodeURIComponent(name)}-${format}.json"`,
+      )
+      .send(file);
   });
 }

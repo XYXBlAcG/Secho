@@ -7,3 +7,4 @@
 - [ADR 0003](./adr/0003-node-native-typescript.md)：内部包直接以 Node 原生 TypeScript 运行。
 - [ADR 0004](./adr/0004-vendored-companion-core.md)：共享内核以 vendored tarball 分发并做 CI 校验。
 - [ADR 0005](./adr/0005-attribute-seed-as-source-of-truth.md)：属性内容以 seed 为唯一来源，暂不落 DB。
+- [ADR 0006](./adr/0006-model-credentials.md)：模型凭据在 Web 内配置、服务端 AES-256-GCM 加密存储。

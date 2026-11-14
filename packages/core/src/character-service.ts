@@ -1,9 +1,13 @@
 import type {
+  CharacterCardExportFile,
+  CharacterCardExportFormat,
   CharacterDto,
   CharacterVersionDto,
   CreateCharacterInput,
   UpdateCharacterVersionInput,
 } from "@secho/contracts";
+import { exportCharacterCard } from "./character-card.ts";
+import type { ParsedCharacterCard } from "./character-card.ts";
 import { toCharacterDto, toCharacterVersionDto } from "./dto.ts";
 import { ChatServiceError } from "./errors.ts";
 import type { CharacterRepository, Clock, IdGenerator } from "./ports.ts";
@@ -30,6 +34,8 @@ export class CharacterService {
       versionId: this.deps.ids.next(),
       core: input.core,
       attributeWeights: input.attributeWeights ?? {},
+      sourceCard: {},
+      loreEntries: [],
       createdAt: this.deps.clock.now(),
     });
     return toCharacterDto(record);
@@ -87,5 +93,35 @@ export class CharacterService {
       throw new ChatServiceError("character_not_found", "角色不存在");
     const versions = await this.deps.characters.listVersions(characterId);
     return versions.map(toCharacterVersionDto);
+  }
+
+  async importCard(ownerId: string, card: ParsedCharacterCard): Promise<CharacterDto> {
+    const record = await this.deps.characters.createWithVersion({
+      id: this.deps.ids.next(),
+      ownerId,
+      name: card.name,
+      nickname: card.nickname,
+      versionId: this.deps.ids.next(),
+      core: card.core,
+      attributeWeights: {},
+      sourceCard: card.sourceCard,
+      loreEntries: card.loreEntries.map((entry) => ({ ...entry, id: this.deps.ids.next() })),
+      createdAt: this.deps.clock.now(),
+    });
+    return toCharacterDto(record);
+  }
+
+  async exportCard(
+    ownerId: string,
+    characterId: string,
+    format: CharacterCardExportFormat,
+  ): Promise<CharacterCardExportFile> {
+    const character = await this.deps.characters.findById(characterId);
+    if (!character || character.ownerId !== ownerId)
+      throw new ChatServiceError("character_not_found", "角色不存在");
+    const version = await this.deps.characters.findVersion(character.currentVersionId);
+    if (!version || version.characterId !== characterId)
+      throw new ChatServiceError("version_not_found", "角色版本不存在");
+    return exportCharacterCard({ character, version, format });
   }
 }

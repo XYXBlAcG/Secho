@@ -1,7 +1,16 @@
-import type { AttributePlan, PromptPlan } from "@secho/contracts";
+import type { AttributePlan, LlmProviderOption, PromptPlan } from "@secho/contracts";
 import type { PromptTokenCounts } from "@secho/core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { index, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { users } from "./auth.ts";
 import { characterVersions, characters } from "./characters.ts";
 
@@ -56,6 +65,30 @@ export const messages = pgTable(
   (table) => [
     index("idx_messages_conversation_id_created_at").on(table.conversationId, table.createdAt),
   ],
+);
+
+export const loreEntries = pgTable(
+  "lore_entries",
+  {
+    id: uuid("id").primaryKey(),
+    characterVersionId: uuid("character_version_id")
+      .notNull()
+      .references(() => characterVersions.id, { onDelete: "cascade" }),
+    keys: jsonb("keys").$type<string[]>().default([]).notNull(),
+    secondaryKeys: jsonb("secondary_keys").$type<string[]>().default([]).notNull(),
+    content: text("content").notNull(),
+    enabled: boolean("enabled").default(true).notNull(),
+    constant: boolean("constant").default(false).notNull(),
+    selective: boolean("selective").default(false).notNull(),
+    insertionOrder: integer("insertion_order").default(0).notNull(),
+    position: text("position", { enum: ["before_char", "after_char", "at_depth"] })
+      .default("before_char")
+      .notNull(),
+    caseSensitive: boolean("case_sensitive").default(false).notNull(),
+    name: text("name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("idx_lore_entries_character_version_id").on(table.characterVersionId)],
 );
 
 export const promptSnapshots = pgTable(
@@ -116,3 +149,20 @@ export const outbox = pgTable(
   },
   (table) => [index("idx_outbox_status_created_at").on(table.status, table.createdAt)],
 );
+
+export const llmProviderSettings = pgTable("llm_provider_settings", {
+  id: uuid("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: "cascade" }),
+  provider: text("provider", { enum: ["fake", "openai-compatible", "ollama"] })
+    .$type<LlmProviderOption>()
+    .notNull(),
+  baseUrl: text("base_url"),
+  model: text("model").notNull(),
+  apiKeyCiphertext: text("api_key_ciphertext"),
+  apiKeyHint: text("api_key_hint"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

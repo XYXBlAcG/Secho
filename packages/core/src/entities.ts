@@ -1,6 +1,7 @@
 import type { AttributePlan, AttributeWeights, CharacterCore, PromptPlan } from "@secho/contracts";
 
 export type CharacterVisibility = "private" | "public";
+export type LlmProviderName = "fake" | "openai-compatible" | "ollama";
 export type ConversationMode = "companion" | "stage" | "work";
 export type MessageSenderType = "user" | "character" | "system";
 
@@ -10,6 +11,7 @@ export interface CharacterVersion {
   version: number;
   core: CharacterCore;
   attributeWeights: AttributeWeights;
+  sourceCard: Record<string, unknown>;
   createdAt: Date;
 }
 
@@ -46,6 +48,26 @@ export interface Message {
   createdAt: Date;
 }
 
+export type LorePosition = "before_char" | "after_char" | "at_depth";
+
+export interface LoreEntryDraft {
+  id: string;
+  keys: string[];
+  secondaryKeys: string[];
+  content: string;
+  enabled: boolean;
+  constant: boolean;
+  selective: boolean;
+  insertionOrder: number;
+  position: LorePosition;
+  caseSensitive: boolean;
+  name: string | null;
+}
+
+export interface LoreEntry extends LoreEntryDraft {
+  characterVersionId: string;
+}
+
 export interface PromptTokenCounts {
   prompt: number;
   contextWindow: number;
@@ -75,4 +97,16 @@ export interface UsageEvent {
   outputTokens: number;
   latencyMs: number;
   createdAt: Date;
+}
+
+export interface LlmProviderSettingsRecord {
+  id: string;
+  userId: string;
+  provider: LlmProviderName;
+  baseUrl: string | null;
+  model: string;
+  apiKeyCiphertext: string | null;
+  apiKeyHint: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 }
