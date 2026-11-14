@@ -5,6 +5,6 @@ export default defineConfig({
   schema: "./src/schema/index.ts",
   out: "./drizzle",
   dbCredentials: {
-    url: process.env.DATABASE_URL ?? "postgres://chatbot:chatbot@127.0.0.1:5432/chatbot",
+    url: process.env.DATABASE_URL ?? "postgres://secho:secho@127.0.0.1:5432/secho",
   },
 });

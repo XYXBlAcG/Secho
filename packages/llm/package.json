@@ -1,5 +1,5 @@
 {
-  "name": "@chatbot/llm",
+  "name": "@secho/llm",
   "private": true,
   "type": "module",
   "exports": {
@@ -9,9 +9,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@chatbot/contracts": "workspace:*",
-    "@chatbot/core": "workspace:*",
+    "@secho/contracts": "workspace:*",
+    "@secho/core": "workspace:*",
     "companion-core": "github:XYXBlAcG/companion-core#v0.2.0",
-    "@chatbot/config": "workspace:*"
+    "@secho/config": "workspace:*"
   }
 }

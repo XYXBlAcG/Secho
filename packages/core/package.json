@@ -1,5 +1,5 @@
 {
-  "name": "@chatbot/core",
+  "name": "@secho/core",
   "private": true,
   "type": "module",
   "exports": {
@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@chatbot/contracts": "workspace:*",
+    "@secho/contracts": "workspace:*",
     "uuidv7": "1.2.1"
   }
 }

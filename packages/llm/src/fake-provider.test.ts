@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { LlmError, estimateTokens } from "@chatbot/contracts";
-import type { LlmRequest } from "@chatbot/contracts";
+import { LlmError, estimateTokens } from "@secho/contracts";
+import type { LlmRequest } from "@secho/contracts";
 import { FakeLlmProvider } from "./fake-provider.ts";
 
 const provider = new FakeLlmProvider();

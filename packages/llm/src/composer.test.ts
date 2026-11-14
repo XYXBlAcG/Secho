@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { CharacterRecord, CharacterVersion, Message, MessageSenderType } from "@chatbot/core";
-import type { PromptComposeInput } from "@chatbot/core";
+import type { CharacterRecord, CharacterVersion, Message, MessageSenderType } from "@secho/core";
+import type { PromptComposeInput } from "@secho/core";
 import { ChatPromptComposer } from "./composer.ts";
 
 const CREATED_AT = new Date("2026-11-14T00:00:00.000Z");

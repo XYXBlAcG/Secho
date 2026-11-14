@@ -1,4 +1,4 @@
-import { createChatStreamParser, type ChatStreamEvent } from "@chatbot/contracts";
+import { createChatStreamParser, type ChatStreamEvent } from "@secho/contracts";
 import { ApiError, readApiError } from "./api-error.ts";
 
 export interface StreamHandlers {

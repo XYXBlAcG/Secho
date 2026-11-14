@@ -1,4 +1,4 @@
-import { loadConfig } from "@chatbot/config";
+import { loadConfig } from "@secho/config";
 import { PgBoss } from "pg-boss";
 import { pino } from "pino";
 

@@ -1,6 +1,6 @@
-import { LlmError } from "@chatbot/contracts";
-import type { LlmProvider } from "@chatbot/contracts";
-import type { LlmConfig } from "@chatbot/config";
+import { LlmError } from "@secho/contracts";
+import type { LlmProvider } from "@secho/contracts";
+import type { LlmConfig } from "@secho/config";
 import { OpenAICompatibleProvider } from "companion-core";
 import { FakeLlmProvider } from "./fake-provider.ts";
 

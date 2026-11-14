@@ -1,5 +1,5 @@
 {
-  "name": "@chatbot/worker",
+  "name": "@secho/worker",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,8 +8,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@chatbot/config": "workspace:*",
-    "@chatbot/db": "workspace:*",
+    "@secho/config": "workspace:*",
+    "@secho/db": "workspace:*",
     "pg-boss": "12.38.2",
     "pino": "10.4.0"
   }

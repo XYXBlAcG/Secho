@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LlmConfig } from "@chatbot/config";
+import type { LlmConfig } from "@secho/config";
 import { OpenAICompatibleProvider } from "companion-core";
 import { FakeLlmProvider } from "./fake-provider.ts";
 import { createLlmProvider } from "./provider.ts";

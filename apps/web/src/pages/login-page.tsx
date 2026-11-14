@@ -71,7 +71,7 @@ export function LoginPage() {
       <div className="w-full max-w-sm">
         <div className="mb-8 flex items-center gap-2">
           <span className="size-2.5 rounded-full bg-accent" />
-          <span className="text-xs font-semibold tracking-[0.3em] text-ink/70">CHATBOT</span>
+          <span className="text-xs font-semibold tracking-[0.3em] text-ink/70">SECHO</span>
         </div>
         <form
           onSubmit={(event) => {

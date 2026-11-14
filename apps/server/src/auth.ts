@@ -1,7 +1,7 @@
-import { createIdGenerator } from "@chatbot/core";
-import type { AppConfig } from "@chatbot/config";
-import type { Database } from "@chatbot/db";
-import { schema } from "@chatbot/db";
+import { createIdGenerator } from "@secho/core";
+import type { AppConfig } from "@secho/config";
+import type { Database } from "@secho/db";
+import { schema } from "@secho/db";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 

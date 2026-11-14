@@ -1,4 +1,4 @@
-import { apiErrorSchema, type ApiErrorCode } from "@chatbot/contracts";
+import { apiErrorSchema, type ApiErrorCode } from "@secho/contracts";
 
 export class ApiError extends Error {
   readonly code: ApiErrorCode;

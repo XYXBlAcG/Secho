@@ -9,7 +9,7 @@ import {
   type CreateCharacterInput,
   type CreateConversationInput,
   type MessageListDto,
-} from "@chatbot/contracts";
+} from "@secho/contracts";
 import { readApiError } from "./api-error.ts";
 import { streamChat, type StreamHandlers } from "./stream.ts";
 

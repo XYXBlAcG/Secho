@@ -1,11 +1,11 @@
-import { parseConfig } from "@chatbot/config";
+import { parseConfig } from "@secho/config";
 import {
   characterSchema,
   conversationSchema,
   createChatStreamParser,
   messageListSchema,
   type ChatStreamEvent,
-} from "@chatbot/contracts";
+} from "@secho/contracts";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.ts";

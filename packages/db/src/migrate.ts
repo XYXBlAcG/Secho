@@ -1,5 +1,5 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { loadEnvironment, parseConfig } from "@chatbot/config";
+import { loadEnvironment, parseConfig } from "@secho/config";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { createDatabase } from "./client.ts";
 

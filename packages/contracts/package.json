@@ -1,5 +1,5 @@
 {
-  "name": "@chatbot/contracts",
+  "name": "@secho/contracts",
   "private": true,
   "type": "module",
   "exports": {

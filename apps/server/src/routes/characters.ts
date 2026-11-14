@@ -1,4 +1,4 @@
-import { createCharacterInputSchema } from "@chatbot/contracts";
+import { createCharacterInputSchema } from "@secho/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context.ts";

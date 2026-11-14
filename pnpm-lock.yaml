@@ -8,15 +8,15 @@ importers:
 
   .:
     devDependencies:
-      '@chatbot/config':
-        specifier: workspace:*
-        version: link:packages/config
-      '@chatbot/db':
-        specifier: workspace:*
-        version: link:packages/db
       '@eslint/js':
         specifier: 10.0.1
         version: 10.0.1(eslint@10.15.0(jiti@2.7.0))
+      '@secho/config':
+        specifier: workspace:*
+        version: link:packages/config
+      '@secho/db':
+        specifier: workspace:*
+        version: link:packages/db
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
@@ -41,27 +41,27 @@ importers:
 
   apps/server:
     dependencies:
-      '@chatbot/config':
-        specifier: workspace:*
-        version: link:../../packages/config
-      '@chatbot/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@chatbot/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@chatbot/db':
-        specifier: workspace:*
-        version: link:../../packages/db
-      '@chatbot/llm':
-        specifier: workspace:*
-        version: link:../../packages/llm
       '@fastify/cors':
         specifier: 11.4.3
         version: 11.4.3
       '@fastify/static':
         specifier: 10.1.11
         version: 10.1.11
+      '@secho/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@secho/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@secho/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@secho/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@secho/llm':
+        specifier: workspace:*
+        version: link:../../packages/llm
       better-auth:
         specifier: 1.7.23
         version: 1.7.23(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.0(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)))
@@ -74,7 +74,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@chatbot/contracts':
+      '@secho/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@tanstack/react-query':
@@ -114,10 +114,10 @@ importers:
 
   apps/worker:
     dependencies:
-      '@chatbot/config':
+      '@secho/config':
         specifier: workspace:*
         version: link:../../packages/config
-      '@chatbot/db':
+      '@secho/db':
         specifier: workspace:*
         version: link:../../packages/db
       pg-boss:
@@ -147,7 +147,7 @@ importers:
 
   packages/core:
     dependencies:
-      '@chatbot/contracts':
+      '@secho/contracts':
         specifier: workspace:*
         version: link:../contracts
       uuidv7:
@@ -156,13 +156,13 @@ importers:
 
   packages/db:
     dependencies:
-      '@chatbot/config':
+      '@secho/config':
         specifier: workspace:*
         version: link:../config
-      '@chatbot/contracts':
+      '@secho/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@chatbot/core':
+      '@secho/core':
         specifier: workspace:*
         version: link:../core
       drizzle-orm:
@@ -181,13 +181,13 @@ importers:
 
   packages/llm:
     dependencies:
-      '@chatbot/config':
+      '@secho/config':
         specifier: workspace:*
         version: link:../config
-      '@chatbot/contracts':
+      '@secho/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@chatbot/core':
+      '@secho/core':
         specifier: workspace:*
         version: link:../core
       companion-core:

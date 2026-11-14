@@ -1,11 +1,11 @@
-import { LlmError, estimateTokens } from "@chatbot/contracts";
+import { LlmError, estimateTokens } from "@secho/contracts";
 import type {
   LlmProvider,
   LlmRequest,
   LlmStreamResult,
   LlmTextResult,
   LlmUsage,
-} from "@chatbot/contracts";
+} from "@secho/contracts";
 
 const STREAM_CHUNK_SIZE = 3;
 

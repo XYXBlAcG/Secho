@@ -1,5 +1,5 @@
-import type { PromptPlan } from "@chatbot/contracts";
-import type { PromptTokenCounts } from "@chatbot/core";
+import type { PromptPlan } from "@secho/contracts";
+import type { PromptTokenCounts } from "@secho/core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { index, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { users } from "./auth.ts";

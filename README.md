@@ -1,4 +1,4 @@
-# ChatBot
+# Secho
 
 以关系为中心的角色系统：属性可塑、关系可长、Telegram 随时在场、多角色舞台、角色可切换到工作 Agent。计划与架构决策的唯一来源是 [docs/plan.md](./docs/plan.md)。
 

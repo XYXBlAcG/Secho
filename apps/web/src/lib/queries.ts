@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CharacterDto, ConversationDto } from "@chatbot/contracts";
+import type { CharacterDto, ConversationDto } from "@secho/contracts";
 import {
   createCharacter,
   createConversation,

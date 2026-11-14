@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { compilePrompt } from "@chatbot/contracts";
-import type { CharacterCore, PromptPlan } from "@chatbot/contracts";
+import { compilePrompt } from "@secho/contracts";
+import type { CharacterCore, PromptPlan } from "@secho/contracts";
 import type {
   CharacterRecord,
   Conversation,
@@ -11,7 +11,7 @@ import type {
   Repositories,
   UnitOfWork,
   UsageEvent,
-} from "@chatbot/core";
+} from "@secho/core";
 import { eq } from "drizzle-orm";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

@@ -4,8 +4,8 @@ import type {
   LlmMessage,
   LlmRequest,
   LlmUsage,
-} from "@chatbot/contracts";
-import { LlmError, PromptBudgetError } from "@chatbot/contracts";
+} from "@secho/contracts";
+import { LlmError, PromptBudgetError } from "@secho/contracts";
 import { toMessageDto } from "./dto.ts";
 import type {
   CharacterRecord,

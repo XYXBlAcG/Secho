@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ConfigError, parseConfig } from "./index.ts";
 
 const baseEnv = {
-  DATABASE_URL: "postgres://user:pass@localhost:5432/chatbot",
+  DATABASE_URL: "postgres://user:pass@localhost:5432/secho",
   BETTER_AUTH_SECRET: "0123456789abcdef0123456789abcdef",
   BETTER_AUTH_URL: "http://localhost:3000",
 };

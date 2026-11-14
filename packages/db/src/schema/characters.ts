@@ -1,4 +1,4 @@
-import type { CharacterCore } from "@chatbot/contracts";
+import type { CharacterCore } from "@secho/contracts";
 import {
   index,
   integer,

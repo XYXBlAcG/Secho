@@ -1,5 +1,5 @@
 x-app: &app
-  image: chatbot:local
+  image: secho:local
   build: .
   env_file: .env
 
@@ -7,13 +7,13 @@ services:
   db:
     image: pgvector/pgvector:pg17
     environment:
-      POSTGRES_USER: chatbot
-      POSTGRES_PASSWORD: chatbot
-      POSTGRES_DB: chatbot
+      POSTGRES_USER: secho
+      POSTGRES_PASSWORD: secho
+      POSTGRES_DB: secho
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U chatbot -d chatbot"]
+      test: ["CMD-SHELL", "pg_isready -U secho -d secho"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -22,7 +22,7 @@ services:
     <<: *app
     command: node apps/server/src/main.ts
     environment:
-      DATABASE_URL: postgres://chatbot:chatbot@db:5432/chatbot
+      DATABASE_URL: postgres://secho:secho@db:5432/secho
       WEB_DIST_DIR: /app/apps/web/dist
       HOST: 0.0.0.0
     ports:
@@ -35,7 +35,7 @@ services:
     <<: *app
     command: node apps/worker/src/main.ts
     environment:
-      DATABASE_URL: postgres://chatbot:chatbot@db:5432/chatbot
+      DATABASE_URL: postgres://secho:secho@db:5432/secho
     depends_on:
       db:
         condition: service_healthy

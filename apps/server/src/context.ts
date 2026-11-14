@@ -1,16 +1,16 @@
-import type { AppConfig } from "@chatbot/config";
-import type { LlmProvider } from "@chatbot/contracts";
-import type { PromptComposer, Repositories, UnitOfWork } from "@chatbot/core";
+import type { AppConfig } from "@secho/config";
+import type { LlmProvider } from "@secho/contracts";
+import type { PromptComposer, Repositories, UnitOfWork } from "@secho/core";
 import {
   CharacterService,
   ChatService,
   ConversationService,
   createIdGenerator,
   createSystemClock,
-} from "@chatbot/core";
-import { createDatabase, createRepositories, createUnitOfWork } from "@chatbot/db";
-import type { DatabaseHandle } from "@chatbot/db";
-import { ChatPromptComposer, createLlmProvider } from "@chatbot/llm";
+} from "@secho/core";
+import { createDatabase, createRepositories, createUnitOfWork } from "@secho/db";
+import type { DatabaseHandle } from "@secho/db";
+import { ChatPromptComposer, createLlmProvider } from "@secho/llm";
 import { createAuth } from "./auth.ts";
 import type { Auth } from "./auth.ts";
 

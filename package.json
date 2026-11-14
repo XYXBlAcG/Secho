@@ -1,5 +1,5 @@
 {
-  "name": "chatbot",
+  "name": "secho",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.28.5",
@@ -7,16 +7,16 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "dev": "pnpm db:migrate && pnpm -r --parallel --filter @chatbot/server --filter @chatbot/web --filter @chatbot/worker run dev",
-    "build": "pnpm typecheck && pnpm --filter @chatbot/web build",
+    "dev": "pnpm db:migrate && pnpm -r --parallel --filter @secho/server --filter @secho/web --filter @secho/worker run dev",
+    "build": "pnpm typecheck && pnpm --filter @secho/web build",
     "typecheck": "pnpm -r --parallel typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "db:generate": "pnpm --filter @chatbot/db db:generate",
-    "db:migrate": "pnpm --filter @chatbot/db db:migrate"
+    "db:generate": "pnpm --filter @secho/db db:generate",
+    "db:migrate": "pnpm --filter @secho/db db:migrate"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -27,7 +27,7 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.2",
     "vitest": "5.1.0",
-    "@chatbot/config": "workspace:*",
-    "@chatbot/db": "workspace:*"
+    "@secho/config": "workspace:*",
+    "@secho/db": "workspace:*"
   }
 }

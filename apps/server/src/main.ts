@@ -1,4 +1,4 @@
-import { loadConfig } from "@chatbot/config";
+import { loadConfig } from "@secho/config";
 import { buildApp } from "./app.ts";
 import { createAppContext } from "./context.ts";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LlmError, PromptBudgetError, type ChatStreamEvent } from "@chatbot/contracts";
+import { LlmError, PromptBudgetError, type ChatStreamEvent } from "@secho/contracts";
 import { ChatService } from "./chat-service.ts";
 import { CharacterService } from "./character-service.ts";
 import { ConversationService } from "./conversation-service.ts";

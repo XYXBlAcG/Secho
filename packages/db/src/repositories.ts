@@ -13,7 +13,7 @@ import type {
   Repositories,
   UsageEvent,
   UsageRepository,
-} from "@chatbot/core";
+} from "@secho/core";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
 import {

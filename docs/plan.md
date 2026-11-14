@@ -1,8 +1,9 @@
-# ChatBot 实施计划
+# Secho 实施计划
 
 > 状态：执行中（M0 已交付，2026-11-14）  
 > 日期：2026-11-14  
 > 范围：产品定位、关键设计、技术架构、数据模型、共享内核、联合开发、里程碑、验收与风险  
+> 产品名：Secho（super-echo 的缩写；原计划代号 ChatBot，2026-11-14 起统一重命名）  
 > 共享内核：`companion-core`（与 OnlineBGClient 的 AI 桌搭子共用）  
 > 本文是当前唯一计划源。进入开发后，具体实现以代码、迁移和 ADR 为准，本文保留决策与索引。
 
@@ -60,14 +61,14 @@ SillyTavern 的价值在角色卡生态、提示词控制、世界书和群聊�
 
 MVP 不是“六个功能都做一点”；首个可发布版本（v0.3）= **M1 + M2 的最小闭环 + M3 的 Telegram 文本聊天**。对外可依次标记为 v0.1（M1）、v0.2（M2）、v0.3（M3）；群聊和 Agent 是护城河，但必须建立在可靠的人格与记忆底座上。
 
-与桌游 AI 桌搭子的联合阶段 J0-J2 见 4.2：先做 `companion-core` 和游戏 G0，ChatBot M0 直接接入；G1 与 M1 并行；G2 后置。M0/M1 不再各自实现 Prompt/LLM 内核。
+与桌游 AI 桌搭子的联合阶段 J0-J2 见 4.2：先做 `companion-core` 和游戏 G0，Secho M0 直接接入；G1 与 M1 并行；G2 后置。M0/M1 不再各自实现 Prompt/LLM 内核。
 
 ### 0.4 与现有桌游项目共同开发
 
-- ChatBot 与 [OnlineBGClient](https://github.com/XYXBlAcG/OnlineBGClient) 是两个独立产品，共享 `companion-core` 技术内核；不共享 UI、数据库、身份体系、WebSocket/Telegram 传输层。
-- 游戏侧第一版桌搭子只做聊天：房间级轻量人设、默认关闭、仅 @ 触发、只使用公开信息；ChatBot 不复刻房间 UI、游戏规则和座位逻辑。
-- 开发顺序：先 `companion-core` v0.1 + 游戏 G0，再 ChatBot M0 接入同一内核；之后 G1 与 ChatBot M1 并行，G2（ChatBot 角色引用）后置。
-- 仓库策略：第一版不合并（决策 10）。游戏仓库保持 npm/Tauri/iOS 构建、`npm run quality` 和手动界面验收；ChatBot 保持自己的 monorepo；共享包用精确版本连接。
+- Secho 与 [OnlineBGClient](https://github.com/XYXBlAcG/OnlineBGClient) 是两个独立产品，共享 `companion-core` 技术内核；不共享 UI、数据库、身份体系、WebSocket/Telegram 传输层。
+- 游戏侧第一版桌搭子只做聊天：房间级轻量人设、默认关闭、仅 @ 触发、只使用公开信息；Secho 不复刻房间 UI、游戏规则和座位逻辑。
+- 开发顺序：先 `companion-core` v0.1 + 游戏 G0，再 Secho M0 接入同一内核；之后 G1 与 Secho M1 并行，G2（Secho 角色引用）后置。
+- 仓库策略：第一版不合并（决策 10）。游戏仓库保持 npm/Tauri/iOS 构建、`npm run quality` 和手动界面验收；Secho 保持自己的 monorepo；共享包用精确版本连接。
 - 详细联合里程碑、跨仓库规则与验收见 4.2、4.10 与 5.4。
 
 ---
@@ -188,14 +189,14 @@ Telegram Bot API 的限流没有公开的精确阈值，但有几条可靠上限
 
 [OnlineBGClient](https://github.com/XYXBlAcG/OnlineBGClient) 是一个已上线的桌游客户端：Tauri 2 + React 18 + Vite 6 + TypeScript 5.9，npm，Node 24，Vitest；房间服务使用 SQLite 与 WebSocket；质量门禁见 `package.json` 的 `quality` 脚本，界面/动效由用户手动验收。
 
-它已经有一份 AI 桌搭子方向，但与 ChatBot 的定位不同：
+它已经有一份 AI 桌搭子方向，但与 Secho 的定位不同：
 
 - 游戏侧在 [社交舞台、成就与 LLM 桌搭子计划](https://github.com/XYXBlAcG/OnlineBGClient/blob/main/docs/social-stage-llm-plan.md) 中定义了“公开信息 + 房主配置 + 失败回退”的聊天方向；当前工作草案进一步收窄为聊天-only，具体范围见 4.2.4。
 - 该方向已经提出 `companion-core` 共享内核草案：`Actor`/`Profile`/`ContextFact`/`SpeakerView`/`Event`/`Reply`、`PromptPlan`/`compilePrompt`、`LlmPort`、`ParticipationPolicy`、`sanitize`、评测断言；独立包/仓库，两边固定版本依赖，内核不依赖 Node/数据库/UI/AI SDK。
-- 对 ChatBot 的约束：不要复刻游戏的房间、游戏规则、座位和聊天 UI；ChatBot 复用内核的 Prompt/LLM/清洗/策略契约，游戏复用 ChatBot 的角色引用（后置）。
+- 对 Secho 的约束：不要复刻游戏的房间、游戏规则、座位和聊天 UI；Secho 复用内核的 Prompt/LLM/清洗/策略契约，游戏复用 Secho 的角色引用（后置）。
 - 游戏仓库约束：`npm ci` 必须能安装共享包；`doc-check` 要求 `docs/*.md` 全部被索引；工作树可能有未提交改动；界面不使用浏览器/桌面自动化测试，必须由用户手动验收。
 
-结论：**游戏是共享内核的第一个真实消费者，ChatBot 是内核的第一个完整产品。** 开发顺序必须先内核、后两边接入，不能各自先写一套 Prompt/LLM 再合并。
+结论：**游戏是共享内核的第一个真实消费者，Secho 是内核的第一个完整产品。** 开发顺序必须先内核、后两边接入，不能各自先写一套 Prompt/LLM 再合并。
 
 ---
 
@@ -827,11 +828,11 @@ Prompt 注入防御：
 
 ### 2.11 与桌游桌搭子的关系
 
-- **两个产品，一个内核。** ChatBot 是完整角色平台（属性、记忆、人格、Telegram、群聊、Agent）；OnlineBGClient 是桌游客户端，桌搭子只是房间里的一个默认关闭的聊天角色。
-- **游戏 v1 只聊天。** 房间级轻量人设，不接 ChatBot 的记忆、关系、账号、Telegram；只使用游戏公开信息，@ 触发，失败静默，不影响房间状态/动作/回放/成就。
+- **两个产品，一个内核。** Secho 是完整角色平台（属性、记忆、人格、Telegram、群聊、Agent）；OnlineBGClient 是桌游客户端，桌搭子只是房间里的一个默认关闭的聊天角色。
+- **游戏 v1 只聊天。** 房间级轻量人设，不接 Secho 的记忆、关系、账号、Telegram；只使用游戏公开信息，@ 触发，失败静默，不影响房间状态/动作/回放/成就。
 - **共享内核，不共享产品状态。** 两边只用 `companion-core` 的 Prompt/LLM/策略/清洗/评测契约；不共享数据库、身份、UI、传输层。
-- **角色引用后置。** `CharacterVersion -> CompanionProfile` 是只读适配，只传名字、头像、人设；不传记忆。等 ChatBot M1 角色版本稳定后再接 G2，避免把 ChatBot 的复杂性带进游戏首版。
-- **同一角色可以出现在两边，但语境隔离。** 游戏里的桌搭子不知道 ChatBot 私聊内容；ChatBot 也不把游戏房间对话当作关系记忆，除非用户显式允许并另行设计。
+- **角色引用后置。** `CharacterVersion -> CompanionProfile` 是只读适配，只传名字、头像、人设；不传记忆。等 Secho M1 角色版本稳定后再接 G2，避免把 Secho 的复杂性带进游戏首版。
+- **同一角色可以出现在两边，但语境隔离。** 游戏里的桌搭子不知道 Secho 私聊内容；Secho 也不把游戏房间对话当作关系记忆，除非用户显式允许并另行设计。
 
 ---
 
@@ -861,7 +862,7 @@ Prompt 注入防御：
 
 ### 3.2 仓库结构
 
-`companion-core` 是外部共享包，本仓库不复制其源码；`packages/llm` 只实现适配与 ChatBot 领域 section。共享包与两个产品的边界见 4.2.3。
+`companion-core` 是外部共享包，本仓库不复制其源码；`packages/llm` 只实现适配与 Secho 领域 section。共享包与两个产品的边界见 4.2.3。
 
 ```text
 apps/
@@ -872,7 +873,7 @@ packages/
   core/            领域实体、用例、端口；无 IO
   contracts/       Zod schema、DTO、OpenAPI、事件定义
   db/              Drizzle schema、迁移、仓储实现
-  llm/             AI SDK 适配、模型路由、ChatBot 领域 Prompt section、token 计数
+  llm/             AI SDK 适配、模型路由、Secho 领域 Prompt section、token 计数
   attributes/      属性 seed、编译器、冲突规则
   memory/          抽取、巩固、检索、评分
   persona/         人格演化、关系状态机
@@ -887,8 +888,8 @@ docs/
 依赖规则：
 
 - `core` 只依赖 `contracts` 与标准库；不 import 数据库、HTTP、AI SDK。
-- `packages/llm` 实现 `companion-core` 的 `LlmPort`；`PromptSection`/`PromptPlan`/`compilePrompt` 只在内核定义，ChatBot 不复制预算/裁剪/hash。
-- `contracts` 只定义 ChatBot 领域契约；通用 `ActorRef`/`ContextFact`/`SpeakerView`/`PromptPlan` 从 `companion-core` 导入，不二次定义。
+- `packages/llm` 实现 `companion-core` 的 `LlmPort`；`PromptSection`/`PromptPlan`/`compilePrompt` 只在内核定义，Secho 不复制预算/裁剪/hash。
+- `contracts` 只定义 Secho 领域契约；通用 `ActorRef`/`ContextFact`/`SpeakerView`/`PromptPlan` 从 `companion-core` 导入，不二次定义。
 - `packages/*` 的实现依赖 `core` 的端口，不反向依赖 `apps/*`。
 - `apps/*` 只做组合与适配；业务逻辑不写在路由/消费者里。
 - 跨上下文通信用用例或领域事件，不直接写对方表。
@@ -938,7 +939,7 @@ flowchart LR
 
 领域层用实体、值对象和领域服务承载不变量；规则计算用纯函数补充；避免贫血模型和“路由里写业务”。跨上下文只通过用例或事件协作。
 
-共享内核边界：`companion-core` 只负责跨产品通用的 Prompt/LLM/参与策略/清洗/评测契约；ChatBot 的属性、记忆、关系、场景、Agent、数据、权限、UI、Telegram 不进入内核；游戏侧的 room/publicContext/游戏规则也不进入内核。任何能力先证明两边都需要，再升级到内核，否则留在各自产品。
+共享内核边界：`companion-core` 只负责跨产品通用的 Prompt/LLM/参与策略/清洗/评测契约；Secho 的属性、记忆、关系、场景、Agent、数据、权限、UI、Telegram 不进入内核；游戏侧的 room/publicContext/游戏规则也不进入内核。任何能力先证明两边都需要，再升级到内核，否则留在各自产品。
 
 ### 3.5 数据模型
 
@@ -984,7 +985,7 @@ ID 用 UUIDv7（时间有序，便于分页/索引）；时间统一 `timestampt
 - `trait_updates` 只追加；当前适应层由事件投影得出，可重算。
 - `memories.scope` 决定读取权限；角色私密记忆不能进入其他角色的 `SpeakerView`。
 - `prompt_snapshots` 不可变；消息只引用快照，不反向修改。
-- `CompanionProfile` 不作为 ChatBot 的独立角色表；它由 `CharacterVersion` 派生，是只读适配视图。跨产品引用只存 `characterId/version`，不复制角色内容。
+- `CompanionProfile` 不作为 Secho 的独立角色表；它由 `CharacterVersion` 派生，是只读适配视图。跨产品引用只存 `characterId/version`，不复制角色内容。
 - 所有外发消息先写 `outbox`；发送成功再标记，保证可重试。
 - 密钥字段加密存储；日志与错误上报脱敏。
 
@@ -1022,7 +1023,7 @@ interface PromptSnapshot {
 }
 ```
 
-`PromptSection`/`PromptPlan`/预算/裁剪/hash 由 `companion-core` 定义；ChatBot 只构造 section 内容，并在快照中附加领域元数据。`cacheable` 等 ChatBot 元数据记录在快照/适配层，不扩展内核公共 API。
+`PromptSection`/`PromptPlan`/预算/裁剪/hash 由 `companion-core` 定义；Secho 只构造 section 内容，并在快照中附加领域元数据。`cacheable` 等 Secho 元数据记录在快照/适配层，不扩展内核公共 API。
 
 #### 3.6.2 段顺序
 
@@ -1043,11 +1044,11 @@ interface PromptSnapshot {
 
 #### 3.6.3 预算与快照
 
-1. ChatBot 构造 `PromptSection[]`：角色、属性、适配、用户、场景、记忆、示例、历史、模式。
+1. Secho 构造 `PromptSection[]`：角色、属性、适配、用户、场景、记忆、示例、历史、模式。
 2. 调用 `compilePrompt(sections, { model, contextWindow, reservedOutput })`；预算分配、裁剪顺序、`included`/`dropped`、hash 由内核完成。
-3. 若最小预算不足，内核返回失败信息；ChatBot 提示换更大上下文模型，不自行拼接超限 Prompt。
-4. ChatBot 记录 `PromptSnapshot`：kernel plan、属性计划、选中记忆 ID、模型、模板版本、hash。
-5. 历史摘要与记忆检索由 ChatBot 提供内容；内核只负责在预算内选择和记录。
+3. 若最小预算不足，内核返回失败信息；Secho 提示换更大上下文模型，不自行拼接超限 Prompt。
+4. Secho 记录 `PromptSnapshot`：kernel plan、属性计划、选中记忆 ID、模型、模板版本、hash。
+5. 历史摘要与记忆检索由 Secho 提供内容；内核只负责在预算内选择和记录。
 
 #### 3.6.4 多角色
 
@@ -1084,7 +1085,7 @@ interface PromptSnapshot {
 
 能力：
 
-- 统一端口：`LlmPort` 来自 `companion-core`；包含 `generateText`/`generateObject`，并为 ChatBot 提供可选的 `streamText`/`streamObject`。ChatBot 的 AI SDK 适配器实现流式；游戏侧的 fetch Provider 只实现非流式。ChatBot SSE 必须走同一 `PromptPlan` 和同一端口，不允许绕过内核直接拼 AI SDK 调用聊天文本。
+- 统一端口：`LlmPort` 来自 `companion-core`；包含 `generateText`/`generateObject`，并为 Secho 提供可选的 `streamText`/`streamObject`。Secho 的 AI SDK 适配器实现流式；游戏侧的 fetch Provider 只实现非流式。Secho SSE 必须走同一 `PromptPlan` 和同一端口，不允许绕过内核直接拼 AI SDK 调用聊天文本。
 - 提供商注册表：OpenAI-compatible、Anthropic、Google、OpenRouter、Ollama。
 - 结构化输出：Zod schema + 重试 + 修复提示；失败不写入关键状态。
 - 超时/重试/降级：主模型失败切备用；流式中断可重试一次；成本按实际调用记账。
@@ -1200,7 +1201,7 @@ interface PromptSnapshot {
 
 - **共享内核**：`companion-core` 单测（预算/裁剪/hash、Provider 超时/取消/429、参与策略、清洗）；无 Node/DB/UI 依赖；`npm pack` 后安装测试；两个消费端 smoke。
 - **游戏侧**：隐藏手牌/身份/私聊不进入 Prompt；超时/停用/重连幂等；不改变房间状态、动作、回放、成就；游戏界面由用户手动验收，不做浏览器/桌面自动化。
-- **ChatBot 接入**：基础聊天 Prompt 必须使用内核 `PromptPlan`；Provider 契约、快照、结构化输出；不出现第二套预算/裁剪逻辑。
+- **Secho 接入**：基础聊天 Prompt 必须使用内核 `PromptPlan`；Provider 契约、快照、结构化输出；不出现第二套预算/裁剪逻辑。
 - **M0 实现**：集成测试直接使用真实 Postgres（`TEST_DATABASE_URL`），Testcontainers 暂不作为前置，见 [ADR 0001](./adr/0001-integration-tests-real-postgres.md)。
 
 评测集（M6 前逐步建立）：
@@ -1238,47 +1239,47 @@ interface PromptSnapshot {
 | M5 工作     | GitHub Agent       | Supervisor、子代理、GitHub App、沙箱、审批、审计                      | issue→draft PR；未批准写入 = 0；注入被拒                |
 | M6 产品化   | 可运营             | 评测、压测、备份恢复、监控、文档、引导                                | 一键部署；恢复演练；指标看板；发布检查表                |
 
-上表是 ChatBot 轨道 M0-M6。与桌游 AI 桌搭子的联合阶段 J0-J2 见 4.2；J0/J1 会约束 M0/M1 的内核接入方式。
+上表是 Secho 轨道 M0-M6。与桌游 AI 桌搭子的联合阶段 J0-J2 见 4.2；J0/J1 会约束 M0/M1 的内核接入方式。
 
 ### 4.2 联合开发节奏（OnlineBGClient 桌游 AI 桌搭子）
 
 #### 4.2.1 两个产品、一个内核
 
-- **ChatBot**：完整角色平台（属性、记忆、人格、Telegram、群聊、Agent）。
+- **Secho**：完整角色平台（属性、记忆、人格、Telegram、群聊、Agent）。
 - **OnlineBGClient**：桌游客户端；第一版桌搭子只做房间内聊天，默认关闭、仅 @ 触发、只使用公开信息。
-- **`companion-core`**：唯一共享层，独立包/仓库；包含通用契约、`PromptPlan`/`compilePrompt`、`LlmPort`、`ParticipationPolicy`、`sanitize`、评测断言。内核 v0.1 的 `LlmPort` 要同时覆盖 ChatBot 流式聊天与游戏非流式回复；流式是可选实现，不强迫游戏使用。
-- **不共享**：UI、数据库、身份体系、WebSocket/Telegram 传输层、游戏规则、ChatBot 的角色/记忆/关系。
-- **仓库策略：第一版不合并（决策 10）**：游戏仓库有 Tauri/iOS/桌面构建、npm CI、严格质量门禁，工作树可能有未提交改动；ChatBot 有 Postgres/队列/Telegram 等独立运维面。共享内核用精确版本连接两个仓库，而不是把两套发布节奏绑死。
+- **`companion-core`**：唯一共享层，独立包/仓库；包含通用契约、`PromptPlan`/`compilePrompt`、`LlmPort`、`ParticipationPolicy`、`sanitize`、评测断言。内核 v0.1 的 `LlmPort` 要同时覆盖 Secho 流式聊天与游戏非流式回复；流式是可选实现，不强迫游戏使用。
+- **不共享**：UI、数据库、身份体系、WebSocket/Telegram 传输层、游戏规则、Secho 的角色/记忆/关系。
+- **仓库策略：第一版不合并（决策 10）**：游戏仓库有 Tauri/iOS/桌面构建、npm CI、严格质量门禁，工作树可能有未提交改动；Secho 有 Postgres/队列/Telegram 等独立运维面。共享内核用精确版本连接两个仓库，而不是把两套发布节奏绑死。
 
-以下以游戏仓库当前 `companion-core` 草案为输入；草案里的待确认项（Provider 默认、房主配置方式、默认触发模式、分发方式）在 G0 前收敛，不在 ChatBot 侧先行实现。
+以下以游戏仓库当前 `companion-core` 草案为输入；草案里的待确认项（Provider 默认、房主配置方式、默认触发模式、分发方式）在 G0 前收敛，不在 Secho 侧先行实现。
 
 #### 4.2.2 联合里程碑
 
-| 阶段 | ChatBot 轨道      | 桌游轨道                                   | 共享内核         | 退出标准                                                                                                                     |
+| 阶段 | Secho 轨道      | 桌游轨道                                   | 共享内核         | 退出标准                                                                                                                     |
 | ---- | ----------------- | ------------------------------------------ | ---------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| J0   | M0 地基           | G0 桌搭子骨架 + FakeProvider               | v0.1（新建仓库） | 内核单测与 `npm pack` 通过；游戏房间可开关桌搭子、AI 消息可见；ChatBot 基础聊天使用同一 `PromptPlan`/`LlmPort`（流式为可选） |
-| J1   | M1 人格核心       | G1 真实 Provider + 房主环境变量 + 手动验收 | v0.2             | @桌搭子可回复；ChatBot 属性工坊/聊天走同一 `PromptPlan`/内核；游戏隐藏信息测试通过                                           |
-| J2   | M2 连续性（并行） | G2 ChatBot 角色引用（M1 后可选）           | v0.3             | `CharacterVersion -> CompanionProfile` 只读适配可用；游戏只读公开信息；不接 ChatBot 记忆                                     |
+| J0   | M0 地基           | G0 桌搭子骨架 + FakeProvider               | v0.1（新建仓库） | 内核单测与 `npm pack` 通过；游戏房间可开关桌搭子、AI 消息可见；Secho 基础聊天使用同一 `PromptPlan`/`LlmPort`（流式为可选） |
+| J1   | M1 人格核心       | G1 真实 Provider + 房主环境变量 + 手动验收 | v0.2             | @桌搭子可回复；Secho 属性工坊/聊天走同一 `PromptPlan`/内核；游戏隐藏信息测试通过                                           |
+| J2   | M2 连续性（并行） | G2 Secho 角色引用（M1 后可选）           | v0.3             | `CharacterVersion -> CompanionProfile` 只读适配可用；游戏只读公开信息；不接 Secho 记忆                                     |
 | J3+  | M3-M6             | 维护/按游戏自身路线推进                    | patch            | 两产品独立发布；内核变更必须双端测试                                                                                         |
 
-G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 M2 的记忆；J2 表格里的 M2 是并行关系，不是 G2 的前置条件。
+G2 只依赖 Secho M1 的角色版本，可在 J1 后提前启动，不依赖 M2 的记忆；J2 表格里的 M2 是并行关系，不是 G2 的前置条件。
 
 #### 4.2.3 跨仓库规则
 
-- **所有权**：默认由 ChatBot 架构 owner 主写内核，游戏侧 reviewer 验收游戏相关契约（决策 11）；产品代码不得直接改内核源码，必须走 `companion-core` 仓库 PR。
+- **所有权**：默认由 Secho 架构 owner 主写内核，游戏侧 reviewer 验收游戏相关契约（决策 11）；产品代码不得直接改内核源码，必须走 `companion-core` 仓库 PR。
 - **版本**：两边精确锁 `companion-core` 版本（不用 `^`）；升级走独立 PR + 双端测试。当前内核最新为 v0.2.0（新增可选流式，见 [ADR 0002](./adr/0002-companion-core-streaming.md)）；游戏侧仍锁 v0.1.0，G1 联合阶段统一升级。
 - **分发**：v0.x 用公开 GitHub 仓库 + git tag（`github:owner/companion-core#v0.x.y`）；游戏仓库 `npm ci` 必须能直接安装；不把私有 registry 作为第一版前提。备选是 vendored tarball，但必须进 CI 校验。G0 合并前更新 `package-lock.json`，并做一次干净 `npm ci`。
-- **边界**：内核只依赖 `fetch`/`AbortSignal` 和 `zod` peer（游戏与 ChatBot 都是 zod 4）；不依赖 Node、数据库、HTTP 服务、React、AI SDK、游戏规则。`zod` 用 peer，避免两个版本导致 schema 身份不一致。流式能力放在 `LlmPort` 的可选方法里，不在 ChatBot 侧另建绕过内核的聊天生成路径。
-- **变更**：内核公共 API 变更必须 semver + 迁移说明；ChatBot 和游戏在同一个联合阶段升级；不允许从另一仓库相对路径直接 import，也不允许两边各改一份。
+- **边界**：内核只依赖 `fetch`/`AbortSignal` 和 `zod` peer（游戏与 Secho 都是 zod 4）；不依赖 Node、数据库、HTTP 服务、React、AI SDK、游戏规则。`zod` 用 peer，避免两个版本导致 schema 身份不一致。流式能力放在 `LlmPort` 的可选方法里，不在 Secho 侧另建绕过内核的聊天生成路径。
+- **变更**：内核公共 API 变更必须 semver + 迁移说明；Secho 和游戏在同一个联合阶段升级；不允许从另一仓库相对路径直接 import，也不允许两边各改一份。
 - **本地开发**：`npm link`/`pnpm link` 或 `file:` 临时链接；不提交链接路径；CI 用 tag。
-- **测试**：内核自带单测；游戏侧隐藏信息/超时/幂等测试；ChatBot 侧 Prompt 快照/Provider 契约；两边 CI 都跑消费端 smoke。
-- **游戏仓库约束**：游戏仓库可能有未提交改动；ChatBot/内核任务不默认修改游戏仓库；游戏任务在单独分支进行，不覆盖现有工作树；不运行浏览器/桌面 UI 自动化；界面由用户手动验收；开发期只跑定向测试；每次变更保持 `npm run quality` 通过。
-- **文档**：共享内核的正式文档放在 `companion-core` 仓库；游戏与 ChatBot 只保留索引。游戏侧当前草案 `.tmp/docs/companion-core-chat-only-plan-2026-11-14.md` 在 G0 合并前转为正式文档/ADR，并按游戏 `doc-check` 加入 `docs/README.md` 索引。
+- **测试**：内核自带单测；游戏侧隐藏信息/超时/幂等测试；Secho 侧 Prompt 快照/Provider 契约；两边 CI 都跑消费端 smoke。
+- **游戏仓库约束**：游戏仓库可能有未提交改动；Secho/内核任务不默认修改游戏仓库；游戏任务在单独分支进行，不覆盖现有工作树；不运行浏览器/桌面 UI 自动化；界面由用户手动验收；开发期只跑定向测试；每次变更保持 `npm run quality` 通过。
+- **文档**：共享内核的正式文档放在 `companion-core` 仓库；游戏与 Secho 只保留索引。游戏侧当前草案 `.tmp/docs/companion-core-chat-only-plan-2026-11-14.md` 在 G0 合并前转为正式文档/ADR，并按游戏 `doc-check` 加入 `docs/README.md` 索引。
 
 #### 4.2.4 第一版桌搭子范围
 
 - 只聊天；默认关闭；`mention-only`；房主配置；只使用 `publicContext` 的公开信息；1–2 句；不 @、不链接；失败静默；不进入回放；不改变房间状态/动作/成就。
-- 不做：舞台 cue、主动搭话、AI 席位候选选择、跨产品记忆、ChatBot 账号绑定、完整属性工坊、角色卡导入。
+- 不做：舞台 cue、主动搭话、AI 席位候选选择、跨产品记忆、Secho 账号绑定、完整属性工坊、角色卡导入。
 - 游戏侧接入点、字段与测试细节以 [社交舞台与 LLM 桌搭子计划](https://github.com/XYXBlAcG/OnlineBGClient/blob/main/docs/social-stage-llm-plan.md) 与共享内核草案为准；本文不重复。
 
 ### 4.3 M0：地基
@@ -1290,8 +1291,8 @@ G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 
 - Postgres schema 第一批：users、characters、character_versions、conversations、messages、prompt_snapshots、outbox。
 - Better Auth 登录；基础用户设置。
 - `companion-core` v0.1 接入：`packages/llm` 实现 `LlmPort`；模型网关至少一个 OpenAI-compatible + 一个本地（Ollama）路径；结构化输出走内核契约。
-- `PromptPlan`/`compilePrompt` 来自 `companion-core`；ChatBot 只构造 sections；快照保存 kernel plan + 领域元数据。
-- 与游戏 G0 共用 contract fixtures；消费端 smoke；不在 ChatBot 里复制 Prompt 预算/裁剪。
+- `PromptPlan`/`compilePrompt` 来自 `companion-core`；Secho 只构造 sections；快照保存 kernel plan + 领域元数据。
+- 与游戏 G0 共用 contract fixtures；消费端 smoke；不在 Secho 里复制 Prompt 预算/裁剪。
 - 基础聊天：发送、流式、持久化、重新生成。
 - 观测：请求 ID、日志、健康检查。
 
@@ -1307,7 +1308,7 @@ G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 
 
 - CCv2/CCv3 导入（JSON/PNG；V3 资产/昵称/群聊问候按支持度降级；XCHAR 归档后置）；导出 V2/V3 JSON。
 - 属性 seed（首批 300-500）、分类、冲突/协同、五档文案。
-- 属性编译器输出 `PromptSection[]`，调用 `companion-core compilePrompt`；ChatBot 不实现预算/裁剪/hash。
+- 属性编译器输出 `PromptSection[]`，调用 `companion-core compilePrompt`；Secho 不实现预算/裁剪/hash。
 - Studio UI：滑杆、锁、类别预算、试演、版本对比、自然语言编辑。
 - 角色版本；会话固定版本；`PromptSnapshot` = kernel plan + attribute plan + memory IDs。
 - `CharacterVersion -> CompanionProfile` 只读适配，供 G2 使用；不导出记忆。
@@ -1405,17 +1406,17 @@ G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 
 | ---- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | G0   | `companion-core` v0.1；游戏房间配置、AI 消息写入口、`publicContext`、FakeProvider、设置/快照、隐藏信息测试 | 房间可开关桌搭子；AI 消息可见且有序；隐藏手牌/身份/私聊不进 Prompt；定向测试通过；干净 `npm ci` + `npm run quality` 通过 |
 | G1   | 真实 OpenAI 兼容 Provider；房主服务端环境变量；超时/取消/静默回退；手动验收                                | @桌搭子可回复；超时/停用/重连行为正确；不改变房间状态、动作、回放、成就                                                  |
-| G2   | ChatBot 角色引用：`CharacterVersion -> CompanionProfile`；只读公开信息；不接 ChatBot 记忆/账号             | 游戏侧可使用 ChatBot 角色的名字/头像/人设；无跨产品记忆；不引入 ChatBot 登录                                             |
+| G2   | Secho 角色引用：`CharacterVersion -> CompanionProfile`；只读公开信息；不接 Secho 记忆/账号             | 游戏侧可使用 Secho 角色的名字/头像/人设；无跨产品记忆；不引入 Secho 登录                                             |
 
-游戏侧的范围、接入点、字段和测试以游戏仓库的 [社交舞台与 LLM 桌搭子计划](https://github.com/XYXBlAcG/OnlineBGClient/blob/main/docs/social-stage-llm-plan.md)、[架构](https://github.com/XYXBlAcG/OnlineBGClient/blob/main/docs/architecture.md) 与 [验证](https://github.com/XYXBlAcG/OnlineBGClient/blob/main/docs/verification.md) 为准。ChatBot 只负责共享内核与 `CompanionProfile` 适配，不在本仓库复制游戏房间逻辑。
+游戏侧的范围、接入点、字段和测试以游戏仓库的 [社交舞台与 LLM 桌搭子计划](https://github.com/XYXBlAcG/OnlineBGClient/blob/main/docs/social-stage-llm-plan.md)、[架构](https://github.com/XYXBlAcG/OnlineBGClient/blob/main/docs/architecture.md) 与 [验证](https://github.com/XYXBlAcG/OnlineBGClient/blob/main/docs/verification.md) 为准。Secho 只负责共享内核与 `CompanionProfile` 适配，不在本仓库复制游戏房间逻辑。
 
 ### 4.11 排序理由与平台投入
 
-- **先内核后产品**：`companion-core` v0.1 与 G0 先落地，游戏是第一个真实消费者；ChatBot M0 直接消费同一内核，避免两套 Prompt/LLM。
-- **G0 与 M0 同步**：游戏用 FakeProvider 验证公开信息、消息写入口和失败回退；ChatBot 用同一内核验证基础聊天和快照。
-- **G1 与 M1 并行**：游戏真实 Provider 验证超时/密钥/公开信息；ChatBot M1 验证属性/角色；内核 v0.2 同时覆盖两边。
-- **G2 后置**：角色引用只传 profile，不传记忆；等 ChatBot M1 角色版本稳定后再接，避免把 ChatBot 的复杂性带进游戏首版。
-- **M3-M6 不被游戏轨道阻塞**：Telegram、群聊、Agent、产品化按 ChatBot 自身节奏推进；内核只做 patch，不因游戏需求临时扩权。
+- **先内核后产品**：`companion-core` v0.1 与 G0 先落地，游戏是第一个真实消费者；Secho M0 直接消费同一内核，避免两套 Prompt/LLM。
+- **G0 与 M0 同步**：游戏用 FakeProvider 验证公开信息、消息写入口和失败回退；Secho 用同一内核验证基础聊天和快照。
+- **G1 与 M1 并行**：游戏真实 Provider 验证超时/密钥/公开信息；Secho M1 验证属性/角色；内核 v0.2 同时覆盖两边。
+- **G2 后置**：角色引用只传 profile，不传记忆；等 Secho M1 角色版本稳定后再接，避免把 Secho 的复杂性带进游戏首版。
+- **M3-M6 不被游戏轨道阻塞**：Telegram、群聊、Agent、产品化按 Secho 自身节奏推进；内核只做 patch，不因游戏需求临时扩权。
 - **先人格后记忆**：属性编译器是 Prompt 的地基；没有它，记忆注入只会让角色更乱。
 - **先记忆后主动**：没有用户模型，主动就是定时骚扰。
 - **先 Telegram 后群聊**：Telegram 是日常入口，也是限流/队列/审批的真实压力测试。
@@ -1453,9 +1454,9 @@ G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 
 - Agent：未批准远端写 = 0；注入绕过 = 0；预算超支 = 0；失败有明确产物。
 - 性能：Webhook P95 < 500ms；首 token P95 < 3s（取决于提供商）；消息 P95 < 15s。
 - 可用性：单实例部署可恢复；备份恢复演练通过。
-- 共享内核：游戏与 ChatBot 两端构建通过；`npm pack` 安装通过；版本精确锁定；无 Node/DB/UI 依赖。
+- 共享内核：游戏与 Secho 两端构建通过；`npm pack` 安装通过；版本精确锁定；无 Node/DB/UI 依赖。
 - 桌游桌搭子：隐藏信息泄漏 = 0；超时/停用静默；不改房间状态、动作、回放、成就；房主配置生效。
-- 联合 Prompt：ChatBot 与游戏使用同一 `PromptPlan` 契约；ChatBot 不存在第二套预算/裁剪逻辑。
+- 联合 Prompt：Secho 与游戏使用同一 `PromptPlan` 契约；Secho 不存在第二套预算/裁剪逻辑。
 
 ### 5.3 测试矩阵
 
@@ -1476,9 +1477,9 @@ G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 
 
 | 联合阶段 | 验收                                                                                                                                                                |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| J0       | `companion-core` 单测与 `npm pack` 通过；游戏 G0 房间可开关桌搭子、AI 消息可见、隐藏信息不进 Prompt；ChatBot M0 基础聊天使用同一 `PromptPlan`/`LlmPort`（流式可选） |
-| J1       | 游戏 @桌搭子可回复，超时/停用/重连正确；ChatBot M1 属性工坊与聊天使用同一 `PromptPlan`/内核；双方 Prompt 契约测试通过                                               |
-| J2       | `CharacterVersion -> CompanionProfile` 只读适配可用；游戏只读公开信息；无跨产品记忆、无 ChatBot 账号耦合                                                            |
+| J0       | `companion-core` 单测与 `npm pack` 通过；游戏 G0 房间可开关桌搭子、AI 消息可见、隐藏信息不进 Prompt；Secho M0 基础聊天使用同一 `PromptPlan`/`LlmPort`（流式可选） |
+| J1       | 游戏 @桌搭子可回复，超时/停用/重连正确；Secho M1 属性工坊与聊天使用同一 `PromptPlan`/内核；双方 Prompt 契约测试通过                                               |
+| J2       | `CharacterVersion -> CompanionProfile` 只读适配可用；游戏只读公开信息；无跨产品记忆、无 Secho 账号耦合                                                            |
 | 跨仓库   | 两边精确锁定同一内核版本；游戏 `npm ci` 可安装；内核变更双端 smoke 通过；无第二套 Prompt/LLM 实现                                                                   |
 
 ---
@@ -1502,10 +1503,10 @@ G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 
 | 框架风险           | eve/AI SDK 大版本变化                 | 核心不绑 RC；接口隔离；锁版本                                     | 升级破坏                   |
 | 跨仓库版本漂移     | 两端使用不同内核版本，Prompt 行为分叉 | 精确锁版本；升级走双端 PR；CI 消费端 smoke                        | 两端 snapshot hash 不一致  |
 | 共享包分发失败     | 游戏 `npm ci` 装不上内核              | v0.x 公开仓库 + git tag；`npm pack` 验证；必要时 vendored tarball | 游戏 CI 安装失败           |
-| 内核范围膨胀       | 游戏规则/ChatBot 记忆塞进内核         | 内核只收两边都需要的通用契约；领域逻辑留产品                      | 内核出现 DB/React/游戏类型 |
-| 游戏仓库冲突       | 未提交工作树/手动验收被干扰           | ChatBot 任务不默认改游戏仓库；游戏改动单独分支；不跑 UI 自动化    | 工作树被覆盖/验收失败      |
+| 内核范围膨胀       | 游戏规则/Secho 记忆塞进内核         | 内核只收两边都需要的通用契约；领域逻辑留产品                      | 内核出现 DB/React/游戏类型 |
+| 游戏仓库冲突       | 未提交工作树/手动验收被干扰           | Secho 任务不默认改游戏仓库；游戏改动单独分支；不跑 UI 自动化    | 工作树被覆盖/验收失败      |
 | 隐藏信息泄漏       | 游戏私牌/身份进入 Prompt              | 只用 `publicContext`；隐藏信息测试；数据/指令分离                 | 测试失败/玩家报告          |
-| 双产品节奏互相阻塞 | 游戏发版卡住 ChatBot                  | 联合里程碑只锁内核与 G0/G1；ChatBot M3-M6 独立                    | 里程碑等待                 |
+| 双产品节奏互相阻塞 | 游戏发版卡住 Secho                  | 联合里程碑只锁内核与 G0/G1；Secho M3-M6 独立                    | 里程碑等待                 |
 | 密钥环境变量       | 房主 Key 进入客户端/日志              | 仅服务端 env；不进快照/聊天/日志；日志脱敏                        | 泄漏扫描                   |
 | 内容/许可          | 属性/角色卡版权                       | curated + 署名；用户导入；不整站抓取                              | 投诉/下架                  |
 
@@ -1520,16 +1521,16 @@ G2 只依赖 ChatBot M1 的角色版本，可在 J1 后提前启动，不依赖 
 | 3   | 租户模型                      | 多租户数据模型，单用户部署默认         | 纯单用户                         | SaaS 可能性、隔离复杂度        | 已确认          |
 | 4   | Telegram 身份                 | 单 Bot 默认，多 Bot 可选               | 一开始多 Bot                     | 体验、配置成本、群协调         | 待确认（M3 前） |
 | 5   | Agent 自主度                  | draft PR + 审批，不自动 merge          | 自动 merge                       | 安全、信任、运营               | 待确认（M5 前） |
-| 6   | 属性内容                      | curated 300-500 + 用户自定义           | 全量抓取/自动生成                | 质量、许可、维护               | 待确认（M1）    |
+| 6   | 属性内容                      | curated 300-500 + 用户自定义           | 全量抓取/自动生成                | 质量、许可、维护               | 已确认          |
 | 7   | 首发入口                      | Telegram 日常 + Web 工作室             | 纯 Web 或纯 Bot                  | 留存、编辑体验                 | 待确认（M3 前） |
 | 8   | 是否引入 eve                  | M5 做 spike，不先依赖                  | 直接采用                         | 交付速度、RC 风险              | 待确认（M5 前） |
 | 9   | 共享内核仓库与分发            | 独立公开仓库 + git tag，精确版本       | 私有 registry / vendored tarball | 游戏 CI 安装、双端升级         | 已确认          |
 | 10  | 是否合并仓库                  | 第一版不合并；保持两个产品独立         | 单 monorepo                      | 发布节奏、构建复杂度           | 已确认          |
-| 11  | 内核所有权                    | ChatBot 架构 owner + 游戏 reviewer     | 游戏侧主导                       | 变更效率、边界                 | 已确认          |
+| 11  | 内核所有权                    | Secho 架构 owner + 游戏 reviewer     | 游戏侧主导                       | 变更效率、边界                 | 已确认          |
 | 12  | 桌游 v1 配置与默认            | 房主服务端 env；mention-only、默认关闭 | Tauri keyring + 设置页 / chatty  | 首版范围、密钥链路             | 待确认（G1 前） |
-| 13  | ChatBot 角色引用时机          | ChatBot M1 稳定后接 G2，只传 profile   | 首版即接                         | 游戏复杂度、记忆边界           | 待确认（G2 前） |
+| 13  | Secho 角色引用时机          | Secho M1 稳定后接 G2，只传 profile   | 首版即接                         | 游戏复杂度、记忆边界           | 待确认（G2 前） |
 
-已确认：1、2、3、9、10、11（2026-11-14）。仍未确认：M1 前 6；M3 前 4、7；M5 前 5、8；G1 前 12；G2 前 13。决策理由见 0.2 与 4.2，本节只记录状态。
+已确认：1、2、3、6、9、10、11（2026-11-14）。决策 6 由用户确认：M1 采用 curated 属性内容，后期用户可独立维护该内容。仍未确认：M3 前 4、7；M5 前 5、8；G1 前 12；G2 前 13。决策理由见 0.2 与 4.2，本节只记录状态。
 
 ---
 

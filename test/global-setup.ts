@@ -1,5 +1,5 @@
-import { loadEnvironment } from "@chatbot/config";
-import { runMigrations } from "@chatbot/db";
+import { loadEnvironment } from "@secho/config";
+import { runMigrations } from "@secho/db";
 
 export default async function setup(): Promise<void> {
   loadEnvironment();

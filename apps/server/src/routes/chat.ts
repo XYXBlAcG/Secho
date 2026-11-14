@@ -1,11 +1,11 @@
-import type { ChatStreamErrorCode, ChatStreamEvent } from "@chatbot/contracts";
+import type { ChatStreamErrorCode, ChatStreamEvent } from "@secho/contracts";
 import {
   encodeChatStreamEvent,
   regenerateMessageInputSchema,
   sendMessageInputSchema,
-} from "@chatbot/contracts";
-import { ChatServiceError } from "@chatbot/core";
-import type { ChatServiceErrorCode } from "@chatbot/core";
+} from "@secho/contracts";
+import { ChatServiceError } from "@secho/core";
+import type { ChatServiceErrorCode } from "@secho/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context.ts";

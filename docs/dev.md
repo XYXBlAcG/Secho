@@ -19,8 +19,8 @@ export PATH="$(brew --prefix postgresql@17)/bin:$PATH"
 其他系统用 Docker：
 
 ```bash
-docker run -d --name chatbot-db -p 5432:5432 \
-  -e POSTGRES_USER=chatbot -e POSTGRES_PASSWORD=chatbot -e POSTGRES_DB=chatbot \
+docker run -d --name secho-db -p 5432:5432 \
+  -e POSTGRES_USER=secho -e POSTGRES_PASSWORD=secho -e POSTGRES_DB=secho \
   pgvector/pgvector:pg17
 ```
 
@@ -29,19 +29,19 @@ docker run -d --name chatbot-db -p 5432:5432 \
 macOS 本地：
 
 ```bash
-psql postgres -c "CREATE ROLE chatbot LOGIN PASSWORD 'chatbot'"
-createdb -O chatbot chatbot
-createdb -O chatbot chatbot_test
-psql -d chatbot -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm;"
-psql -d chatbot_test -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm;"
+psql postgres -c "CREATE ROLE secho LOGIN PASSWORD 'secho'"
+createdb -O secho secho
+createdb -O secho secho_test
+psql -d secho -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm;"
+psql -d secho_test -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm;"
 ```
 
-扩展需由超级用户预先创建；迁移中的 `CREATE EXTENSION IF NOT EXISTS` 在已存在时为无操作，因此非超级用户的 `chatbot` 角色可以正常执行迁移。
+扩展需由超级用户预先创建；迁移中的 `CREATE EXTENSION IF NOT EXISTS` 在已存在时为无操作，因此非超级用户的 `secho` 角色可以正常执行迁移。
 
 Docker：
 
 ```bash
-docker exec chatbot-db createdb -U chatbot chatbot_test
+docker exec secho-db createdb -U secho secho_test
 ```
 
 扩展也在迁移中声明，见 [packages/db/drizzle](../packages/db/drizzle)。
@@ -64,7 +64,7 @@ pnpm dev
 
 ```bash
 pnpm test               # 单元测试
-pnpm test:integration   # 集成测试，需先建好 chatbot_test 库
+pnpm test:integration   # 集成测试，需先建好 secho_test 库
 pnpm lint
 pnpm typecheck
 pnpm build
@@ -83,9 +83,9 @@ docker compose up -d
 
 浏览器访问 <http://localhost:3000>：server 同时托管 web 构建产物（`WEB_DIST_DIR=/app/apps/web/dist`）。服务编排见 [docker-compose.yml](../docker-compose.yml)，镜像定义见 [Dockerfile](../Dockerfile)，多阶段构建 web，运行阶段用系统 Node 直接执行 TypeScript 源码。
 
-- Compose 会强制容器内 `DATABASE_URL` 为 `postgres://chatbot:chatbot@db:5432/chatbot`；`.env` 中的 `DATABASE_URL` 只对宿主机进程（`pnpm dev`、`pnpm db:migrate`）生效。
+- Compose 会强制容器内 `DATABASE_URL` 为 `postgres://secho:secho@db:5432/secho`；`.env` 中的 `DATABASE_URL` 只对宿主机进程（`pnpm dev`、`pnpm db:migrate`）生效。
 - `env_file: .env` 要求 `.env` 已存在，先复制再执行 Compose。
-- 数据库未映射到宿主机端口；需要 psql 时用 `docker compose exec db psql -U chatbot -d chatbot`。
+- 数据库未映射到宿主机端口；需要 psql 时用 `docker compose exec db psql -U secho -d secho`。
 
 ## LLM Provider
 

@@ -1,4 +1,4 @@
-import type { CharacterDto, CreateCharacterInput } from "@chatbot/contracts";
+import type { CharacterDto, CreateCharacterInput } from "@secho/contracts";
 import { toCharacterDto } from "./dto.ts";
 import { ChatServiceError } from "./errors.ts";
 import type { CharacterRepository, Clock, IdGenerator } from "./ports.ts";

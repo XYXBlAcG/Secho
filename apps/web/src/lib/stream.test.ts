@@ -1,4 +1,4 @@
-import { encodeChatStreamEvent, type ChatStreamEvent } from "@chatbot/contracts";
+import { encodeChatStreamEvent, type ChatStreamEvent } from "@secho/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api-error.ts";
 import { streamChat } from "./stream.ts";

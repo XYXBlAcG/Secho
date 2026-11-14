@@ -1,4 +1,4 @@
-import type { ChatStreamEvent, MessageDto } from "@chatbot/contracts";
+import type { ChatStreamEvent, MessageDto } from "@secho/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";

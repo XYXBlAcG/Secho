@@ -1,4 +1,4 @@
-import type { AppConfig } from "@chatbot/config";
+import type { AppConfig } from "@secho/config";
 import cors from "@fastify/cors";
 import fastifyStatic from "@fastify/static";
 import { fromNodeHeaders } from "better-auth/node";

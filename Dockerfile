@@ -22,7 +22,7 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-RUN pnpm --filter @chatbot/web build
+RUN pnpm --filter @secho/web build
 
 FROM node:24-bookworm-slim AS runtime
 

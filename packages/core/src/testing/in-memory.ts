@@ -4,8 +4,8 @@ import type {
   LlmStreamResult,
   LlmTextResult,
   LlmUsage,
-} from "@chatbot/contracts";
-import { compilePrompt } from "@chatbot/contracts";
+} from "@secho/contracts";
+import { compilePrompt } from "@secho/contracts";
 import type {
   CharacterRecord,
   CharacterVersion,

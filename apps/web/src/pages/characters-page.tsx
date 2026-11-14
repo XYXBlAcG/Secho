@@ -1,4 +1,4 @@
-import type { CharacterDto } from "@chatbot/contracts";
+import type { CharacterDto } from "@secho/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router";
@@ -66,7 +66,7 @@ export function CharactersPage() {
     <main className="min-h-dvh pb-16">
       <header className="sticky top-0 z-10 bg-canvas/85 backdrop-blur-md">
         <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3">
-          <span className="text-xs font-semibold tracking-[0.3em] text-ink/70">CHATBOT</span>
+          <span className="text-xs font-semibold tracking-[0.3em] text-ink/70">SECHO</span>
           <div className="flex min-w-0 items-center gap-3 text-sm text-muted">
             <span className="max-w-40 truncate">{userLabel}</span>
             <button

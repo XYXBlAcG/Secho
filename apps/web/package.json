@@ -1,5 +1,5 @@
 {
-  "name": "@chatbot/web",
+  "name": "@secho/web",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@chatbot/contracts": "workspace:*",
+    "@secho/contracts": "workspace:*",
     "@tanstack/react-query": "5.107.1",
     "better-auth": "1.7.23",
     "react": "19.3.1",

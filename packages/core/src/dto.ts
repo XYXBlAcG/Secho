@@ -1,4 +1,4 @@
-import type { CharacterDto, ConversationDto, MessageDto } from "@chatbot/contracts";
+import type { CharacterDto, ConversationDto, MessageDto } from "@secho/contracts";
 import type { CharacterRecord, Conversation, Message } from "./entities.ts";
 
 export function toCharacterDto(record: CharacterRecord): CharacterDto {

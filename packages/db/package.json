@@ -1,5 +1,5 @@
 {
-  "name": "@chatbot/db",
+  "name": "@secho/db",
   "private": true,
   "type": "module",
   "exports": {
@@ -11,9 +11,9 @@
     "db:migrate": "node src/migrate.ts"
   },
   "dependencies": {
-    "@chatbot/config": "workspace:*",
-    "@chatbot/contracts": "workspace:*",
-    "@chatbot/core": "workspace:*",
+    "@secho/config": "workspace:*",
+    "@secho/contracts": "workspace:*",
+    "@secho/core": "workspace:*",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1"
   },

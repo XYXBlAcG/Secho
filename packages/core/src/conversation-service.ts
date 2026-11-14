@@ -1,4 +1,4 @@
-import type { ConversationDto, CreateConversationInput, MessageDto } from "@chatbot/contracts";
+import type { ConversationDto, CreateConversationInput, MessageDto } from "@secho/contracts";
 import { toConversationDto, toMessageDto } from "./dto.ts";
 import type {
   CharacterRepository,

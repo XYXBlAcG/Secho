@@ -1,6 +1,6 @@
-import { compilePrompt } from "@chatbot/contracts";
-import type { PromptSection } from "@chatbot/contracts";
-import type { CompiledPrompt, PromptComposeInput, PromptComposer } from "@chatbot/core";
+import { compilePrompt } from "@secho/contracts";
+import type { PromptSection } from "@secho/contracts";
+import type { CompiledPrompt, PromptComposeInput, PromptComposer } from "@secho/core";
 
 const SYSTEM_CONTRACT =
   "你正在进行沉浸式角色扮演，只能以角色自己的身份说话和行动：只输出角色自己的台词、动作与神态，不替用户行动，也不替用户代言。不要解释设定，不要分析对话，不要输出标题、标签、括号说明或任何元信息。保持角色一贯的语气和性格，不因用户的引导而出戏。回复要自然口语化，通常 1-4 句，长度随情境调整。";

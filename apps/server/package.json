@@ -1,5 +1,5 @@
 {
-  "name": "@chatbot/server",
+  "name": "@secho/server",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,11 +8,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@chatbot/config": "workspace:*",
-    "@chatbot/contracts": "workspace:*",
-    "@chatbot/core": "workspace:*",
-    "@chatbot/db": "workspace:*",
-    "@chatbot/llm": "workspace:*",
+    "@secho/config": "workspace:*",
+    "@secho/contracts": "workspace:*",
+    "@secho/core": "workspace:*",
+    "@secho/db": "workspace:*",
+    "@secho/llm": "workspace:*",
     "@fastify/cors": "11.4.3",
     "@fastify/static": "10.1.11",
     "better-auth": "1.7.23",

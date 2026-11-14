@@ -1,4 +1,4 @@
-import type { CharacterCore, PromptPlan } from "@chatbot/contracts";
+import type { CharacterCore, PromptPlan } from "@secho/contracts";
 
 export type CharacterVisibility = "private" | "public";
 export type ConversationMode = "companion" | "stage" | "work";

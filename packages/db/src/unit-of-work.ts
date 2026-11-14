@@ -1,4 +1,4 @@
-import type { Repositories, UnitOfWork } from "@chatbot/core";
+import type { Repositories, UnitOfWork } from "@secho/core";
 import type { Database } from "./client.ts";
 import { createRepositories } from "./repositories.ts";
 

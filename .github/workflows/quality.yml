@@ -21,13 +21,13 @@ jobs:
       postgres:
         image: pgvector/pgvector:pg17
         env:
-          POSTGRES_USER: chatbot
-          POSTGRES_PASSWORD: chatbot
-          POSTGRES_DB: chatbot
+          POSTGRES_USER: secho
+          POSTGRES_PASSWORD: secho
+          POSTGRES_DB: secho
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U chatbot -d chatbot"
+          --health-cmd "pg_isready -U secho -d secho"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -44,12 +44,12 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm --filter @chatbot/web build
-      - run: psql postgres://chatbot:chatbot@localhost:5432/chatbot -c "CREATE DATABASE chatbot_test"
+      - run: pnpm --filter @secho/web build
+      - run: psql postgres://secho:secho@localhost:5432/secho -c "CREATE DATABASE secho_test"
       - run: pnpm test:integration
         env:
-          DATABASE_URL: postgres://chatbot:chatbot@localhost:5432/chatbot
-          TEST_DATABASE_URL: postgres://chatbot:chatbot@localhost:5432/chatbot_test
+          DATABASE_URL: postgres://secho:secho@localhost:5432/secho
+          TEST_DATABASE_URL: postgres://secho:secho@localhost:5432/secho_test
           BETTER_AUTH_SECRET: ci-only-secret-0123456789abcdefghijklmnop
           BETTER_AUTH_URL: http://localhost:3000
           WEB_ORIGINS: http://localhost:3000

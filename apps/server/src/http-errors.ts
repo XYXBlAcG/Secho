@@ -1,5 +1,5 @@
-import type { ApiError, ApiErrorCode } from "@chatbot/contracts";
-import { ChatServiceError } from "@chatbot/core";
+import type { ApiError, ApiErrorCode } from "@secho/contracts";
+import { ChatServiceError } from "@secho/core";
 import { ZodError } from "zod";
 
 export class HttpError extends Error {
