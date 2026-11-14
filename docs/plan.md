@@ -1348,7 +1348,7 @@ G2 只依赖 Secho M1 的角色版本，可在 J1 后提前启动，不依赖 M2
 - 检索与 Prompt：加权评分（0.45 relevance / 0.25 importance / 0.20 recency / 0.10 relationship_fit）+ MMR + boundary 强制 + secret 不注入，注入 `memories` 段（[packages/llm/src/composer.ts](../packages/llm/src/composer.ts)，chat-v4）；`EMBEDDING_*` 可切换向量检索，未配置时关键词（中文 2-gram）。
 - 用户控制：`/api/memories` 列表/编辑/软删除，Web `/memory/:characterId` 记忆页（分组、重要性、敏感标记、行内编辑与删除），聊天详情抽屉展示本轮使用的记忆。
 - 账号删除：外键级联策略修正见 [ADR 0008](./adr/0008-account-deletion-cascade.md)。
-- 真实验证：真实 Provider 下 6 轮对话由 worker 异步抽取 6 条记忆（事实/偏好/事件），命中记忆进入回复 Prompt 且写入快照 memoryIds，编辑/删除即时生效；单元 260、集成 57 全绿。M2-B 关系状态与人格演化、M2-C 摘要/反思与记忆评测仍待做。
+- 真实验证：真实 Provider 下 6 轮对话由 worker 异步抽取 6 条记忆（事实/偏好/事件），命中记忆进入回复 Prompt 且写入快照 memoryIds，编辑/删除即时生效；单元 260、集成 57 全绿。M2-B 关系与人格演化（2026-11-15 交付）：`relationship_states`/`trait_evidence`/`trait_updates` 迁移 0007；抽取升级 m2-v2 同时产出关系信号与人格证据信号；[RelationshipService](../packages/core/src/relationship-service.ts) 与 [PersonaEvolutionService](../packages/core/src/persona-evolution-service.ts)（按信号类型步长上限、±25 有界、locked 零漂移、硬冲突拒绝、追加式账本、单条/整体回滚、每日衰减、时间线）；`adaptive_state` Prompt 段（chat-v5）注入关系阶段与有界人格偏移；API `/api/relationships`、`/api/characters/:id/persona-state`、`persona-rollback`；Web `/persona/:characterId` 关系与人格时间线页（阶段/意图/指标、变更时间线、当前 vs 原始、回滚）。真实 E2E 覆盖关系指标/意图/时间线/回滚与 Prompt 快照；单元 297+、集成 65 全绿。余下：真实模型信号端到端与 M2-C 摘要/反思/评测。
 
 ### 4.6 M3：随时在场
 

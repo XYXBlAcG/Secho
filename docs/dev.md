@@ -126,6 +126,12 @@ pnpm test -- --project unit packages/attributes
 - 聊天详情抽屉可查看每条回复实际使用的记忆（PromptSnapshot.memoryIds）。
 - 敏感（sensitive/secret）记忆不会被自动注入；边界（boundary）记忆会以「必须遵守」分组注入。
 
+## 关系与人格（M2-B）
+
+- Web 入口：角色页/Studio 的「关系」→ `/persona/:characterId`：查看关系阶段、四项指标与关系意图，查看人格变更时间线并逐条或整体回滚到基础人格。
+- 关系指标每轮互动 +熟悉度并尝试升级阶段；人格证据与偏移由 worker 在记忆抽取时一并产生（m2-v2），偏移上限 ±25、locked 属性不漂移、硬冲突会被拒绝，变更全部追加式可回滚；每日 03:00 UTC 自动向基础人格缓慢回落。
+- 实现见 [relationship-service.ts](../packages/core/src/relationship-service.ts)、[persona-evolution-service.ts](../packages/core/src/persona-evolution-service.ts)。
+
 ## 评测（人设盲测）
 
 ```bash

@@ -14,6 +14,9 @@ import type {
   Conversation,
   LlmProviderSettingsRecord,
   LoreEntry,
+  RelationshipState,
+  TraitEvidence,
+  TraitUpdate,
   Memory,
   MemoryDraft,
   Message,
@@ -39,6 +42,9 @@ import type {
   MemoryRepository,
   MemoryRetriever,
   OutboxRepository,
+  RelationshipRepository,
+  TraitAdaptationProjector,
+  TraitRepository,
   UserCharacterAddressRepository,
   MessageRepository,
   PromptComposeInput,
@@ -418,6 +424,69 @@ export function createMemoryRetrieverStub(memories: Memory[] = []): MemoryRetrie
   return { retrieve: async () => memories };
 }
 
+export class InMemoryRelationshipRepository implements RelationshipRepository {
+  readonly items: RelationshipState[] = [];
+
+  async find(userId: string, characterId: string): Promise<RelationshipState | null> {
+    return (
+      this.items.find((item) => item.userId === userId && item.characterId === characterId) ?? null
+    );
+  }
+
+  async upsert(state: RelationshipState): Promise<RelationshipState> {
+    const index = this.items.findIndex(
+      (item) => item.userId === state.userId && item.characterId === state.characterId,
+    );
+    if (index >= 0) this.items[index] = state;
+    else this.items.push(state);
+    return state;
+  }
+}
+
+export class InMemoryTraitRepository implements TraitRepository {
+  readonly evidence: TraitEvidence[] = [];
+  readonly updates: TraitUpdate[] = [];
+
+  async appendEvidence(evidence: TraitEvidence): Promise<void> {
+    this.evidence.push(evidence);
+  }
+
+  async appendUpdates(updates: TraitUpdate[]): Promise<void> {
+    this.updates.push(...updates);
+  }
+
+  async listEvidence(userId: string, characterId: string, limit: number): Promise<TraitEvidence[]> {
+    return this.evidence
+      .filter((item) => item.userId === userId && item.characterId === characterId)
+      .slice(-limit);
+  }
+
+  async listUpdates(userId: string, characterId: string, limit: number): Promise<TraitUpdate[]> {
+    return this.updates
+      .filter((item) => item.userId === userId && item.characterId === characterId)
+      .slice(-limit);
+  }
+
+  async findUpdate(updateId: string): Promise<TraitUpdate | null> {
+    return this.updates.find((item) => item.id === updateId) ?? null;
+  }
+
+  async listPairs(): Promise<Array<{ userId: string; characterId: string }>> {
+    const seen = new Map<string, { userId: string; characterId: string }>();
+    for (const update of this.updates) {
+      const key = `${update.userId}:${update.characterId}`;
+      if (!seen.has(key)) seen.set(key, { userId: update.userId, characterId: update.characterId });
+    }
+    return [...seen.values()];
+  }
+}
+
+export function createTraitAdaptationProjector(
+  offsets: Record<string, number> = {},
+): TraitAdaptationProjector {
+  return { offsets: async () => offsets };
+}
+
 export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly lore = new InMemoryLoreEntryRepository();
   readonly characters = new InMemoryCharacterRepository(this.lore.items);
@@ -429,6 +498,8 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly addresses = new InMemoryUserCharacterAddressRepository();
   readonly memory = new InMemoryMemoryRepository();
   readonly outbox = new InMemoryOutboxRepository();
+  readonly relationships = new InMemoryRelationshipRepository();
+  readonly traits = new InMemoryTraitRepository();
 
   async run<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
     return work(this);
@@ -544,6 +615,7 @@ export interface CoreFixture {
   llm: LlmProvider;
   llmResolver: LlmProviderResolver;
   memoryRetriever: MemoryRetriever;
+  traitAdaptations: TraitAdaptationProjector;
   composer: PromptComposer;
   model: ChatModelConfig;
   attributeDefinitions: AttributeDefinition[];
@@ -564,6 +636,7 @@ export function createCoreFixture(
     llm,
     llmResolver: createStaticLlmResolver(llm),
     memoryRetriever: createMemoryRetrieverStub(),
+    traitAdaptations: createTraitAdaptationProjector(),
     composer: overrides.composer ?? new StubPromptComposer(),
     model: {
       model: "test-model",

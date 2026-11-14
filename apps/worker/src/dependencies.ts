@@ -6,6 +6,8 @@ import type { DatabaseHandle } from "@secho/db";
 import { createEmbeddingProvider, createLlmSettingsRuntime } from "@secho/llm";
 import { MemoryExtractionService } from "@secho/memory";
 import type { LlmSettingsService } from "@secho/core";
+import { PersonaEvolutionService, RelationshipService } from "@secho/core";
+import { curatedAttributes } from "@secho/attributes";
 
 export interface WorkerDependencies {
   database: DatabaseHandle;
@@ -13,6 +15,8 @@ export interface WorkerDependencies {
   outbox: OutboxRepository;
   llmSettings: LlmSettingsService;
   extraction: MemoryExtractionService;
+  relationship: RelationshipService;
+  personaEvolution: PersonaEvolutionService;
   close: () => Promise<void>;
 }
 
@@ -46,12 +50,25 @@ export function createWorkerDependencies(config: AppConfig): WorkerDependencies 
     ids,
     clock,
   });
+  const relationship = new RelationshipService({
+    characters: repositories.characters,
+    relationships: repositories.relationships,
+    clock,
+  });
+  const personaEvolution = new PersonaEvolutionService({
+    characters: repositories.characters,
+    traits: repositories.traits,
+    attributeDefinitions: curatedAttributes,
+    clock,
+  });
   return {
     database,
     repositories,
     outbox: repositories.outbox,
     llmSettings,
     extraction,
+    relationship,
+    personaEvolution,
     close: async () => {
       await database.pool.end();
     },

@@ -7,6 +7,7 @@ import { dispatchOutbox } from "./outbox-dispatcher.ts";
 
 const OUTBOX_QUEUE = "outbox.dispatch";
 const MEMORY_EXTRACT_QUEUE = "memory.extract.requested";
+const PERSONA_DECAY_QUEUE = "persona.decay";
 
 const memoryExtractPayloadSchema = z.object({
   conversationId: z.uuid(),
@@ -67,6 +68,15 @@ async function registerQueues(): Promise<void> {
     await dispatchPending();
   });
 
+  await boss.createQueue(PERSONA_DECAY_QUEUE, { retryLimit: 2, expireInSeconds: 300 });
+  await boss.work(PERSONA_DECAY_QUEUE, { batchSize: 1 }, async () => {
+    const pairs = await dependencies.repositories.traits.listPairs();
+    for (const pair of pairs)
+      await dependencies.personaEvolution.decay(pair.userId, pair.characterId);
+    logger.info({ pairs: pairs.length }, "人格衰减完成");
+  });
+  await boss.schedule(PERSONA_DECAY_QUEUE, "0 3 * * *", null, { tz: "UTC" });
+
   await boss.work(MEMORY_EXTRACT_QUEUE, { batchSize: 1 }, async ([job]) => {
     const parsed = memoryExtractPayloadSchema.safeParse(job?.data);
     if (!parsed.success) {
@@ -74,7 +84,22 @@ async function registerQueues(): Promise<void> {
       return;
     }
     const result = await dependencies.extraction.extract(parsed.data);
-    logger.info({ conversationId: parsed.data.conversationId, ...result }, "记忆抽取完成");
+    if (result.status === "extracted") {
+      if (Object.values(result.relationshipSignals ?? {}).some((value) => value !== 0))
+        await dependencies.relationship.applySignals(
+          parsed.data.userId,
+          parsed.data.characterId,
+          result.relationshipSignals,
+        );
+      if ((result.traitSignals ?? []).length > 0)
+        await dependencies.personaEvolution.applySignals(
+          parsed.data.userId,
+          parsed.data.characterId,
+          result.traitSignals,
+          [],
+        );
+    }
+    logger.info({ conversationId: parsed.data.conversationId, ...result }, "记忆/信号抽取完成");
   });
 
   await boss.schedule(OUTBOX_QUEUE, "* * * * *", null, { tz: "UTC" });

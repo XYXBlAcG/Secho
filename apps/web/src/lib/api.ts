@@ -14,8 +14,10 @@ import {
   messageBranchesSchema,
   messageListSchema,
   personaEditResultSchema,
+  personaStateSchema,
   previewPersonaResultSchema,
   promptSnapshotDetailSchema,
+  relationshipSchema,
   type AttributeCatalogDto,
   type CharacterAddressDto,
   type CharacterCardExportFormat,
@@ -35,14 +37,18 @@ import {
   type MessageListDto,
   type PersonaEditInput,
   type PersonaEditResult,
+  type PersonaStateDto,
   type PreviewPersonaInput,
   type PreviewPersonaResult,
   type PromptSnapshotDetailDto,
+  type RelationshipDto,
+  type RollbackPersonaInput,
   type SaveCharacterAddressInput,
   type SaveLlmSettingsInput,
   type SwitchActiveLeafInput,
   type UpdateCharacterVersionInput,
   type UpdateMemoryInput,
+  type UpdateRelationshipInput,
 } from "@secho/contracts";
 import { readApiError } from "./api-error.ts";
 import { streamChat, type StreamHandlers } from "./stream.ts";
@@ -172,6 +178,24 @@ export function previewPersona(
   );
 }
 
+export function fetchPersonaState(characterId: string): Promise<PersonaStateDto> {
+  return requestJson(
+    `/api/characters/${encodeURIComponent(characterId)}/persona-state`,
+    personaStateSchema,
+  );
+}
+
+export function rollbackPersona(
+  characterId: string,
+  input: RollbackPersonaInput,
+): Promise<PersonaStateDto> {
+  return requestJson(
+    `/api/characters/${encodeURIComponent(characterId)}/persona-rollback`,
+    personaStateSchema,
+    { method: "POST", body: input },
+  );
+}
+
 export function importCharacterCard(
   input: CharacterCardImportInput,
 ): Promise<CharacterCardImportResult> {
@@ -283,6 +307,23 @@ export function updateMemory(memoryId: string, input: UpdateMemoryInput): Promis
 
 export async function deleteMemory(memoryId: string): Promise<void> {
   await requestNoContent(`/api/memories/${encodeURIComponent(memoryId)}`, { method: "DELETE" });
+}
+
+export function fetchRelationship(characterId: string): Promise<RelationshipDto> {
+  return requestJson(
+    `/api/relationships?characterId=${encodeURIComponent(characterId)}`,
+    relationshipSchema,
+  );
+}
+
+export function updateRelationshipIntent(
+  characterId: string,
+  input: UpdateRelationshipInput,
+): Promise<RelationshipDto> {
+  return requestJson(`/api/relationships/${encodeURIComponent(characterId)}`, relationshipSchema, {
+    method: "PATCH",
+    body: input,
+  });
 }
 
 export function fetchLlmSettings(): Promise<LlmSettingsDto> {

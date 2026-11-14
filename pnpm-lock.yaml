@@ -235,6 +235,9 @@ importers:
 
   packages/memory:
     dependencies:
+      '@secho/attributes':
+        specifier: workspace:*
+        version: link:../attributes
       '@secho/contracts':
         specifier: workspace:*
         version: link:../contracts

@@ -1,5 +1,8 @@
 import type {
   AttributePlan,
+  RelationshipIntent,
+  RelationshipStage,
+  TraitSignalKind,
   AttributeWeights,
   CharacterCore,
   MemoryKind,
@@ -176,4 +179,62 @@ export interface OutboxEvent {
   status: "pending" | "dispatched" | "failed";
   createdAt: Date;
   dispatchedAt: Date | null;
+}
+
+export interface RelationshipState {
+  userId: string;
+  characterId: string;
+  familiarity: number;
+  trust: number;
+  affection: number;
+  tension: number;
+  stage: RelationshipStage;
+  intent: RelationshipIntent;
+  interactionCount: number;
+  lastInteractionAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface RelationshipSignals {
+  familiarity?: number;
+  trust?: number;
+  affection?: number;
+  tension?: number;
+}
+
+export interface TraitSignal {
+  attributeId: string;
+  direction: 1 | -1;
+  strength: number;
+  kind: TraitSignalKind;
+  confidence: number;
+  note: string;
+}
+
+export interface TraitEvidence {
+  id: string;
+  userId: string;
+  characterId: string;
+  attributeId: string;
+  direction: number;
+  strength: number;
+  confidence: number;
+  kind: TraitSignalKind;
+  sourceMessageIds: string[];
+  note: string;
+  createdAt: Date;
+}
+
+export interface TraitUpdate {
+  id: string;
+  userId: string;
+  characterId: string;
+  attributeId: string;
+  beforeWeight: number;
+  afterWeight: number;
+  reason: string;
+  evidenceIds: string[];
+  approvedBy: "auto" | "user";
+  createdAt: Date;
 }

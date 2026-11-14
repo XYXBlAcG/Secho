@@ -6,6 +6,8 @@ export * from "./lore-repository.ts";
 export * from "./memory-repository.ts";
 export * from "./migrate.ts";
 export * from "./outbox-repository.ts";
+export * from "./relationship-repository.ts";
 export * from "./repositories.ts";
 export * from "./schema/index.ts";
+export * from "./trait-repository.ts";
 export * from "./unit-of-work.ts";

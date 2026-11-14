@@ -22,6 +22,8 @@ import { PostgresLlmProviderSettingsRepository } from "./llm-settings-repository
 import { PostgresLoreEntryRepository } from "./lore-repository.ts";
 import { PostgresMemoryRepository } from "./memory-repository.ts";
 import { PostgresOutboxRepository } from "./outbox-repository.ts";
+import { PostgresRelationshipRepository } from "./relationship-repository.ts";
+import { PostgresTraitRepository } from "./trait-repository.ts";
 import {
   characterVersions,
   characters,
@@ -477,5 +479,7 @@ export function createRepositories(executor: DbExecutor): Repositories {
     addresses: new PostgresUserCharacterAddressRepository(executor),
     memory: new PostgresMemoryRepository(executor),
     outbox: new PostgresOutboxRepository(executor),
+    relationships: new PostgresRelationshipRepository(executor),
+    traits: new PostgresTraitRepository(executor),
   };
 }

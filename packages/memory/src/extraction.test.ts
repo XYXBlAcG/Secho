@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { curatedAttributes } from "@secho/attributes";
 import type { EmbeddingProvider, Memory, Message } from "@secho/core";
 import { buildDedupeKey } from "./dedupe.ts";
-import { MemoryExtractionService } from "./extraction.ts";
+import { MEMORY_EXTRACTION_PROMPT_VERSION, MemoryExtractionService } from "./extraction.ts";
 import type { MemoryExtractionResult } from "./extraction.ts";
 import {
   InMemoryConversationRepository,
@@ -107,8 +108,8 @@ async function seedMemory(fixture: Fixture, content: string): Promise<Memory> {
   });
 }
 
-function extractionResponse(memories: unknown[]): string {
-  return JSON.stringify({ memories });
+function extractionResponse(memories: unknown[], extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({ memories, ...extra });
 }
 
 async function extract(service: MemoryExtractionService): Promise<MemoryExtractionResult> {
@@ -132,6 +133,8 @@ describe("MemoryExtractionService.extract", () => {
       messageCount: 5,
       inserted: 0,
       duplicates: 0,
+      relationshipSignals: {},
+      traitSignals: [],
     });
     expect(llm.requests).toHaveLength(0);
     expect(fixture.memory.items).toHaveLength(0);
@@ -167,6 +170,8 @@ describe("MemoryExtractionService.extract", () => {
       messageCount: 6,
       inserted: 2,
       duplicates: 0,
+      relationshipSignals: {},
+      traitSignals: [],
     });
     expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-6");
     expect(fixture.memory.items).toHaveLength(2);
@@ -181,7 +186,7 @@ describe("MemoryExtractionService.extract", () => {
       confidence: 0.9,
       sensitivity: "normal",
       sourceMessageIds: messageIds,
-      extractorVersion: "m2-v1",
+      extractorVersion: MEMORY_EXTRACTION_PROMPT_VERSION,
       embedding: null,
     });
     expect(fixture.memory.items[0]?.dedupeKey).toBe(buildDedupeKey("用户喜欢在晚上喝咖啡"));
@@ -266,6 +271,8 @@ describe("MemoryExtractionService.extract", () => {
       messageCount: 16,
       inserted: 0,
       duplicates: 0,
+      relationshipSignals: {},
+      traitSignals: [],
     });
     expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-16");
     const prompt = llm.requests[0]?.messages[0]?.content ?? "";
@@ -399,5 +406,143 @@ describe("MemoryExtractionService.extract", () => {
 
     await expect(extract(createService(fixture, llm))).rejects.toThrow("记忆抽取");
     expect(llm.requests).toHaveLength(0);
+  });
+
+  it("returns relationship and trait signals alongside memories", async () => {
+    const fixture = createFixture();
+    await seedConversation(fixture, 6);
+    const traitSignals = [
+      {
+        attributeId: "tsundere",
+        direction: 1,
+        strength: 5,
+        kind: "explicit_preference",
+        confidence: 0.8,
+        note: "用户表示喜欢嘴硬心软的互动",
+      },
+      {
+        attributeId: "gentle",
+        direction: 1,
+        strength: 3,
+        kind: "praise",
+        confidence: 0.7,
+        note: "用户夸角色说话温柔",
+      },
+    ];
+    const llm = new StubLlmProvider(
+      extractionResponse([], {
+        relationshipSignals: { familiarity: 2, trust: 1, affection: 3, tension: -1 },
+        traitSignals,
+      }),
+    );
+
+    const result = await extract(createService(fixture, llm));
+
+    expect(result).toMatchObject({ status: "extracted", inserted: 0, duplicates: 0 });
+    expect(result.relationshipSignals).toEqual({
+      familiarity: 2,
+      trust: 1,
+      affection: 3,
+      tension: -1,
+    });
+    expect(result.traitSignals).toEqual(traitSignals);
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-6");
+  });
+
+  it("rounds and clamps relationship metrics while dropping non-numeric values", async () => {
+    const fixture = createFixture();
+    await seedConversation(fixture, 6);
+    const llm = new StubLlmProvider(
+      extractionResponse([], {
+        relationshipSignals: { familiarity: 2.6, trust: 42, affection: -8.4, tension: "高" },
+      }),
+    );
+
+    const result = await extract(createService(fixture, llm));
+
+    expect(result.relationshipSignals).toEqual({ familiarity: 3, trust: 5, affection: -5 });
+  });
+
+  it("drops trait signals that violate the contract and keeps at most four", async () => {
+    const fixture = createFixture();
+    await seedConversation(fixture, 6);
+    const valid = (attributeId: string, note: string) => ({
+      attributeId,
+      direction: 1,
+      strength: 5,
+      kind: "inference",
+      confidence: 0.6,
+      note,
+    });
+    const llm = new StubLlmProvider(
+      extractionResponse([], {
+        traitSignals: [
+          valid("invented_attribute", "编造属性"),
+          { ...valid("tsundere", "方向错误"), direction: 0 },
+          { ...valid("tsundere", "强度越界"), strength: 16 },
+          { ...valid("tsundere", "强度非整数"), strength: 5.5 },
+          { ...valid("tsundere", "类别错误"), kind: "unknown" },
+          { ...valid("tsundere", "置信度越界"), confidence: 1.5 },
+          {
+            attributeId: "tsundere",
+            direction: 1,
+            strength: 5,
+            kind: "inference",
+            confidence: 0.6,
+          },
+          valid("tsundere", "有效1"),
+          valid("gentle", "有效2"),
+          valid("calm", "有效3"),
+          valid("aloof", "有效4"),
+          valid("shy", "有效5"),
+        ],
+      }),
+    );
+
+    const result = await extract(createService(fixture, llm));
+
+    expect(result.traitSignals).toHaveLength(4);
+    expect(result.traitSignals.map((signal) => signal.note)).toEqual([
+      "有效1",
+      "有效2",
+      "有效3",
+      "有效4",
+    ]);
+    expect(result.traitSignals[0]).toEqual(valid("tsundere", "有效1"));
+  });
+
+  it("treats malformed signal fields as empty without throwing", async () => {
+    const fixture = createFixture();
+    await seedConversation(fixture, 6);
+    const llm = new StubLlmProvider(
+      extractionResponse([], { relationshipSignals: "升温", traitSignals: "很强" }),
+    );
+
+    const result = await extract(createService(fixture, llm));
+
+    expect(result).toMatchObject({
+      status: "extracted",
+      relationshipSignals: {},
+      traitSignals: [],
+    });
+  });
+
+  it("freezes curated attribute candidates and signal rules into the system prompt", async () => {
+    const fixture = createFixture();
+    await seedConversation(fixture, 6);
+    const llm = new StubLlmProvider(extractionResponse([]));
+
+    await extract(createService(fixture, llm));
+
+    const system = llm.requests[0]?.system ?? "";
+    expect(MEMORY_EXTRACTION_PROMPT_VERSION).toBe("m2-v2");
+    for (const attribute of curatedAttributes) expect(system).toContain(attribute.id);
+    expect(system).toContain("傲娇");
+    expect(system).toContain("关系信号只反映本窗口内关系的变化");
+    expect(system).toContain(
+      "人格证据只在用户明确表达偏好、纠正、夸奖、负反馈，或线索清晰可强推断时输出",
+    );
+    expect(system).toContain('"relationshipSignals"');
+    expect(system).toContain('"traitSignals"');
   });
 });

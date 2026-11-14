@@ -5,9 +5,11 @@ import type {
   CharacterDto,
   ConversationDto,
   MemoryListDto,
+  RollbackPersonaInput,
   SaveCharacterAddressInput,
   UpdateCharacterVersionInput,
   UpdateMemoryInput,
+  UpdateRelationshipInput,
 } from "@secho/contracts";
 import {
   activateCharacterVersion,
@@ -28,14 +30,18 @@ import {
   fetchMessageBranches,
   fetchMessageSnapshot,
   fetchMessages,
+  fetchPersonaState,
+  fetchRelationship,
   importCharacterCard,
   previewPersona,
+  rollbackPersona,
   saveCharacterAddress,
   saveLlmSettings,
   suggestPersonaEdit,
   switchActiveLeaf,
   testLlmSettings,
   updateMemory,
+  updateRelationshipIntent,
 } from "./api.ts";
 import { characterCardFileName, downloadBlob } from "./character-card.ts";
 import { serializeWeights } from "./persona.ts";
@@ -46,6 +52,8 @@ export const queryKeys = {
   characterAddress: (characterId: string) => ["characters", characterId, "address"] as const,
   characterVersions: (characterId: string) => ["characters", characterId, "versions"] as const,
   memories: (characterId: string) => ["characters", characterId, "memories"] as const,
+  relationship: (characterId: string) => ["characters", characterId, "relationship"] as const,
+  personaState: (characterId: string) => ["characters", characterId, "persona-state"] as const,
   personaPreview: (characterId: string, weightsKey: string, scenario: string) =>
     ["characters", characterId, "preview", weightsKey, scenario] as const,
   attributeCatalog: ["attributes"] as const,
@@ -140,6 +148,24 @@ export function useDeleteMemory(characterId: string) {
   });
 }
 
+export function useRelationship(characterId: string) {
+  return useQuery({
+    queryKey: queryKeys.relationship(characterId),
+    queryFn: () => fetchRelationship(characterId),
+  });
+}
+
+export function useUpdateRelationshipIntent(characterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateRelationshipInput) => updateRelationshipIntent(characterId, input),
+    onSuccess: (relationship) => {
+      queryClient.setQueryData(queryKeys.relationship(characterId), relationship);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.relationship(characterId) });
+    },
+  });
+}
+
 export function useAttributeCatalog() {
   return useQuery({
     queryKey: queryKeys.attributeCatalog,
@@ -160,6 +186,24 @@ export function usePreviewPersona(
     enabled,
     retry: false,
     placeholderData: (previous) => previous,
+  });
+}
+
+export function usePersonaState(characterId: string) {
+  return useQuery({
+    queryKey: queryKeys.personaState(characterId),
+    queryFn: () => fetchPersonaState(characterId),
+  });
+}
+
+export function useRollbackPersona(characterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RollbackPersonaInput) => rollbackPersona(characterId, input),
+    onSuccess: (state) => {
+      queryClient.setQueryData(queryKeys.personaState(characterId), state);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.personaState(characterId) });
+    },
   });
 }
 

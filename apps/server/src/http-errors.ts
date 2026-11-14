@@ -4,6 +4,7 @@ import {
   ChatServiceError,
   LlmSettingsError,
   PersonaEditError,
+  PersonaEvolutionError,
 } from "@secho/core";
 import { ZodError } from "zod";
 
@@ -57,6 +58,13 @@ export function toApiError(error: unknown): { status: number; body: ApiError } {
     return {
       status,
       body: { code: status === 502 ? "bad_gateway" : "bad_request", message: error.message },
+    };
+  }
+  if (error instanceof PersonaEvolutionError) {
+    const notFound = error.code === "update_not_found";
+    return {
+      status: notFound ? 404 : 400,
+      body: { code: notFound ? "not_found" : "bad_request", message: error.message },
     };
   }
   if (error instanceof CharacterCardError)

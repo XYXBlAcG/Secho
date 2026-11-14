@@ -42,6 +42,7 @@ async function seed(fixture: CoreFixture): Promise<Seed> {
     model: fixture.model,
     attributeDefinitions: fixture.attributeDefinitions,
     memoryRetriever: fixture.memoryRetriever,
+    traitAdaptations: fixture.traitAdaptations,
   });
   const character = await characters.create(OWNER_ID, {
     name: "小满",

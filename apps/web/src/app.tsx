@@ -5,6 +5,7 @@ import { CharactersPage } from "./pages/characters-page.tsx";
 import { ChatRoute } from "./pages/chat-page.tsx";
 import { LoginPage } from "./pages/login-page.tsx";
 import { MemoryRoute } from "./pages/memory-page.tsx";
+import { PersonaRoute } from "./pages/persona-page.tsx";
 import { SettingsPage } from "./pages/settings-page.tsx";
 import { StudioRoute } from "./pages/studio-page.tsx";
 
@@ -30,6 +31,7 @@ const router = createBrowserRouter([
       { path: "/settings", element: <SettingsPage /> },
       { path: "/studio/:characterId", element: <StudioRoute /> },
       { path: "/memory/:characterId", element: <MemoryRoute /> },
+      { path: "/persona/:characterId", element: <PersonaRoute /> },
       { path: "/chat/:conversationId", element: <ChatRoute /> },
     ],
   },

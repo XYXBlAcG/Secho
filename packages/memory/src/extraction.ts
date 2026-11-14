@@ -1,4 +1,5 @@
-import { memoryKindSchema, memorySensitivitySchema } from "@secho/contracts";
+import { curatedAttributes } from "@secho/attributes";
+import { memoryKindSchema, memorySensitivitySchema, traitSignalKindSchema } from "@secho/contracts";
 import type { LlmRequest } from "@secho/contracts";
 import { z } from "zod";
 import type {
@@ -9,32 +10,57 @@ import type {
   Memory,
   MemoryDraft,
   Message,
+  RelationshipSignals,
   Repositories,
+  TraitSignal,
 } from "@secho/core";
 import { buildDedupeKey, isLikelyDuplicate } from "./dedupe.ts";
 
-export const MEMORY_EXTRACTION_PROMPT_VERSION = "m2-v1";
+export const MEMORY_EXTRACTION_PROMPT_VERSION = "m2-v2";
 
 const MIN_NEW_MESSAGES = 6;
 const WINDOW_SIZE = 12;
 const CONTEXT_SIZE = 2;
 const MAX_EXTRACTED_MEMORIES = 8;
+const MAX_TRAIT_SIGNALS = 4;
 const MAX_EXISTING_FOR_PROMPT = 20;
 const MAX_EXISTING_FOR_DEDUPE = 100;
+const RELATIONSHIP_METRIC_BOUND = 5;
 
-const EXTRACTION_SYSTEM_PROMPT = `你是记忆抽取器。阅读用户与角色最近的对话，抽取值得长期记住的用户信息。
+const CANDIDATE_ATTRIBUTES_PROMPT = curatedAttributes
+  .map((attribute) => `${attribute.id}（${attribute.names.zh}）`)
+  .join("、");
 
-抽取规则：
+const CANDIDATE_ATTRIBUTE_IDS: ReadonlySet<string> = new Set(
+  curatedAttributes.map((attribute) => attribute.id),
+);
+
+const EXTRACTION_SYSTEM_PROMPT = `你是记忆与关系信号抽取器。阅读用户与角色最近的对话，抽取值得长期记住的用户信息，同时判断本窗口内关系的变化与人格证据。
+
+记忆抽取规则：
 - 只提取值得长期记住的内容：事实、稳定偏好、明确边界（必须遵守）、承诺或约定、重要事件。
 - 忽略寒暄、一次性情绪、角色设定本身、没有信息量的对话。
 - 用户明确说“不要记住”“别记”的内容绝不输出。
 - 每条内容用简洁中文陈述，不超过 80 字，以“用户”为主语。
 - importance 取 1-10 的整数；confidence 取 0-1；sensitivity 取 normal、sensitive、secret 之一。
-- 最多输出 8 条；没有可提取内容时输出 {"memories":[]}。
-- 只输出 JSON，不要输出 Markdown 代码块或任何解释。
+- 最多输出 8 条；没有可提取内容时输出空数组。
+
+关系信号规则：
+- 关系信号只反映本窗口内关系的变化，不输出关系的绝对水平。
+- familiarity、trust、affection、tension 每项均为 -5 到 5 的整数，正值表示增强、负值表示减弱；没有变化的维度填 0 或省略。
+- 普通寒暄不产生关系变化；只有出现明确的升温、信任加深、好感表达、冲突或紧张时才给出信号。
+
+人格证据规则：
+- 人格证据只在用户明确表达偏好、纠正、夸奖、负反馈，或线索清晰可强推断时输出，最多 4 条；没有明确证据时输出空数组。
+- attributeId 必须从下方候选属性中选择，禁止编造；direction 只能为 1（增强）或 -1（减弱）；strength 为 1-15 的整数；confidence 取 0-1；kind 取 explicit_preference、correction、praise、inference、negative_feedback 之一；note 用简洁中文说明证据。
+
+候选属性（attributeId（中文名））：
+${CANDIDATE_ATTRIBUTES_PROMPT}
+
+只输出 JSON，不要输出 Markdown 代码块或任何解释。
 
 输出格式：
-{"memories":[{"kind":"fact|preference|boundary|episode|summary|promise|relationship_event","content":"...","importance":5,"confidence":0.8,"sensitivity":"normal"}]}`;
+{"memories":[{"kind":"fact|preference|boundary|episode|summary|promise|relationship_event","content":"...","importance":5,"confidence":0.8,"sensitivity":"normal"}],"relationshipSignals":{"familiarity":0,"trust":0,"affection":0,"tension":0},"traitSignals":[{"attributeId":"tsundere","direction":1,"strength":5,"kind":"explicit_preference","confidence":0.8,"note":"用户表示喜欢嘴硬心软的互动"}]}`;
 
 const extractedMemorySchema = z.object({
   kind: memoryKindSchema,
@@ -44,9 +70,32 @@ const extractedMemorySchema = z.object({
   sensitivity: memorySensitivitySchema,
 });
 
-const extractionPayloadSchema = z.object({ memories: z.array(z.unknown()) });
+const extractedTraitSignalSchema = z.object({
+  attributeId: z.string().trim().min(1),
+  direction: z.union([z.literal(1), z.literal(-1)]),
+  strength: z.number().int().min(1).max(15),
+  kind: traitSignalKindSchema,
+  confidence: z.number().min(0).max(1),
+  note: z.string().trim().min(1),
+});
+
+const extractionPayloadSchema = z.object({
+  memories: z.array(z.unknown()),
+  relationshipSignals: z.unknown().optional(),
+  traitSignals: z.unknown().optional(),
+});
+
+const RELATIONSHIP_METRICS = ["familiarity", "trust", "affection", "tension"] as const;
+
+const relationshipMetricSchema = z.number();
 
 type ExtractedMemory = z.infer<typeof extractedMemorySchema>;
+
+interface ExtractionPayload {
+  memories: ExtractedMemory[];
+  relationshipSignals: RelationshipSignals;
+  traitSignals: TraitSignal[];
+}
 
 const SENDER_LABELS: Record<Message["senderType"], string> = {
   user: "用户",
@@ -67,6 +116,8 @@ export interface MemoryExtractionResult {
   messageCount: number;
   inserted: number;
   duplicates: number;
+  relationshipSignals: RelationshipSignals;
+  traitSignals: TraitSignal[];
 }
 
 export interface MemoryExtractionDependencies {
@@ -83,7 +134,37 @@ interface AcceptedMemory {
   dedupeKey: string;
 }
 
-function parseExtractedMemories(text: string): ExtractedMemory[] {
+function normalizeRelationshipMetric(value: number): number {
+  return Math.max(
+    -RELATIONSHIP_METRIC_BOUND,
+    Math.min(RELATIONSHIP_METRIC_BOUND, Math.round(value)),
+  );
+}
+
+function parseRelationshipSignals(value: unknown): RelationshipSignals {
+  if (typeof value !== "object" || value === null) return {};
+  const record = value as Record<string, unknown>;
+  const signals: RelationshipSignals = {};
+  for (const metric of RELATIONSHIP_METRICS) {
+    const parsed = relationshipMetricSchema.safeParse(record[metric]);
+    if (parsed.success) signals[metric] = normalizeRelationshipMetric(parsed.data);
+  }
+  return signals;
+}
+
+function parseTraitSignals(value: unknown): TraitSignal[] {
+  if (!Array.isArray(value)) return [];
+  const signals: TraitSignal[] = [];
+  for (const item of value) {
+    if (signals.length >= MAX_TRAIT_SIGNALS) break;
+    const parsed = extractedTraitSignalSchema.safeParse(item);
+    if (!parsed.success || !CANDIDATE_ATTRIBUTE_IDS.has(parsed.data.attributeId)) continue;
+    signals.push(parsed.data);
+  }
+  return signals;
+}
+
+function parseExtractionPayload(text: string): ExtractionPayload {
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start < 0 || end < start) throw new Error("记忆抽取返回内容中不存在 JSON");
@@ -100,7 +181,11 @@ function parseExtractedMemories(text: string): ExtractedMemory[] {
     const candidate = extractedMemorySchema.safeParse(item);
     if (candidate.success) memories.push(candidate.data);
   }
-  return memories.slice(0, MAX_EXTRACTED_MEMORIES);
+  return {
+    memories: memories.slice(0, MAX_EXTRACTED_MEMORIES),
+    relationshipSignals: parseRelationshipSignals(parsed.data.relationshipSignals),
+    traitSignals: parseTraitSignals(parsed.data.traitSignals),
+  };
 }
 
 function formatTranscript(messages: Message[]): string {
@@ -168,6 +253,8 @@ export class MemoryExtractionService {
         messageCount: newMessages.length,
         inserted: 0,
         duplicates: 0,
+        relationshipSignals: {},
+        traitSignals: [],
       };
     const window = newMessages.slice(-WINDOW_SIZE);
     const windowStart = newMessages.length - window.length;
@@ -183,10 +270,10 @@ export class MemoryExtractionService {
       ...buildExtractionRequest({ context, window, existing }),
       model: runtime.model,
     });
-    const candidates = parseExtractedMemories(result.text);
+    const payload = parseExtractionPayload(result.text);
     const accepted: AcceptedMemory[] = [];
     let duplicates = 0;
-    for (const candidate of candidates) {
+    for (const candidate of payload.memories) {
       const dedupeKey = buildDedupeKey(candidate.content);
       if (dedupeKey.length === 0) continue;
       if (accepted.some((item) => item.dedupeKey === dedupeKey)) {
@@ -226,6 +313,8 @@ export class MemoryExtractionService {
       messageCount: newMessages.length,
       inserted: accepted.length,
       duplicates,
+      relationshipSignals: payload.relationshipSignals,
+      traitSignals: payload.traitSignals,
     };
   }
 

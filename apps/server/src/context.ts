@@ -7,7 +7,9 @@ import {
   ConversationService,
   MemoryService,
   PersonaEditService,
+  PersonaEvolutionService,
   PersonaPreviewService,
+  RelationshipService,
   createIdGenerator,
   createSystemClock,
 } from "@secho/core";
@@ -45,6 +47,8 @@ export interface AppContext {
     personaEdit: PersonaEditService;
     llmSettings: LlmSettingsService;
     memory: MemoryService;
+    relationship: RelationshipService;
+    personaEvolution: PersonaEvolutionService;
   };
   attributeCatalog: AttributeCatalogDto;
   ping: () => Promise<void>;
@@ -72,6 +76,18 @@ export function createAppContext(config: AppConfig): AppContext {
     memory: repositories.memory,
     clock,
   });
+  const relationship = new RelationshipService({
+    characters: repositories.characters,
+    relationships: repositories.relationships,
+    clock,
+  });
+  const personaEvolution = new PersonaEvolutionService({
+    characters: repositories.characters,
+    traits: repositories.traits,
+    attributeDefinitions: curatedAttributes,
+    clock,
+  });
+  const traitAdaptations = personaEvolution;
   const composer = new ChatPromptComposer();
   const embeddingProvider =
     config.embedding === null
@@ -110,6 +126,7 @@ export function createAppContext(config: AppConfig): AppContext {
     model,
     attributeDefinitions: curatedAttributes,
     memoryRetriever,
+    traitAdaptations,
   });
   const preview = new PersonaPreviewService({
     characters: repositories.characters,
@@ -148,6 +165,8 @@ export function createAppContext(config: AppConfig): AppContext {
       personaEdit,
       llmSettings,
       memory,
+      relationship,
+      personaEvolution,
     },
     attributeCatalog: {
       definitions: curatedAttributes,

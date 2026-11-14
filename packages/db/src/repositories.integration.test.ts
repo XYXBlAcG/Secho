@@ -10,7 +10,10 @@ import type {
   Message,
   MessageSenderType,
   PromptSnapshot,
+  RelationshipState,
   Repositories,
+  TraitEvidence,
+  TraitUpdate,
   UnitOfWork,
   UsageEvent,
 } from "@secho/core";
@@ -26,6 +29,9 @@ import {
   conversations,
   memories,
   outbox,
+  relationshipStates,
+  traitEvidence,
+  traitUpdates,
   usageEvents,
   users,
 } from "./schema/index.ts";
@@ -1051,5 +1057,355 @@ describe("outbox repository", () => {
       { id: first.id, status: "dispatched", dispatchedAt: firstDispatchedAt },
       { id: second.id, status: "dispatched", dispatchedAt: secondDispatchedAt },
     ]);
+  });
+});
+
+function buildRelationship(input: {
+  userId: string;
+  characterId: string;
+  familiarity?: number;
+  trust?: number;
+  affection?: number;
+  tension?: number;
+  stage?: RelationshipState["stage"];
+  intent?: RelationshipState["intent"];
+  interactionCount?: number;
+  lastInteractionAt?: Date | null;
+  createdAt?: Date;
+  updatedAt?: Date;
+}): RelationshipState {
+  return {
+    userId: input.userId,
+    characterId: input.characterId,
+    familiarity: input.familiarity ?? 0,
+    trust: input.trust ?? 0,
+    affection: input.affection ?? 0,
+    tension: input.tension ?? 0,
+    stage: input.stage ?? "stranger",
+    intent: input.intent ?? "friend",
+    interactionCount: input.interactionCount ?? 0,
+    lastInteractionAt: input.lastInteractionAt ?? null,
+    createdAt: input.createdAt ?? baseTime,
+    updatedAt: input.updatedAt ?? input.createdAt ?? baseTime,
+  };
+}
+
+function buildTraitEvidence(input: {
+  userId: string;
+  characterId: string;
+  attributeId?: string;
+  direction?: number;
+  strength?: number;
+  confidence?: number;
+  kind?: TraitEvidence["kind"];
+  sourceMessageIds?: string[];
+  note?: string;
+  createdAt?: Date;
+}): TraitEvidence {
+  return {
+    id: newId(),
+    userId: input.userId,
+    characterId: input.characterId,
+    attributeId: input.attributeId ?? "personality:gentle",
+    direction: input.direction ?? 1,
+    strength: input.strength ?? 3,
+    confidence: input.confidence ?? 0.8,
+    kind: input.kind ?? "explicit_preference",
+    sourceMessageIds: input.sourceMessageIds ?? [],
+    note: input.note ?? "用户喜欢温柔的语气",
+    createdAt: input.createdAt ?? baseTime,
+  };
+}
+
+function buildTraitUpdate(input: {
+  userId: string;
+  characterId: string;
+  attributeId?: string;
+  beforeWeight?: number;
+  afterWeight?: number;
+  reason?: string;
+  evidenceIds?: string[];
+  approvedBy?: TraitUpdate["approvedBy"];
+  createdAt?: Date;
+}): TraitUpdate {
+  return {
+    id: newId(),
+    userId: input.userId,
+    characterId: input.characterId,
+    attributeId: input.attributeId ?? "personality:gentle",
+    beforeWeight: input.beforeWeight ?? 50,
+    afterWeight: input.afterWeight ?? 60,
+    reason: input.reason ?? "用户明确表达偏好",
+    evidenceIds: input.evidenceIds ?? [],
+    approvedBy: input.approvedBy ?? "auto",
+    createdAt: input.createdAt ?? baseTime,
+  };
+}
+
+describe("relationship repository", () => {
+  it("inserts the initial state and reads it back with dates", async () => {
+    const ownerId = await createUser("relationship-owner");
+    const character = await createCharacter(ownerId);
+    const createdAt = new Date("2026-11-05T00:00:00.000Z");
+    const state = buildRelationship({
+      userId: ownerId,
+      characterId: character.id,
+      createdAt,
+      updatedAt: createdAt,
+    });
+
+    await expect(repositories.relationships.find(ownerId, character.id)).resolves.toBeNull();
+    await expect(repositories.relationships.upsert(state)).resolves.toEqual(state);
+    await expect(repositories.relationships.find(ownerId, character.id)).resolves.toEqual(state);
+    const rows = await db.select().from(relationshipStates);
+    expect(rows).toHaveLength(1);
+  });
+
+  it("updates every field on conflict without creating a second row", async () => {
+    const ownerId = await createUser("relationship-upsert");
+    const character = await createCharacter(ownerId);
+    const createdAt = new Date("2026-11-05T00:00:00.000Z");
+    const initial = buildRelationship({
+      userId: ownerId,
+      characterId: character.id,
+      createdAt,
+      updatedAt: createdAt,
+    });
+    await repositories.relationships.upsert(initial);
+    const lastInteractionAt = new Date("2026-11-06T08:30:00.000Z");
+    const updatedAt = new Date("2026-11-06T09:00:00.000Z");
+    const updated = buildRelationship({
+      userId: ownerId,
+      characterId: character.id,
+      familiarity: 42,
+      trust: 31,
+      affection: 55,
+      tension: 6,
+      stage: "close",
+      intent: "romantic",
+      interactionCount: 12,
+      lastInteractionAt,
+      createdAt,
+      updatedAt,
+    });
+
+    await expect(repositories.relationships.upsert(updated)).resolves.toEqual(updated);
+    await expect(repositories.relationships.find(ownerId, character.id)).resolves.toEqual(updated);
+    const rows = await db.select().from(relationshipStates);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toEqual({
+      userId: ownerId,
+      characterId: character.id,
+      familiarity: 42,
+      trust: 31,
+      affection: 55,
+      tension: 6,
+      stage: "close",
+      intent: "romantic",
+      interactionCount: 12,
+      lastInteractionAt,
+      createdAt,
+      updatedAt,
+    });
+  });
+
+  it("isolates relationship states by user and character", async () => {
+    const ownerId = await createUser("relationship-a");
+    const otherOwnerId = await createUser("relationship-b");
+    const firstCharacter = await createCharacter(ownerId);
+    const secondCharacter = await createCharacter(ownerId);
+    const otherCharacter = await createCharacter(otherOwnerId);
+    const first = buildRelationship({ userId: ownerId, characterId: firstCharacter.id });
+    const second = buildRelationship({ userId: ownerId, characterId: secondCharacter.id });
+    const third = buildRelationship({ userId: otherOwnerId, characterId: otherCharacter.id });
+    await repositories.relationships.upsert(first);
+    await repositories.relationships.upsert(second);
+    await repositories.relationships.upsert(third);
+
+    await expect(repositories.relationships.find(ownerId, firstCharacter.id)).resolves.toEqual(
+      first,
+    );
+    await expect(repositories.relationships.find(ownerId, secondCharacter.id)).resolves.toEqual(
+      second,
+    );
+    await expect(repositories.relationships.find(otherOwnerId, otherCharacter.id)).resolves.toEqual(
+      third,
+    );
+    await expect(
+      repositories.relationships.find(otherOwnerId, firstCharacter.id),
+    ).resolves.toBeNull();
+  });
+});
+
+describe("trait repository", () => {
+  it("appends evidence and lists it newest first with a limit", async () => {
+    const ownerId = await createUser("trait-evidence");
+    const character = await createCharacter(ownerId);
+    const oldest = buildTraitEvidence({
+      userId: ownerId,
+      characterId: character.id,
+      createdAt: new Date("2026-11-05T00:00:00.000Z"),
+    });
+    const middle = buildTraitEvidence({
+      userId: ownerId,
+      characterId: character.id,
+      attributeId: "speech:casual",
+      note: "用户不介意随意一点",
+      createdAt: new Date("2026-11-05T01:00:00.000Z"),
+    });
+    const sourceMessageIds = [newId(), newId()];
+    const newest = buildTraitEvidence({
+      userId: ownerId,
+      characterId: character.id,
+      attributeId: "speech:casual",
+      direction: -1,
+      strength: 2,
+      confidence: 0.6,
+      kind: "negative_feedback",
+      sourceMessageIds,
+      note: "用户不喜欢太正式",
+      createdAt: new Date("2026-11-05T02:00:00.000Z"),
+    });
+    await repositories.traits.appendEvidence(oldest);
+    await repositories.traits.appendEvidence(middle);
+    await repositories.traits.appendEvidence(newest);
+
+    await expect(repositories.traits.listEvidence(ownerId, character.id, 10)).resolves.toEqual([
+      newest,
+      middle,
+      oldest,
+    ]);
+    await expect(repositories.traits.listEvidence(ownerId, character.id, 2)).resolves.toEqual([
+      newest,
+      middle,
+    ]);
+    const rows = await db.select().from(traitEvidence);
+    expect(rows).toHaveLength(3);
+    expect(rows.find((row) => row.id === newest.id)?.sourceMessageIds).toEqual(sourceMessageIds);
+  });
+
+  it("appends updates in batch and lists them newest first with a limit", async () => {
+    const ownerId = await createUser("trait-updates");
+    const character = await createCharacter(ownerId);
+    const first = buildTraitUpdate({
+      userId: ownerId,
+      characterId: character.id,
+      createdAt: new Date("2026-11-05T00:00:00.000Z"),
+    });
+    const second = buildTraitUpdate({
+      userId: ownerId,
+      characterId: character.id,
+      attributeId: "speech:casual",
+      beforeWeight: 55,
+      afterWeight: 65,
+      createdAt: new Date("2026-11-05T01:00:00.000Z"),
+    });
+    const third = buildTraitUpdate({
+      userId: ownerId,
+      characterId: character.id,
+      attributeId: "speech:casual",
+      beforeWeight: 65,
+      afterWeight: 40,
+      reason: "用户手动回滚",
+      evidenceIds: [newId()],
+      approvedBy: "user",
+      createdAt: new Date("2026-11-05T02:00:00.000Z"),
+    });
+
+    await repositories.traits.appendUpdates([first, second]);
+    await repositories.traits.appendUpdates([third]);
+    await repositories.traits.appendUpdates([]);
+
+    await expect(repositories.traits.listUpdates(ownerId, character.id, 10)).resolves.toEqual([
+      third,
+      second,
+      first,
+    ]);
+    await expect(repositories.traits.listUpdates(ownerId, character.id, 2)).resolves.toEqual([
+      third,
+      second,
+    ]);
+    const rows = await db.select().from(traitUpdates);
+    expect(rows).toHaveLength(3);
+  });
+
+  it("finds an update by id", async () => {
+    const ownerId = await createUser("trait-find-update");
+    const character = await createCharacter(ownerId);
+    const update = buildTraitUpdate({ userId: ownerId, characterId: character.id });
+    await repositories.traits.appendUpdates([update]);
+
+    await expect(repositories.traits.findUpdate(update.id)).resolves.toEqual(update);
+    await expect(repositories.traits.findUpdate(newId())).resolves.toBeNull();
+  });
+
+  it("lists distinct user character pairs with update activity", async () => {
+    const ownerId = await createUser("trait-pairs-a");
+    const otherOwnerId = await createUser("trait-pairs-b");
+    const firstCharacter = await createCharacter(ownerId);
+    const secondCharacter = await createCharacter(ownerId);
+    const evidenceOnlyCharacter = await createCharacter(ownerId);
+    const otherCharacter = await createCharacter(otherOwnerId);
+    await repositories.traits.appendEvidence(
+      buildTraitEvidence({ userId: ownerId, characterId: evidenceOnlyCharacter.id }),
+    );
+    await repositories.traits.appendUpdates([
+      buildTraitUpdate({ userId: ownerId, characterId: firstCharacter.id }),
+      buildTraitUpdate({ userId: ownerId, characterId: secondCharacter.id }),
+      buildTraitUpdate({ userId: ownerId, characterId: firstCharacter.id }),
+      buildTraitUpdate({ userId: otherOwnerId, characterId: otherCharacter.id }),
+    ]);
+
+    const pairs = (await repositories.traits.listPairs()).sort(
+      (left, right) =>
+        left.userId.localeCompare(right.userId) ||
+        left.characterId.localeCompare(right.characterId),
+    );
+    const expected = [
+      { userId: ownerId, characterId: firstCharacter.id },
+      { userId: ownerId, characterId: secondCharacter.id },
+      { userId: otherOwnerId, characterId: otherCharacter.id },
+    ].sort(
+      (left, right) =>
+        left.userId.localeCompare(right.userId) ||
+        left.characterId.localeCompare(right.characterId),
+    );
+    expect(pairs).toEqual(expected);
+  });
+
+  it("isolates evidence and updates by user and character", async () => {
+    const ownerId = await createUser("trait-tenant-a");
+    const otherOwnerId = await createUser("trait-tenant-b");
+    const firstCharacter = await createCharacter(ownerId);
+    const otherCharacter = await createCharacter(otherOwnerId);
+    const firstEvidence = buildTraitEvidence({
+      userId: ownerId,
+      characterId: firstCharacter.id,
+    });
+    const otherEvidence = buildTraitEvidence({
+      userId: otherOwnerId,
+      characterId: otherCharacter.id,
+    });
+    await repositories.traits.appendEvidence(firstEvidence);
+    await repositories.traits.appendEvidence(otherEvidence);
+    const firstUpdate = buildTraitUpdate({ userId: ownerId, characterId: firstCharacter.id });
+    const otherUpdate = buildTraitUpdate({
+      userId: otherOwnerId,
+      characterId: otherCharacter.id,
+    });
+    await repositories.traits.appendUpdates([firstUpdate, otherUpdate]);
+
+    await expect(repositories.traits.listEvidence(ownerId, firstCharacter.id, 10)).resolves.toEqual(
+      [firstEvidence],
+    );
+    await expect(
+      repositories.traits.listEvidence(otherOwnerId, firstCharacter.id, 10),
+    ).resolves.toEqual([]);
+    await expect(repositories.traits.listUpdates(ownerId, firstCharacter.id, 10)).resolves.toEqual([
+      firstUpdate,
+    ]);
+    await expect(repositories.traits.listUpdates(ownerId, otherCharacter.id, 10)).resolves.toEqual(
+      [],
+    );
   });
 });

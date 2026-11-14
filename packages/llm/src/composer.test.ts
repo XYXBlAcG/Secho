@@ -70,6 +70,8 @@ function createInput(overrides: Partial<PromptComposeInput> = {}): PromptCompose
     loreEntries: overrides.loreEntries ?? [],
     userAddress: overrides.userAddress ?? null,
     memories: overrides.memories ?? [],
+    relationship: overrides.relationship ?? null,
+    attributeAdaptations: overrides.attributeAdaptations ?? {},
     history: overrides.history ?? [],
     currentMessage: overrides.currentMessage ?? createMessage("user", "今天有点累。"),
     model: overrides.model ?? "test-model",
@@ -83,8 +85,8 @@ describe("ChatPromptComposer", () => {
     const composer = new ChatPromptComposer();
     const result = composer.compose(createInput());
 
-    expect(composer.templateVersion).toBe("chat-v4");
-    expect(result.templateVersion).toBe("chat-v4");
+    expect(composer.templateVersion).toBe("chat-v5");
+    expect(result.templateVersion).toBe("chat-v5");
     expect(result.plan).toMatchObject({
       model: "test-model",
       contextWindow: 32768,

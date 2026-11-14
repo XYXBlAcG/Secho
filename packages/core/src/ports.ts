@@ -19,6 +19,9 @@ import type {
   Message,
   OutboxEvent,
   PromptSnapshot,
+  RelationshipState,
+  TraitEvidence,
+  TraitUpdate,
   UsageEvent,
   UserCharacterAddress,
 } from "./entities.ts";
@@ -107,6 +110,24 @@ export interface MemoryQuery {
   limit?: number;
 }
 
+export interface RelationshipRepository {
+  find(userId: string, characterId: string): Promise<RelationshipState | null>;
+  upsert(state: RelationshipState): Promise<RelationshipState>;
+}
+
+export interface TraitRepository {
+  appendEvidence(evidence: TraitEvidence): Promise<void>;
+  appendUpdates(updates: TraitUpdate[]): Promise<void>;
+  listEvidence(userId: string, characterId: string, limit: number): Promise<TraitEvidence[]>;
+  listUpdates(userId: string, characterId: string, limit: number): Promise<TraitUpdate[]>;
+  findUpdate(updateId: string): Promise<TraitUpdate | null>;
+  listPairs(): Promise<Array<{ userId: string; characterId: string }>>;
+}
+
+export interface TraitAdaptationProjector {
+  offsets(userId: string, characterId: string): Promise<Record<string, number>>;
+}
+
 export interface MemoryRepository {
   insert(memory: MemoryDraft): Promise<Memory>;
   findById(memoryId: string): Promise<Memory | null>;
@@ -147,6 +168,7 @@ export interface MemoryRetrievalInput {
   characterId: string;
   query: string;
   limit?: number;
+  relationshipFit?: number;
 }
 
 export interface MemoryRetriever {
@@ -170,6 +192,8 @@ export interface Repositories {
   addresses: UserCharacterAddressRepository;
   memory: MemoryRepository;
   outbox: OutboxRepository;
+  relationships: RelationshipRepository;
+  traits: TraitRepository;
 }
 
 export interface UnitOfWork {
@@ -182,6 +206,8 @@ export interface PromptComposeInput {
   loreEntries: LoreEntry[];
   userAddress: string | null;
   memories: Memory[];
+  relationship: RelationshipState | null;
+  attributeAdaptations: Record<string, number>;
   history: Message[];
   currentMessage: Message;
   model: string;
@@ -235,4 +261,5 @@ export interface ServiceDependencies {
   model: ChatModelConfig;
   attributeDefinitions: AttributeDefinition[];
   memoryRetriever: MemoryRetriever;
+  traitAdaptations: TraitAdaptationProjector;
 }

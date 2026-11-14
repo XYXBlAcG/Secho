@@ -9,6 +9,7 @@ export * from "./memory.ts";
 export * from "./messages.ts";
 export * from "./persona-edit.ts";
 export * from "./prompt.ts";
+export * from "./relationship.ts";
 
 export { LlmError, PromptBudgetError, compilePrompt, estimateTokens } from "companion-core";
 export type {

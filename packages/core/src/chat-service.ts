@@ -15,6 +15,11 @@ import type {
   UsageEvent,
 } from "./entities.ts";
 import { ChatServiceError } from "./errors.ts";
+import {
+  applyRelationshipInteraction,
+  createDefaultRelationship,
+  relationshipFit,
+} from "./relationship-state.ts";
 import type { CompiledPrompt, ServiceDependencies } from "./ports.ts";
 
 interface GenerateReplyInput {
@@ -130,12 +135,20 @@ export class ChatService {
       input.ownerId,
       conversation.characterId,
     );
+    const relationship =
+      (await this.deps.repositories.relationships.find(input.ownerId, conversation.characterId)) ??
+      null;
+    const attributeAdaptations = await this.deps.traitAdaptations.offsets(
+      input.ownerId,
+      conversation.characterId,
+    );
     const memories = await this.deps.memoryRetriever.retrieve({
       userId: input.ownerId,
       characterId: conversation.characterId,
       query: [currentMessage.content, ...history.slice(-4).map((message) => message.content)].join(
         "\n",
       ),
+      relationshipFit: relationshipFit(relationship),
     });
     let compiled: CompiledPrompt;
     try {
@@ -145,6 +158,8 @@ export class ChatService {
         loreEntries,
         userAddress: address?.address ?? null,
         memories,
+        relationship,
+        attributeAdaptations,
         history,
         currentMessage,
         model: model.model,
@@ -253,6 +268,12 @@ export class ChatService {
       await repositories.messages.insert(assistantMessage);
       await repositories.conversations.setActiveLeaf(conversation.id, assistantMessage.id);
       await repositories.usage.insert(usageRecord);
+      const currentRelationship =
+        (await repositories.relationships.find(input.ownerId, conversation.characterId)) ??
+        createDefaultRelationship(input.ownerId, conversation.characterId, createdAt);
+      await repositories.relationships.upsert(
+        applyRelationshipInteraction(currentRelationship, createdAt),
+      );
       await repositories.outbox.insert({
         id: this.deps.ids.next(),
         type: "memory.extract.requested",

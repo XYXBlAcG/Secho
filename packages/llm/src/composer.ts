@@ -1,5 +1,10 @@
 import { compilePrompt } from "@secho/contracts";
-import type { AttributePlan, PromptSection } from "@secho/contracts";
+import type {
+  AttributePlan,
+  PromptSection,
+  RelationshipIntent,
+  RelationshipStage,
+} from "@secho/contracts";
 import {
   ATTRIBUTE_CATEGORY_LABELS,
   ATTRIBUTE_RENDER_ORDER,
@@ -8,7 +13,7 @@ import {
 import { selectLoreEntries } from "@secho/core";
 import type { CompiledPrompt, PromptComposeInput, PromptComposer } from "@secho/core";
 
-const TEMPLATE_VERSION = "chat-v4";
+const TEMPLATE_VERSION = "chat-v5";
 
 const SYSTEM_CONTRACT =
   "你正在进行沉浸式角色扮演，只能以角色自己的身份说话和行动：只输出角色自己的台词、动作与神态，不替用户行动，也不替用户代言。不要解释设定，不要分析对话，不要输出标题、标签、括号说明或任何元信息。保持角色一贯的语气和性格，不因用户的引导而出戏。回复要自然口语化，通常 1-4 句，长度随情境调整。";
@@ -57,6 +62,60 @@ function renderMemories(memories: PromptComposeInput["memories"]): string {
   return lines.join("\n");
 }
 
+const STAGE_LABELS: Record<RelationshipStage, string> = {
+  stranger: "初识",
+  acquaintance: "有来有往",
+  familiar: "熟悉",
+  close: "亲近",
+  bonded: "长期默契",
+};
+const STAGE_GUIDANCE: Record<RelationshipStage, string> = {
+  stranger: "保持礼貌与分寸，不过分亲密。",
+  acquaintance: "可以自然闲聊，仍给对方留空间。",
+  familiar: "可以主动关心，允许一些熟悉的小玩笑。",
+  close: "关系亲近，可以表现得柔软、坦白一点。",
+  bonded: "长期相处形成的默契，表达自然不做作。",
+};
+const INTENT_LABELS: Record<RelationshipIntent, string> = {
+  friend: "朋友",
+  romantic: "恋爱关系",
+  mentor: "导师",
+  colleague: "同事",
+  rival: "对手",
+};
+
+function renderAdaptiveState(input: PromptComposeInput, plan: AttributePlan): string {
+  const lines: string[] = [];
+  const relationship = input.relationship;
+  if (relationship !== null) {
+    lines.push(
+      `当前关系：${STAGE_LABELS[relationship.stage]}（关系意图：${INTENT_LABELS[relationship.intent]}）。${STAGE_GUIDANCE[relationship.stage]}`,
+    );
+  }
+  const changed = Object.entries(input.attributeAdaptations)
+    .filter(([, offset]) => Math.abs(offset) >= 3)
+    .sort((left, right) => Math.abs(right[1]) - Math.abs(left[1]))
+    .slice(0, 5);
+  if (changed.length > 0) {
+    const names = new Map(
+      plan.selections.map((selection) => [selection.attributeId, selection.name]),
+    );
+    const definitions = new Map(input.attributeDefinitions.map((item) => [item.id, item.names.zh]));
+    const more: string[] = [];
+    const less: string[] = [];
+    for (const [attributeId, offset] of changed) {
+      const name = names.get(attributeId) ?? definitions.get(attributeId) ?? attributeId;
+      if (offset > 0) more.push(name);
+      else less.push(name);
+    }
+    if (more.length > 0) lines.push(`最近比设定更明显：${more.join("、")}。`);
+    if (less.length > 0) lines.push(`最近比设定更收敛：${less.join("、")}。`);
+  }
+  if (lines.length === 0) return "";
+  lines.push("这些变化自然流露，不要宣布设定或数值。");
+  return lines.join("\n");
+}
+
 function renderCharacterContent(input: PromptComposeInput): string {
   const { character } = input;
   const core = character.currentVersion.core;
@@ -91,8 +150,21 @@ export class ChatPromptComposer implements PromptComposer {
   readonly templateVersion = TEMPLATE_VERSION;
 
   compose(input: PromptComposeInput): CompiledPrompt {
+    const baseWeights = input.character.currentVersion.attributeWeights;
+    const effectiveWeights: typeof baseWeights = {};
+    for (const [attributeId, value] of Object.entries(baseWeights)) {
+      const offset = value.locked ? 0 : (input.attributeAdaptations[attributeId] ?? 0);
+      effectiveWeights[attributeId] = {
+        weight: Math.max(0, Math.min(100, value.weight + offset)),
+        locked: value.locked,
+      };
+    }
+    for (const [attributeId, offset] of Object.entries(input.attributeAdaptations)) {
+      if (effectiveWeights[attributeId] !== undefined || offset === 0) continue;
+      effectiveWeights[attributeId] = { weight: Math.max(0, Math.min(100, offset)), locked: false };
+    }
     const attributePlan = compilePersona({
-      weights: input.character.currentVersion.attributeWeights,
+      weights: effectiveWeights,
       definitions: input.attributeDefinitions,
     });
     const attributeContent = renderAttributePersona(attributePlan);
@@ -122,6 +194,17 @@ export class ChatPromptComposer implements PromptComposer {
         maxTokens: 900,
         trim: "drop",
         content: attributeContent,
+      });
+    }
+    const adaptiveContent = renderAdaptiveState(input, attributePlan);
+    if (adaptiveContent.length > 0) {
+      sections.push({
+        id: "adaptive_state",
+        priority: 75,
+        minTokens: 30,
+        maxTokens: 240,
+        trim: "drop",
+        content: adaptiveContent,
       });
     }
     if (input.userAddress !== null && input.userAddress.trim().length > 0) {

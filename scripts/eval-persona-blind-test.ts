@@ -225,6 +225,8 @@ async function main(): Promise<void> {
         loreEntries: [],
         userAddress: null,
         memories: [],
+        relationship: null,
+        attributeAdaptations: {},
         history: [],
         currentMessage: {
           id: "eval-message",
