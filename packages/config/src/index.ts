@@ -33,6 +33,10 @@ const envSchema = z.object({
   LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.9),
   WEB_DIST_DIR: optionalText,
   APP_ENCRYPTION_KEY: optionalText,
+  EMBEDDING_BASE_URL: optionalText,
+  EMBEDDING_API_KEY: optionalText,
+  EMBEDDING_MODEL: optionalText,
+  EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().max(4096).optional(),
 });
 
 export type LlmProviderName = z.infer<typeof llmProviderSchema>;
@@ -62,6 +66,12 @@ export interface AppConfig {
   llm: LlmConfig;
   webDistDir: string | null;
   appEncryptionKey: string | null;
+  embedding: {
+    baseUrl: string;
+    apiKey: string;
+    model: string;
+    dimensions: number;
+  } | null;
 }
 
 export class ConfigError extends Error {
@@ -110,6 +120,17 @@ export function parseConfig(environment: NodeJS.ProcessEnv): AppConfig {
     throw new ConfigError(
       "LLM_RESERVED_OUTPUT + LLM_MAX_OUTPUT_TOKENS 不能超过 LLM_CONTEXT_WINDOW",
     );
+  if (env.APP_ENCRYPTION_KEY !== undefined && env.APP_ENCRYPTION_KEY.length < 32)
+    throw new ConfigError("APP_ENCRYPTION_KEY 至少 32 字符（可用 openssl rand -base64 32 生成）");
+  const embeddingParts = [env.EMBEDDING_BASE_URL, env.EMBEDDING_API_KEY, env.EMBEDDING_MODEL];
+  const embeddingConfigured = embeddingParts.some((part) => part !== undefined);
+  if (embeddingConfigured && embeddingParts.some((part) => part === undefined))
+    throw new ConfigError(
+      "EMBEDDING_BASE_URL / EMBEDDING_API_KEY / EMBEDDING_MODEL 需要同时配置（或全部留空关闭向量检索）",
+    );
+  const embeddingDimensions = env.EMBEDDING_DIMENSIONS ?? 1536;
+  if (embeddingDimensions !== 1536)
+    throw new ConfigError("EMBEDDING_DIMENSIONS 当前固定为 1536（迁移中的 vector 维度）");
   const webOrigins = env.WEB_ORIGINS.split(",")
     .map((origin) => origin.trim())
     .filter((origin) => origin.length > 0);
@@ -137,6 +158,14 @@ export function parseConfig(environment: NodeJS.ProcessEnv): AppConfig {
     },
     webDistDir: env.WEB_DIST_DIR ?? null,
     appEncryptionKey: env.APP_ENCRYPTION_KEY ?? null,
+    embedding: embeddingConfigured
+      ? {
+          baseUrl: env.EMBEDDING_BASE_URL ?? "",
+          apiKey: env.EMBEDDING_API_KEY ?? "",
+          model: env.EMBEDDING_MODEL ?? "",
+          dimensions: embeddingDimensions,
+        }
+      : null,
   };
 }
 

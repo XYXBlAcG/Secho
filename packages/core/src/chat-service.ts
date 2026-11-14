@@ -130,6 +130,13 @@ export class ChatService {
       input.ownerId,
       conversation.characterId,
     );
+    const memories = await this.deps.memoryRetriever.retrieve({
+      userId: input.ownerId,
+      characterId: conversation.characterId,
+      query: [currentMessage.content, ...history.slice(-4).map((message) => message.content)].join(
+        "\n",
+      ),
+    });
     let compiled: CompiledPrompt;
     try {
       compiled = this.deps.composer.compose({
@@ -137,6 +144,7 @@ export class ChatService {
         attributeDefinitions: this.deps.attributeDefinitions,
         loreEntries,
         userAddress: address?.address ?? null,
+        memories,
         history,
         currentMessage,
         model: model.model,
@@ -162,6 +170,7 @@ export class ChatService {
       templateVersion: compiled.templateVersion,
       plan: compiled.plan,
       attributePlan: compiled.attributePlan,
+      memoryIds: memories.map((memory) => memory.id),
       tokenCounts: {
         prompt: compiled.plan.totalTokens,
         contextWindow: model.contextWindow,
@@ -244,6 +253,16 @@ export class ChatService {
       await repositories.messages.insert(assistantMessage);
       await repositories.conversations.setActiveLeaf(conversation.id, assistantMessage.id);
       await repositories.usage.insert(usageRecord);
+      await repositories.outbox.insert({
+        id: this.deps.ids.next(),
+        type: "memory.extract.requested",
+        payload: {
+          conversationId: conversation.id,
+          userId: input.ownerId,
+          characterId: conversation.characterId,
+        },
+        createdAt,
+      });
     });
     yield {
       type: "message.done",

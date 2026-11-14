@@ -69,6 +69,7 @@ function createInput(overrides: Partial<PromptComposeInput> = {}): PromptCompose
     attributeDefinitions: overrides.attributeDefinitions ?? [],
     loreEntries: overrides.loreEntries ?? [],
     userAddress: overrides.userAddress ?? null,
+    memories: overrides.memories ?? [],
     history: overrides.history ?? [],
     currentMessage: overrides.currentMessage ?? createMessage("user", "今天有点累。"),
     model: overrides.model ?? "test-model",
@@ -82,8 +83,8 @@ describe("ChatPromptComposer", () => {
     const composer = new ChatPromptComposer();
     const result = composer.compose(createInput());
 
-    expect(composer.templateVersion).toBe("chat-v3");
-    expect(result.templateVersion).toBe("chat-v3");
+    expect(composer.templateVersion).toBe("chat-v4");
+    expect(result.templateVersion).toBe("chat-v4");
     expect(result.plan).toMatchObject({
       model: "test-model",
       contextWindow: 32768,
@@ -377,5 +378,49 @@ describe("ChatPromptComposer", () => {
   it("omits the address section when nothing is configured", () => {
     const result = new ChatPromptComposer().compose(createInput());
     expect(result.plan.sections.map((section) => section.id)).not.toContain("user_profile");
+  });
+
+  it("renders retrieved memories with boundaries separated", () => {
+    const baseMemory = {
+      userId: "owner-1",
+      characterId: "character-1",
+      conversationId: null,
+      scope: "character_user" as const,
+      importance: 7,
+      confidence: 0.8,
+      sensitivity: "normal" as const,
+      status: "active" as const,
+      sourceMessageIds: [],
+      extractorVersion: "test",
+      dedupeKey: "key",
+      embedding: null,
+      createdAt: CREATED_AT,
+      updatedAt: CREATED_AT,
+      lastAccessedAt: null,
+    };
+    const memories = [
+      {
+        ...baseMemory,
+        id: "memory-1",
+        kind: "preference" as const,
+        content: "对方喜欢在晚上喝热牛奶。",
+      },
+      {
+        ...baseMemory,
+        id: "memory-2",
+        kind: "boundary" as const,
+        content: "不要主动提起对方的家庭。",
+      },
+    ];
+    const result = new ChatPromptComposer().compose(createInput({ memories }));
+    expect(result.plan.sections.map((section) => section.id)).toContain("memories");
+    expect(result.system).toContain("对方喜欢在晚上喝热牛奶。");
+    expect(result.system).toContain("必须遵守的边界：");
+    expect(result.system).toContain("不要主动提起对方的家庭。");
+  });
+
+  it("omits the memories section when nothing is retrieved", () => {
+    const result = new ChatPromptComposer().compose(createInput());
+    expect(result.plan.sections.map((section) => section.id)).not.toContain("memories");
   });
 });

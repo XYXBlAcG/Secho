@@ -40,9 +40,7 @@ export const characterVersions = pgTable(
     core: jsonb("core").$type<CharacterCore>().notNull(),
     attributeWeights: jsonb("attribute_weights").$type<AttributeWeights>().default({}).notNull(),
     sourceCard: jsonb("source_card").$type<Record<string, unknown>>().default({}).notNull(),
-    createdBy: text("created_by")
-      .notNull()
-      .references(() => users.id, { onDelete: "restrict" }),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

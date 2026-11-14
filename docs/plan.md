@@ -1341,6 +1341,15 @@ G2 只依赖 Secho M1 的角色版本，可在 J1 后提前启动，不依赖 M2
 
 不做：主动、群聊、Agent。
 
+实现记录（2026-11-15，M2-A 已交付，M2-B/C 进行中）：
+
+- 记忆存储与隐私：`memories` 表（pgvector 1536 + HNSW、trigram、active dedupe 部分唯一索引）、会话 `memory_cursor_message_id`、快照 `memory_ids`（迁移 0005）；抽取/去重/检索/隐私策略见 [ADR 0007](./adr/0007-memory-pipeline.md)。
+- 流水线：助手消息同事务写 Outbox `memory.extract.requested` → worker 每分钟分发（[apps/worker/src/outbox-dispatcher.ts](../apps/worker/src/outbox-dispatcher.ts)）→ 抽取服务（[packages/memory/src/extraction.ts](../packages/memory/src/extraction.ts)，m2-v1）按游标窗口抽取，三级去重后入库；失败重试不丢事件。
+- 检索与 Prompt：加权评分（0.45 relevance / 0.25 importance / 0.20 recency / 0.10 relationship_fit）+ MMR + boundary 强制 + secret 不注入，注入 `memories` 段（[packages/llm/src/composer.ts](../packages/llm/src/composer.ts)，chat-v4）；`EMBEDDING_*` 可切换向量检索，未配置时关键词（中文 2-gram）。
+- 用户控制：`/api/memories` 列表/编辑/软删除，Web `/memory/:characterId` 记忆页（分组、重要性、敏感标记、行内编辑与删除），聊天详情抽屉展示本轮使用的记忆。
+- 账号删除：外键级联策略修正见 [ADR 0008](./adr/0008-account-deletion-cascade.md)。
+- 真实验证：真实 Provider 下 6 轮对话由 worker 异步抽取 6 条记忆（事实/偏好/事件），命中记忆进入回复 Prompt 且写入快照 memoryIds，编辑/删除即时生效；单元 260、集成 57 全绿。M2-B 关系状态与人格演化、M2-C 摘要/反思与记忆评测仍待做。
+
 ### 4.6 M3：随时在场
 
 交付：

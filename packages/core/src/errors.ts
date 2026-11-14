@@ -5,6 +5,7 @@ export type ChatServiceErrorCode =
   | "version_not_found"
   | "snapshot_not_found"
   | "branch_not_found"
+  | "memory_not_found"
   | "context_budget_exceeded";
 
 export class ChatServiceError extends Error {

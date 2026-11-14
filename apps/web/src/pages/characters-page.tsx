@@ -100,6 +100,9 @@ export function CharactersPage() {
           <Link to={`/studio/${character.id}`} className="transition-colors hover:text-ink">
             编辑人设
           </Link>
+          <Link to={`/memory/${character.id}`} className="transition-colors hover:text-ink">
+            记忆
+          </Link>
           {CARD_EXPORT_FORMATS.map((format) => (
             <button
               key={format}

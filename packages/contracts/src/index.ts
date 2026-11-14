@@ -5,6 +5,7 @@ export * from "./chat-stream.ts";
 export * from "./conversations.ts";
 export * from "./errors.ts";
 export * from "./llm-settings.ts";
+export * from "./memory.ts";
 export * from "./messages.ts";
 export * from "./persona-edit.ts";
 export * from "./prompt.ts";

@@ -5,6 +5,8 @@ import type {
   CharacterRecord,
   Conversation,
   CreateCharacterRecord,
+  Memory,
+  MemoryDraft,
   Message,
   MessageSenderType,
   PromptSnapshot,
@@ -12,7 +14,7 @@ import type {
   UnitOfWork,
   UsageEvent,
 } from "@secho/core";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDatabase } from "./client.ts";
@@ -22,6 +24,8 @@ import {
   characterVersions,
   characters,
   conversations,
+  memories,
+  outbox,
   usageEvents,
   users,
 } from "./schema/index.ts";
@@ -58,7 +62,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await pool.query("truncate users cascade");
+  await pool.query("truncate users, outbox cascade");
 });
 
 function newId(): string {
@@ -123,6 +127,42 @@ function buildMessage(input: {
     content: input.content,
     promptSnapshotId: input.promptSnapshotId ?? null,
     createdAt: input.createdAt,
+  };
+}
+
+function buildMemoryDraft(input: {
+  userId: string;
+  characterId: string;
+  dedupeKey: string;
+  content?: string;
+  kind?: Memory["kind"];
+  scope?: Memory["scope"];
+  sensitivity?: Memory["sensitivity"];
+  importance?: number;
+  confidence?: number;
+  sourceMessageIds?: string[];
+  conversationId?: string | null;
+  embedding?: number[] | null;
+  createdAt?: Date;
+  updatedAt?: Date;
+}): MemoryDraft {
+  return {
+    id: newId(),
+    userId: input.userId,
+    characterId: input.characterId,
+    conversationId: input.conversationId ?? null,
+    scope: input.scope ?? "character_user",
+    kind: input.kind ?? "fact",
+    content: input.content ?? "用户住在杭州",
+    importance: input.importance ?? 7,
+    confidence: input.confidence ?? 0.9,
+    sensitivity: input.sensitivity ?? "normal",
+    sourceMessageIds: input.sourceMessageIds ?? [],
+    extractorVersion: "extract-v1",
+    dedupeKey: input.dedupeKey,
+    embedding: input.embedding ?? null,
+    createdAt: input.createdAt ?? baseTime,
+    updatedAt: input.updatedAt ?? baseTime,
   };
 }
 
@@ -235,6 +275,7 @@ describe("conversation repository", () => {
       mode: "stage",
       title: "舞台",
       activeLeafMessageId: null,
+      memoryCursorMessageId: null,
       createdAt,
     });
     await expect(repositories.conversations.findById(conversation.id)).resolves.toEqual(
@@ -286,6 +327,33 @@ describe("conversation repository", () => {
     await expect(repositories.conversations.listByOwner(otherOwner)).resolves.toEqual([
       otherConversation,
     ]);
+  });
+
+  it("moves the memory cursor independently of the active leaf", async () => {
+    const ownerId = await createUser("owner");
+    const character = await createCharacter(ownerId);
+    const conversation = await createConversation(ownerId, character);
+    expect(conversation.memoryCursorMessageId).toBeNull();
+    const message = buildMessage({
+      conversationId: conversation.id,
+      parentId: null,
+      senderType: "user",
+      senderId: ownerId,
+      content: "从这一条开始记",
+      createdAt: new Date("2026-11-02T08:02:00.000Z"),
+    });
+    await repositories.messages.insert(message);
+
+    await repositories.conversations.setMemoryCursor(conversation.id, message.id);
+
+    const withCursor = await repositories.conversations.findById(conversation.id);
+    expect(withCursor?.memoryCursorMessageId).toBe(message.id);
+    expect(withCursor?.activeLeafMessageId).toBeNull();
+
+    await repositories.conversations.setMemoryCursor(conversation.id, null);
+    await expect(repositories.conversations.findById(conversation.id)).resolves.toEqual(
+      conversation,
+    );
   });
 });
 
@@ -379,9 +447,47 @@ describe("prompt snapshot repository", () => {
       templateVersion: "chat-v1",
       plan,
       attributePlan: null,
+      memoryIds: [],
       tokenCounts: { prompt: plan.totalTokens, contextWindow: 8192, reservedOutput: 512 },
       hash: plan.hash,
       createdAt: new Date("2026-11-02T00:03:00.000Z"),
+    };
+
+    await repositories.snapshots.insert(snapshot);
+
+    await expect(repositories.snapshots.findById(snapshot.id)).resolves.toEqual(snapshot);
+  });
+
+  it("round trips the memory ids referenced by the prompt", async () => {
+    const ownerId = await createUser("owner");
+    const character = await createCharacter(ownerId);
+    const conversation = await createConversation(ownerId, character);
+    const plan: PromptPlan = compilePrompt(
+      [
+        {
+          id: "memory",
+          priority: 80,
+          minTokens: 8,
+          maxTokens: 64,
+          trim: "drop",
+          content: "你记得用户住在杭州",
+        },
+      ],
+      { model: "fake-model", contextWindow: 8192, reservedOutput: 512 },
+    );
+    const memoryIds = [newId(), newId()];
+    const snapshot: PromptSnapshot = {
+      id: newId(),
+      conversationId: conversation.id,
+      messageId: null,
+      model: "fake-model",
+      templateVersion: "chat-v1",
+      plan,
+      attributePlan: null,
+      memoryIds,
+      tokenCounts: { prompt: plan.totalTokens, contextWindow: 8192, reservedOutput: 512 },
+      hash: plan.hash,
+      createdAt: new Date("2026-11-02T00:04:00.000Z"),
     };
 
     await repositories.snapshots.insert(snapshot);
@@ -614,5 +720,336 @@ describe("user character addresses", () => {
 
     await repositories.addresses.delete(ownerId, character.id);
     expect(await repositories.addresses.findByUserAndCharacter(ownerId, character.id)).toBeNull();
+  });
+});
+
+describe("memory repository", () => {
+  it("inserts a memory without embedding and reads it back as active", async () => {
+    const ownerId = await createUser("memory-owner");
+    const character = await createCharacter(ownerId);
+    const draft = buildMemoryDraft({
+      userId: ownerId,
+      characterId: character.id,
+      dedupeKey: "fact:city",
+    });
+
+    const inserted = await repositories.memory.insert(draft);
+
+    expect(inserted).toEqual({ ...draft, status: "active", lastAccessedAt: null });
+    await expect(repositories.memory.findById(draft.id)).resolves.toEqual(inserted);
+  });
+
+  it("round trips a 1536-dimensional embedding through pgvector", async () => {
+    const ownerId = await createUser("memory-embedding");
+    const character = await createCharacter(ownerId);
+    const embedding = Array.from({ length: 1536 }, (_, index) => (index % 16) / 16);
+    const draft = buildMemoryDraft({
+      userId: ownerId,
+      characterId: character.id,
+      dedupeKey: "episode:rain",
+      kind: "episode",
+      embedding,
+    });
+
+    const inserted = await repositories.memory.insert(draft);
+    expect(inserted.embedding).toEqual(embedding);
+    await expect(repositories.memory.findById(draft.id)).resolves.toEqual(inserted);
+
+    const dimensions = await pool.query<{ dimensions: number }>(
+      "select vector_dims(embedding) as dimensions from memories where id = $1",
+      [draft.id],
+    );
+    expect(dimensions.rows[0]?.dimensions).toBe(1536);
+
+    const replacement = Array.from({ length: 1536 }, (_, index) => ((index + 8) % 16) / 16);
+    const updated = await repositories.memory.update(
+      draft.id,
+      { embedding: replacement },
+      new Date(baseTime.getTime() + 60_000),
+    );
+    expect(updated.embedding).toEqual(replacement);
+    await expect(repositories.memory.findById(draft.id)).resolves.toEqual(updated);
+  });
+
+  it("finds a dedupe key only among active memories", async () => {
+    const ownerId = await createUser("memory-dedupe");
+    const character = await createCharacter(ownerId);
+    const first = await repositories.memory.insert(
+      buildMemoryDraft({ userId: ownerId, characterId: character.id, dedupeKey: "fact:city" }),
+    );
+    await expect(
+      repositories.memory.findByDedupeKey(ownerId, character.id, "fact:city"),
+    ).resolves.toEqual(first);
+    await expect(
+      repositories.memory.findByDedupeKey(ownerId, character.id, "fact:unknown"),
+    ).resolves.toBeNull();
+
+    const deletedAt = new Date(baseTime.getTime() + 60_000);
+    const deleted = await repositories.memory.update(first.id, { status: "deleted" }, deletedAt);
+    expect(deleted.status).toBe("deleted");
+    await expect(
+      repositories.memory.findByDedupeKey(ownerId, character.id, "fact:city"),
+    ).resolves.toBeNull();
+
+    const reinserted = await repositories.memory.insert(
+      buildMemoryDraft({
+        userId: ownerId,
+        characterId: character.id,
+        dedupeKey: "fact:city",
+        content: "用户搬到了上海",
+        createdAt: deletedAt,
+        updatedAt: deletedAt,
+      }),
+    );
+    await expect(
+      repositories.memory.findByDedupeKey(ownerId, character.id, "fact:city"),
+    ).resolves.toEqual(reinserted);
+  });
+
+  it("rejects a second active memory with the same dedupe key", async () => {
+    const ownerId = await createUser("memory-unique");
+    const character = await createCharacter(ownerId);
+    const first = await repositories.memory.insert(
+      buildMemoryDraft({ userId: ownerId, characterId: character.id, dedupeKey: "fact:city" }),
+    );
+
+    let error: unknown;
+    try {
+      await repositories.memory.insert(
+        buildMemoryDraft({
+          userId: ownerId,
+          characterId: character.id,
+          dedupeKey: "fact:city",
+          content: "重复的记忆",
+        }),
+      );
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as { cause?: { code?: string } }).cause?.code).toBe("23505");
+    const rows = await db.select().from(memories);
+    expect(rows.map((row) => row.id)).toEqual([first.id]);
+  });
+
+  it("lists memories by status and kind with a limit, newest update first", async () => {
+    const ownerId = await createUser("memory-list");
+    const character = await createCharacter(ownerId);
+    const city = await repositories.memory.insert(
+      buildMemoryDraft({
+        userId: ownerId,
+        characterId: character.id,
+        dedupeKey: "fact:city",
+        kind: "fact",
+        content: "用户住在杭州",
+        updatedAt: new Date("2026-11-02T00:00:00.000Z"),
+      }),
+    );
+    const tea = await repositories.memory.insert(
+      buildMemoryDraft({
+        userId: ownerId,
+        characterId: character.id,
+        dedupeKey: "preference:tea",
+        kind: "preference",
+        content: "用户爱喝龙井",
+        updatedAt: new Date("2026-11-03T00:00:00.000Z"),
+      }),
+    );
+    const job = await repositories.memory.insert(
+      buildMemoryDraft({
+        userId: ownerId,
+        characterId: character.id,
+        dedupeKey: "fact:job",
+        kind: "fact",
+        content: "用户在设计新项目",
+        updatedAt: new Date("2026-11-04T00:00:00.000Z"),
+      }),
+    );
+    const deletedAt = new Date("2026-11-05T00:00:00.000Z");
+    const deletedJob = await repositories.memory.update(job.id, { status: "deleted" }, deletedAt);
+
+    await expect(
+      repositories.memory.list({ userId: ownerId, characterId: character.id }),
+    ).resolves.toEqual([tea, city]);
+    await expect(
+      repositories.memory.list({
+        userId: ownerId,
+        characterId: character.id,
+        statuses: ["deleted"],
+      }),
+    ).resolves.toEqual([deletedJob]);
+    await expect(
+      repositories.memory.list({ userId: ownerId, characterId: character.id, kinds: ["fact"] }),
+    ).resolves.toEqual([city]);
+    await expect(
+      repositories.memory.list({
+        userId: ownerId,
+        characterId: character.id,
+        statuses: ["active", "deleted"],
+        kinds: ["fact"],
+      }),
+    ).resolves.toEqual([deletedJob, city]);
+    await expect(
+      repositories.memory.list({ userId: ownerId, characterId: character.id, limit: 1 }),
+    ).resolves.toEqual([tea]);
+  });
+
+  it("updates only the provided fields with the given updatedAt", async () => {
+    const ownerId = await createUser("memory-update");
+    const character = await createCharacter(ownerId);
+    const inserted = await repositories.memory.insert(
+      buildMemoryDraft({ userId: ownerId, characterId: character.id, dedupeKey: "fact:city" }),
+    );
+    const updatedAt = new Date(baseTime.getTime() + 60_000);
+    const updated = await repositories.memory.update(
+      inserted.id,
+      { content: "用户搬到了上海", importance: 9, dedupeKey: "fact:city:shanghai" },
+      updatedAt,
+    );
+
+    expect(updated).toEqual({
+      ...inserted,
+      content: "用户搬到了上海",
+      importance: 9,
+      dedupeKey: "fact:city:shanghai",
+      updatedAt,
+    });
+    await expect(repositories.memory.findById(inserted.id)).resolves.toEqual(updated);
+
+    const deletedAt = new Date(updatedAt.getTime() + 60_000);
+    const deleted = await repositories.memory.update(inserted.id, { status: "deleted" }, deletedAt);
+    expect(deleted).toEqual({ ...updated, status: "deleted", updatedAt: deletedAt });
+  });
+
+  it("touches the access time of the requested memories", async () => {
+    const ownerId = await createUser("memory-touch");
+    const character = await createCharacter(ownerId);
+    const touched = await repositories.memory.insert(
+      buildMemoryDraft({ userId: ownerId, characterId: character.id, dedupeKey: "fact:city" }),
+    );
+    const untouched = await repositories.memory.insert(
+      buildMemoryDraft({ userId: ownerId, characterId: character.id, dedupeKey: "preference:tea" }),
+    );
+    const at = new Date(baseTime.getTime() + 60_000);
+
+    await repositories.memory.touchAccessed([touched.id], at);
+
+    await expect(repositories.memory.findById(touched.id)).resolves.toEqual({
+      ...touched,
+      lastAccessedAt: at,
+    });
+    await expect(repositories.memory.findById(untouched.id)).resolves.toEqual(untouched);
+
+    const later = new Date(at.getTime() + 60_000);
+    await repositories.memory.touchAccessed([touched.id, untouched.id], later);
+    await expect(repositories.memory.findById(touched.id)).resolves.toEqual({
+      ...touched,
+      lastAccessedAt: later,
+    });
+    await expect(repositories.memory.findById(untouched.id)).resolves.toEqual({
+      ...untouched,
+      lastAccessedAt: later,
+    });
+  });
+
+  it("isolates memories by user and character", async () => {
+    const ownerId = await createUser("memory-owner");
+    const otherOwnerId = await createUser("memory-other");
+    const firstCharacter = await createCharacter(ownerId);
+    const secondCharacter = await createCharacter(ownerId);
+    const otherCharacter = await createCharacter(otherOwnerId);
+    const first = await repositories.memory.insert(
+      buildMemoryDraft({ userId: ownerId, characterId: firstCharacter.id, dedupeKey: "fact:city" }),
+    );
+    const second = await repositories.memory.insert(
+      buildMemoryDraft({
+        userId: ownerId,
+        characterId: secondCharacter.id,
+        dedupeKey: "fact:city",
+      }),
+    );
+    const third = await repositories.memory.insert(
+      buildMemoryDraft({
+        userId: otherOwnerId,
+        characterId: otherCharacter.id,
+        dedupeKey: "fact:city",
+      }),
+    );
+
+    await expect(
+      repositories.memory.list({ userId: ownerId, characterId: firstCharacter.id }),
+    ).resolves.toEqual([first]);
+    await expect(
+      repositories.memory.list({ userId: ownerId, characterId: secondCharacter.id }),
+    ).resolves.toEqual([second]);
+    await expect(
+      repositories.memory.list({ userId: otherOwnerId, characterId: firstCharacter.id }),
+    ).resolves.toEqual([]);
+    await expect(
+      repositories.memory.findByDedupeKey(otherOwnerId, otherCharacter.id, "fact:city"),
+    ).resolves.toEqual(third);
+  });
+});
+
+describe("outbox repository", () => {
+  it("inserts pending events and lists them oldest first with a limit", async () => {
+    const first = {
+      id: newId(),
+      type: "memory.extract.requested",
+      payload: { conversationId: newId(), turns: 6 },
+      createdAt: new Date("2026-11-02T00:00:00.000Z"),
+    };
+    const second = {
+      id: newId(),
+      type: "memory.consolidate.requested",
+      payload: { userId: "user-1" },
+      createdAt: new Date("2026-11-02T00:01:00.000Z"),
+    };
+
+    await repositories.outbox.insert(second);
+    await repositories.outbox.insert(first);
+
+    await expect(repositories.outbox.listPending(10)).resolves.toEqual([
+      { ...first, status: "pending", dispatchedAt: null },
+      { ...second, status: "pending", dispatchedAt: null },
+    ]);
+    await expect(repositories.outbox.listPending(1)).resolves.toEqual([
+      { ...first, status: "pending", dispatchedAt: null },
+    ]);
+  });
+
+  it("marks the given events as dispatched with the dispatch time", async () => {
+    const first = {
+      id: newId(),
+      type: "memory.extract.requested",
+      payload: { conversationId: newId() },
+      createdAt: new Date("2026-11-02T00:00:00.000Z"),
+    };
+    const second = {
+      id: newId(),
+      type: "telegram.send.requested",
+      payload: { chatId: "42" },
+      createdAt: new Date("2026-11-02T00:01:00.000Z"),
+    };
+    await repositories.outbox.insert(first);
+    await repositories.outbox.insert(second);
+    const firstDispatchedAt = new Date("2026-11-02T00:02:00.000Z");
+    const secondDispatchedAt = new Date("2026-11-02T00:03:00.000Z");
+
+    await repositories.outbox.markDispatched([first.id], firstDispatchedAt);
+
+    await expect(repositories.outbox.listPending(10)).resolves.toEqual([
+      { ...second, status: "pending", dispatchedAt: null },
+    ]);
+
+    await repositories.outbox.markDispatched([second.id], secondDispatchedAt);
+
+    await expect(repositories.outbox.listPending(10)).resolves.toEqual([]);
+    const rows = await db.select().from(outbox).orderBy(asc(outbox.createdAt));
+    expect(rows.map(({ id, status, dispatchedAt }) => ({ id, status, dispatchedAt }))).toEqual([
+      { id: first.id, status: "dispatched", dispatchedAt: firstDispatchedAt },
+      { id: second.id, status: "dispatched", dispatchedAt: secondDispatchedAt },
+    ]);
   });
 });

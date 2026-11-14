@@ -77,6 +77,9 @@ importers:
       '@secho/llm':
         specifier: workspace:*
         version: link:../../packages/llm
+      '@secho/memory':
+        specifier: workspace:*
+        version: link:../../packages/memory
       better-auth:
         specifier: 1.7.23
         version: 1.7.23(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.0(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)))
@@ -132,15 +135,27 @@ importers:
       '@secho/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@secho/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@secho/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@secho/llm':
+        specifier: workspace:*
+        version: link:../../packages/llm
+      '@secho/memory':
+        specifier: workspace:*
+        version: link:../../packages/memory
       pg-boss:
         specifier: 12.38.2
         version: 12.38.2(@opentelemetry/api@1.10.0)
       pino:
         specifier: 10.4.0
         version: 10.4.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/attributes:
     dependencies:
@@ -217,6 +232,18 @@ importers:
       companion-core:
         specifier: file:../../vendor/companion-core-0.2.0.tgz
         version: file:vendor/companion-core-0.2.0.tgz(zod@4.6.7)
+
+  packages/memory:
+    dependencies:
+      '@secho/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@secho/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
 packages:
 

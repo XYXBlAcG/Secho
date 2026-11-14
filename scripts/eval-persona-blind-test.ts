@@ -224,6 +224,7 @@ async function main(): Promise<void> {
         attributeDefinitions: curatedAttributes,
         loreEntries: [],
         userAddress: null,
+        memories: [],
         history: [],
         currentMessage: {
           id: "eval-message",

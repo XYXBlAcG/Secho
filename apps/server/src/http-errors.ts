@@ -26,6 +26,7 @@ function chatServiceErrorStatus(code: ChatServiceError["code"]): number {
     case "version_not_found":
     case "snapshot_not_found":
     case "branch_not_found":
+    case "memory_not_found":
       return 404;
     case "regenerate_target_invalid":
     case "context_budget_exceeded":

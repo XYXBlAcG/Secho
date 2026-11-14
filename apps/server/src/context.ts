@@ -1,15 +1,14 @@
 import type { AppConfig } from "@secho/config";
 import type { AttributeCatalogDto, LlmProvider } from "@secho/contracts";
-import type { PromptComposer, Repositories, UnitOfWork } from "@secho/core";
+import type { LlmSettingsService, PromptComposer, Repositories, UnitOfWork } from "@secho/core";
 import {
   CharacterService,
   ChatService,
   ConversationService,
-  LlmSettingsService,
+  MemoryService,
   PersonaEditService,
   PersonaPreviewService,
   createIdGenerator,
-  createSecretCipher,
   createSystemClock,
 } from "@secho/core";
 import {
@@ -20,7 +19,13 @@ import {
 } from "@secho/attributes";
 import { createDatabase, createRepositories, createUnitOfWork } from "@secho/db";
 import type { DatabaseHandle } from "@secho/db";
-import { ChatPromptComposer, createLlmProvider } from "@secho/llm";
+import {
+  ChatPromptComposer,
+  createEmbeddingProvider,
+  createLlmProvider,
+  createLlmSettingsRuntime,
+} from "@secho/llm";
+import { createMemoryRetriever } from "@secho/memory";
 import { createAuth } from "./auth.ts";
 import type { Auth } from "./auth.ts";
 
@@ -39,6 +44,7 @@ export interface AppContext {
     preview: PersonaPreviewService;
     personaEdit: PersonaEditService;
     llmSettings: LlmSettingsService;
+    memory: MemoryService;
   };
   attributeCatalog: AttributeCatalogDto;
   ping: () => Promise<void>;
@@ -53,33 +59,35 @@ export function createAppContext(config: AppConfig): AppContext {
   const clock = createSystemClock();
   const ids = createIdGenerator();
   const llm = createLlmProvider(config.llm);
-  const cipher = createSecretCipher(config.appEncryptionKey ?? config.betterAuthSecret);
-  const llmSettings = new LlmSettingsService({
+  const llmSettings = createLlmSettingsRuntime({
+    llm: config.llm,
+    appEncryptionKey: config.appEncryptionKey,
+    betterAuthSecret: config.betterAuthSecret,
     settings: repositories.llmSettings,
-    cipher,
     ids,
     clock,
-    providerBuilder: (input) =>
-      createLlmProvider({
-        provider: input.provider,
-        baseUrl: input.baseUrl,
-        apiKey: input.apiKey,
-        model: input.model,
-        timeoutMs: config.llm.timeoutMs,
-        contextWindow: config.llm.contextWindow,
-        reservedOutput: config.llm.reservedOutput,
-        maxOutputTokens: config.llm.maxOutputTokens,
-        temperature: config.llm.temperature,
-      }),
-    fallbackProvider: llm,
-    fallbackConfig: {
-      provider: config.llm.provider,
-      baseUrl: config.llm.baseUrl,
-      model: config.llm.model,
-      hasApiKey: config.llm.apiKey !== null,
-    },
+  });
+  const memory = new MemoryService({
+    characters: repositories.characters,
+    memory: repositories.memory,
+    clock,
   });
   const composer = new ChatPromptComposer();
+  const embeddingProvider =
+    config.embedding === null
+      ? null
+      : createEmbeddingProvider({
+          baseUrl: config.embedding.baseUrl,
+          apiKey: config.embedding.apiKey,
+          model: config.embedding.model,
+          dimensions: config.embedding.dimensions,
+          timeoutMs: config.llm.timeoutMs,
+        });
+  const memoryRetriever = createMemoryRetriever({
+    repository: repositories.memory,
+    embeddingProvider,
+    clock,
+  });
   const personaEdit = new PersonaEditService({
     characters: repositories.characters,
     llmResolver: llmSettings,
@@ -101,6 +109,7 @@ export function createAppContext(config: AppConfig): AppContext {
     composer,
     model,
     attributeDefinitions: curatedAttributes,
+    memoryRetriever,
   });
   const preview = new PersonaPreviewService({
     characters: repositories.characters,
@@ -138,6 +147,7 @@ export function createAppContext(config: AppConfig): AppContext {
       preview,
       personaEdit,
       llmSettings,
+      memory,
     },
     attributeCatalog: {
       definitions: curatedAttributes,

@@ -14,7 +14,10 @@ import type {
   LlmProviderSettingsRecord,
   LoreEntry,
   LoreEntryDraft,
+  Memory,
+  MemoryDraft,
   Message,
+  OutboxEvent,
   PromptSnapshot,
   UsageEvent,
   UserCharacterAddress,
@@ -67,6 +70,7 @@ export interface ConversationRepository {
   findById(id: string): Promise<Conversation | null>;
   listByOwner(ownerId: string): Promise<Conversation[]>;
   setActiveLeaf(conversationId: string, messageId: string): Promise<void>;
+  setMemoryCursor(conversationId: string, messageId: string | null): Promise<void>;
 }
 
 export interface MessageRepository {
@@ -95,6 +99,60 @@ export interface LoreEntryRepository {
   listByCharacterVersion(characterVersionId: string): Promise<LoreEntry[]>;
 }
 
+export interface MemoryQuery {
+  userId: string;
+  characterId: string;
+  statuses?: ReadonlyArray<Memory["status"]>;
+  kinds?: ReadonlyArray<Memory["kind"]>;
+  limit?: number;
+}
+
+export interface MemoryRepository {
+  insert(memory: MemoryDraft): Promise<Memory>;
+  findById(memoryId: string): Promise<Memory | null>;
+  findByDedupeKey(userId: string, characterId: string, dedupeKey: string): Promise<Memory | null>;
+  list(query: MemoryQuery): Promise<Memory[]>;
+  update(
+    memoryId: string,
+    patch: {
+      content?: string;
+      importance?: number;
+      status?: Memory["status"];
+      dedupeKey?: string;
+      embedding?: number[] | null;
+    },
+    updatedAt: Date,
+  ): Promise<Memory>;
+  touchAccessed(memoryIds: string[], at: Date): Promise<void>;
+}
+
+export interface OutboxRepository {
+  insert(event: {
+    id: string;
+    type: string;
+    payload: Record<string, unknown>;
+    createdAt: Date;
+  }): Promise<void>;
+  listPending(limit: number): Promise<OutboxEvent[]>;
+  markDispatched(ids: string[], at: Date): Promise<void>;
+}
+
+export interface EmbeddingProvider {
+  dimensions: number;
+  embed(texts: string[]): Promise<number[][]>;
+}
+
+export interface MemoryRetrievalInput {
+  userId: string;
+  characterId: string;
+  query: string;
+  limit?: number;
+}
+
+export interface MemoryRetriever {
+  retrieve(input: MemoryRetrievalInput): Promise<Memory[]>;
+}
+
 export interface LlmProviderSettingsRepository {
   findByUserId(userId: string): Promise<LlmProviderSettingsRecord | null>;
   upsert(record: LlmProviderSettingsRecord): Promise<LlmProviderSettingsRecord>;
@@ -110,6 +168,8 @@ export interface Repositories {
   llmSettings: LlmProviderSettingsRepository;
   lore: LoreEntryRepository;
   addresses: UserCharacterAddressRepository;
+  memory: MemoryRepository;
+  outbox: OutboxRepository;
 }
 
 export interface UnitOfWork {
@@ -121,6 +181,7 @@ export interface PromptComposeInput {
   attributeDefinitions: AttributeDefinition[];
   loreEntries: LoreEntry[];
   userAddress: string | null;
+  memories: Memory[];
   history: Message[];
   currentMessage: Message;
   model: string;
@@ -173,4 +234,5 @@ export interface ServiceDependencies {
   composer: PromptComposer;
   model: ChatModelConfig;
   attributeDefinitions: AttributeDefinition[];
+  memoryRetriever: MemoryRetriever;
 }

@@ -14,7 +14,10 @@ import type {
   Conversation,
   LlmProviderSettingsRecord,
   LoreEntry,
+  Memory,
+  MemoryDraft,
   Message,
+  OutboxEvent,
   PromptSnapshot,
   UsageEvent,
   UserCharacterAddress,
@@ -32,6 +35,10 @@ import type {
   LlmProviderResolver,
   LlmProviderSettingsRepository,
   LoreEntryRepository,
+  MemoryQuery,
+  MemoryRepository,
+  MemoryRetriever,
+  OutboxRepository,
   UserCharacterAddressRepository,
   MessageRepository,
   PromptComposeInput,
@@ -162,6 +169,7 @@ export class InMemoryConversationRepository implements ConversationRepository {
       mode: input.mode,
       title: input.title,
       activeLeafMessageId: null,
+      memoryCursorMessageId: null,
       createdAt: input.createdAt,
     };
     this.items.push(conversation);
@@ -174,6 +182,11 @@ export class InMemoryConversationRepository implements ConversationRepository {
 
   async listByOwner(ownerId: string): Promise<Conversation[]> {
     return this.items.filter((conversation) => conversation.ownerId === ownerId);
+  }
+
+  async setMemoryCursor(conversationId: string, messageId: string | null): Promise<void> {
+    const conversation = this.items.find((item) => item.id === conversationId);
+    if (conversation) conversation.memoryCursorMessageId = messageId;
   }
 
   async setActiveLeaf(conversationId: string, messageId: string): Promise<void> {
@@ -301,6 +314,110 @@ export function createStaticLlmResolver(
   return { resolve: async () => ({ provider, model }) };
 }
 
+export class InMemoryMemoryRepository implements MemoryRepository {
+  readonly items: Memory[] = [];
+
+  async insert(memory: MemoryDraft): Promise<Memory> {
+    const record: Memory = { ...memory, status: "active", lastAccessedAt: null };
+    this.items.push(record);
+    return record;
+  }
+
+  async findById(memoryId: string): Promise<Memory | null> {
+    return this.items.find((item) => item.id === memoryId) ?? null;
+  }
+
+  async findByDedupeKey(
+    userId: string,
+    characterId: string,
+    dedupeKey: string,
+  ): Promise<Memory | null> {
+    return (
+      this.items.find(
+        (item) =>
+          item.userId === userId &&
+          item.characterId === characterId &&
+          item.dedupeKey === dedupeKey &&
+          item.status === "active",
+      ) ?? null
+    );
+  }
+
+  async list(query: MemoryQuery): Promise<Memory[]> {
+    const statuses = query.statuses ?? ["active"];
+    return this.items
+      .filter(
+        (item) =>
+          item.userId === query.userId &&
+          item.characterId === query.characterId &&
+          statuses.includes(item.status) &&
+          (query.kinds === undefined || query.kinds.includes(item.kind)),
+      )
+      .slice(0, query.limit ?? 500);
+  }
+
+  async update(
+    memoryId: string,
+    patch: {
+      content?: string;
+      importance?: number;
+      status?: Memory["status"];
+      dedupeKey?: string;
+      embedding?: number[] | null;
+    },
+    updatedAt: Date,
+  ): Promise<Memory> {
+    const index = this.items.findIndex((item) => item.id === memoryId);
+    if (index < 0) throw new Error(`memory ${memoryId} 不存在`);
+    const current = this.items[index];
+    if (!current) throw new Error(`memory ${memoryId} 不存在`);
+    const next: Memory = {
+      ...current,
+      ...(patch.content === undefined ? {} : { content: patch.content }),
+      ...(patch.importance === undefined ? {} : { importance: patch.importance }),
+      ...(patch.status === undefined ? {} : { status: patch.status }),
+      ...(patch.dedupeKey === undefined ? {} : { dedupeKey: patch.dedupeKey }),
+      ...(patch.embedding === undefined ? {} : { embedding: patch.embedding }),
+      updatedAt,
+    };
+    this.items[index] = next;
+    return next;
+  }
+
+  async touchAccessed(memoryIds: string[], at: Date): Promise<void> {
+    for (const memory of this.items) if (memoryIds.includes(memory.id)) memory.lastAccessedAt = at;
+  }
+}
+
+export class InMemoryOutboxRepository implements OutboxRepository {
+  readonly items: OutboxEvent[] = [];
+
+  async insert(event: {
+    id: string;
+    type: string;
+    payload: Record<string, unknown>;
+    createdAt: Date;
+  }): Promise<void> {
+    this.items.push({ ...event, status: "pending", dispatchedAt: null });
+  }
+
+  async listPending(limit: number): Promise<OutboxEvent[]> {
+    return this.items.filter((item) => item.status === "pending").slice(0, limit);
+  }
+
+  async markDispatched(ids: string[], at: Date): Promise<void> {
+    for (const event of this.items)
+      if (ids.includes(event.id)) {
+        event.status = "dispatched";
+        event.dispatchedAt = at;
+      }
+  }
+}
+
+export function createMemoryRetrieverStub(memories: Memory[] = []): MemoryRetriever {
+  return { retrieve: async () => memories };
+}
+
 export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly lore = new InMemoryLoreEntryRepository();
   readonly characters = new InMemoryCharacterRepository(this.lore.items);
@@ -310,6 +427,8 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly usage = new InMemoryUsageRepository();
   readonly llmSettings = new InMemoryLlmSettingsRepository();
   readonly addresses = new InMemoryUserCharacterAddressRepository();
+  readonly memory = new InMemoryMemoryRepository();
+  readonly outbox = new InMemoryOutboxRepository();
 
   async run<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
     return work(this);
@@ -424,6 +543,7 @@ export interface CoreFixture {
   ids: IdGenerator;
   llm: LlmProvider;
   llmResolver: LlmProviderResolver;
+  memoryRetriever: MemoryRetriever;
   composer: PromptComposer;
   model: ChatModelConfig;
   attributeDefinitions: AttributeDefinition[];
@@ -443,6 +563,7 @@ export function createCoreFixture(
     ids: createSequentialIds(),
     llm,
     llmResolver: createStaticLlmResolver(llm),
+    memoryRetriever: createMemoryRetrieverStub(),
     composer: overrides.composer ?? new StubPromptComposer(),
     model: {
       model: "test-model",

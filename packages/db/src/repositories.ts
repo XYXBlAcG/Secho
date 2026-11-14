@@ -20,6 +20,8 @@ import type { DbExecutor } from "./executor.ts";
 import { PostgresUserCharacterAddressRepository } from "./address-repository.ts";
 import { PostgresLlmProviderSettingsRepository } from "./llm-settings-repository.ts";
 import { PostgresLoreEntryRepository } from "./lore-repository.ts";
+import { PostgresMemoryRepository } from "./memory-repository.ts";
+import { PostgresOutboxRepository } from "./outbox-repository.ts";
 import {
   characterVersions,
   characters,
@@ -84,6 +86,7 @@ function toConversation(row: ConversationRow): Conversation {
     mode: row.mode,
     title: row.title,
     activeLeafMessageId: row.activeLeafMessageId,
+    memoryCursorMessageId: row.memoryCursorMessageId,
     createdAt: row.createdAt,
   };
 }
@@ -110,6 +113,7 @@ function toPromptSnapshot(row: PromptSnapshotRow): PromptSnapshot {
     templateVersion: row.templateVersion,
     plan: row.plan,
     attributePlan: row.attributePlan,
+    memoryIds: row.memoryIds,
     tokenCounts: row.tokenCounts,
     hash: row.hash,
     createdAt: row.createdAt,
@@ -305,6 +309,7 @@ class PostgresConversationRepository implements ConversationRepository {
       mode: input.mode,
       title: input.title,
       activeLeafMessageId: null,
+      memoryCursorMessageId: null,
       createdAt: input.createdAt,
     };
   }
@@ -332,6 +337,13 @@ class PostgresConversationRepository implements ConversationRepository {
     await this.db
       .update(conversations)
       .set({ activeLeafMessageId: messageId, updatedAt: sql`now()` })
+      .where(eq(conversations.id, conversationId));
+  }
+
+  async setMemoryCursor(conversationId: string, messageId: string | null): Promise<void> {
+    await this.db
+      .update(conversations)
+      .set({ memoryCursorMessageId: messageId, updatedAt: sql`now()` })
       .where(eq(conversations.id, conversationId));
   }
 }
@@ -413,6 +425,7 @@ class PostgresPromptSnapshotRepository implements PromptSnapshotRepository {
       templateVersion: snapshot.templateVersion,
       plan: snapshot.plan,
       attributePlan: snapshot.attributePlan,
+      memoryIds: snapshot.memoryIds,
       tokenCounts: snapshot.tokenCounts,
       hash: snapshot.hash,
       createdAt: snapshot.createdAt,
@@ -462,5 +475,7 @@ export function createRepositories(executor: DbExecutor): Repositories {
     llmSettings: new PostgresLlmProviderSettingsRepository(executor),
     lore: new PostgresLoreEntryRepository(executor),
     addresses: new PostgresUserCharacterAddressRepository(executor),
+    memory: new PostgresMemoryRepository(executor),
+    outbox: new PostgresOutboxRepository(executor),
   };
 }

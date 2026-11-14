@@ -41,6 +41,7 @@ async function seed(fixture: CoreFixture): Promise<Seed> {
     composer: fixture.composer,
     model: fixture.model,
     attributeDefinitions: fixture.attributeDefinitions,
+    memoryRetriever: fixture.memoryRetriever,
   });
   const character = await characters.create(OWNER_ID, {
     name: "小满",
@@ -228,5 +229,44 @@ describe("ChatService.regenerate", () => {
     await expect(
       collect(chat.regenerate({ ownerId: OWNER_ID, conversationId, messageId: firstReply.id })),
     ).rejects.toMatchObject({ code: "regenerate_target_invalid" });
+  });
+});
+
+describe("ChatService memory retrieval", () => {
+  it("passes retrieved memories to the composer and records their ids in the snapshot", async () => {
+    const fixture = createCoreFixture();
+    const memory = {
+      id: "memory-1",
+      userId: OWNER_ID,
+      characterId: "",
+      conversationId: null,
+      scope: "character_user" as const,
+      kind: "preference" as const,
+      content: "对方喜欢热牛奶。",
+      importance: 7,
+      confidence: 0.8,
+      sensitivity: "normal" as const,
+      status: "active" as const,
+      sourceMessageIds: [],
+      extractorVersion: "test",
+      dedupeKey: "dedupe-1",
+      embedding: null,
+      createdAt: fixture.clock.now(),
+      updatedAt: fixture.clock.now(),
+      lastAccessedAt: null,
+    };
+    fixture.memoryRetriever = {
+      retrieve: async (input) => {
+        memory.characterId = input.characterId;
+        return [memory];
+      },
+    };
+    const { chat, conversationId } = await seed(fixture);
+    await collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "我想喝点热牛奶" }));
+
+    const composer = fixture.composer as StubPromptComposer;
+    expect(composer.inputs[0]?.memories.map((item) => item.id)).toEqual(["memory-1"]);
+    expect(fixture.repositories.snapshots.items[0]?.memoryIds).toEqual(["memory-1"]);
+    expect(fixture.repositories.outbox.items[0]?.type).toBe("memory.extract.requested");
   });
 });

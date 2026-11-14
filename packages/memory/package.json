@@ -1,0 +1,16 @@
+{
+  "name": "@secho/memory",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@secho/contracts": "workspace:*",
+    "@secho/core": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

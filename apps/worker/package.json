@@ -11,6 +11,10 @@
     "@secho/config": "workspace:*",
     "@secho/db": "workspace:*",
     "pg-boss": "12.38.2",
-    "pino": "10.4.0"
+    "pino": "10.4.0",
+    "@secho/contracts": "workspace:*",
+    "@secho/llm": "workspace:*",
+    "@secho/memory": "workspace:*",
+    "zod": "4.6.7"
   }
 }

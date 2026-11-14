@@ -30,6 +30,7 @@ function toStreamErrorCode(code: ChatServiceErrorCode): ChatStreamErrorCode {
     case "version_not_found":
     case "snapshot_not_found":
     case "branch_not_found":
+    case "memory_not_found":
       return "internal";
   }
 }

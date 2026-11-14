@@ -9,6 +9,8 @@ import {
   conversationSchema,
   llmSettingsSchema,
   llmSettingsTestResultSchema,
+  memoryListSchema,
+  memorySchema,
   messageBranchesSchema,
   messageListSchema,
   personaEditResultSchema,
@@ -27,6 +29,8 @@ import {
   type CreateConversationInput,
   type LlmSettingsDto,
   type LlmSettingsTestResult,
+  type MemoryDto,
+  type MemoryListDto,
   type MessageBranchesDto,
   type MessageListDto,
   type PersonaEditInput,
@@ -38,6 +42,7 @@ import {
   type SaveLlmSettingsInput,
   type SwitchActiveLeafInput,
   type UpdateCharacterVersionInput,
+  type UpdateMemoryInput,
 } from "@secho/contracts";
 import { readApiError } from "./api-error.ts";
 import { streamChat, type StreamHandlers } from "./stream.ts";
@@ -51,7 +56,7 @@ interface Parser<T> {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PUT" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
 }
 
@@ -73,6 +78,10 @@ async function requestJson<T>(
   options: RequestOptions = {},
 ): Promise<T> {
   return parser.parse(await (await request(path, options)).json());
+}
+
+async function requestNoContent(path: string, options: RequestOptions = {}): Promise<void> {
+  await request(path, options);
 }
 
 export function fetchCharacters(): Promise<CharacterListDto> {
@@ -258,6 +267,24 @@ export function regenerate(
   );
 }
 
+export function fetchMemories(characterId: string): Promise<MemoryListDto> {
+  return requestJson(
+    `/api/memories?characterId=${encodeURIComponent(characterId)}`,
+    memoryListSchema,
+  );
+}
+
+export function updateMemory(memoryId: string, input: UpdateMemoryInput): Promise<MemoryDto> {
+  return requestJson(`/api/memories/${encodeURIComponent(memoryId)}`, memorySchema, {
+    method: "PATCH",
+    body: input,
+  });
+}
+
+export async function deleteMemory(memoryId: string): Promise<void> {
+  await requestNoContent(`/api/memories/${encodeURIComponent(memoryId)}`, { method: "DELETE" });
+}
+
 export function fetchLlmSettings(): Promise<LlmSettingsDto> {
   return requestJson("/api/settings/llm", llmSettingsSchema);
 }
@@ -274,5 +301,5 @@ export function testLlmSettings(input: SaveLlmSettingsInput): Promise<LlmSetting
 }
 
 export async function clearLlmSettings(): Promise<void> {
-  await request("/api/settings/llm", { method: "DELETE" });
+  await requestNoContent("/api/settings/llm", { method: "DELETE" });
 }

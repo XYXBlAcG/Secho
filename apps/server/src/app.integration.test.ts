@@ -12,6 +12,8 @@ import {
   createChatStreamParser,
   llmSettingsSchema,
   llmSettingsTestResultSchema,
+  memoryListSchema,
+  memorySchema,
   messageBranchesSchema,
   messageListSchema,
   personaEditResultSchema,
@@ -373,7 +375,7 @@ describe("attribute persona", () => {
     expect(snapshot.attributePlan?.selections.map((selection) => selection.attributeId)).toEqual(
       expect.arrayContaining(["tsundere", "silver_hair"]),
     );
-    expect(snapshot.templateVersion).toBe("chat-v3");
+    expect(snapshot.templateVersion).toBe("chat-v4");
     expect(snapshot.tokenCounts.prompt).toBeGreaterThan(0);
     expect(snapshot.hash).toHaveLength(16);
   });
@@ -637,6 +639,80 @@ describe("web managed model credentials", () => {
       result.attributePlan.selections.find((selection) => selection.attributeId === "tsundere")
         ?.weight,
     ).toBe(85);
+  });
+
+  it("injects matched memories and records snapshot memory ids", async () => {
+    const email = "memory-chat@example.com";
+    const cookie = await signUp(email);
+    const users = await context.database.pool.query<{ id: string }>(
+      "select id from users where email = $1",
+      [email],
+    );
+    const userId = users.rows[0]?.id;
+    if (!userId) throw new Error("缺少用户");
+    await fetch(`${baseUrl}/api/settings/llm`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        baseUrl: mockBaseUrl,
+        model: "mock-model",
+        apiKey: "sk-memory-key",
+      }),
+    });
+    const character = await createCharacter(cookie);
+    const preference = await context.repositories.memory.insert({
+      id: crypto.randomUUID(),
+      userId,
+      characterId: character.id,
+      conversationId: null,
+      scope: "character_user",
+      kind: "preference",
+      content: "对方喜欢在晚上喝热牛奶。",
+      importance: 8,
+      confidence: 0.9,
+      sensitivity: "normal",
+      sourceMessageIds: [],
+      extractorVersion: "test",
+      dedupeKey: crypto.randomUUID(),
+      embedding: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const boundary = await context.repositories.memory.insert({
+      id: crypto.randomUUID(),
+      userId,
+      characterId: character.id,
+      conversationId: null,
+      scope: "character_user",
+      kind: "boundary",
+      content: "不要主动提起对方的家庭。",
+      importance: 9,
+      confidence: 0.9,
+      sensitivity: "sensitive",
+      sourceMessageIds: [],
+      extractorVersion: "test",
+      dedupeKey: crypto.randomUUID(),
+      embedding: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const conversation = await createConversation(cookie, character.id);
+    const stream = await streamChat(`/api/conversations/${conversation.id}/messages`, cookie, {
+      content: "我想喝点热牛奶",
+    });
+    const done = stream.events.at(-1);
+    if (done?.type !== "message.done") throw new Error("缺少 message.done");
+    const system = requests.at(-1)?.system ?? "";
+    expect(system).toContain("对方喜欢在晚上喝热牛奶。");
+    expect(system).toContain("不要主动提起对方的家庭。");
+
+    const snapshotResponse = await fetch(
+      `${baseUrl}/api/conversations/${conversation.id}/messages/${done.message.id}/snapshot`,
+      { headers: { cookie } },
+    );
+    const snapshot = promptSnapshotDetailSchema.parse(await snapshotResponse.json());
+    expect(snapshot.memoryIds).toEqual(expect.arrayContaining([preference.id, boundary.id]));
   });
 
   it("tests a connection without persisting the key", async () => {
@@ -938,5 +1014,120 @@ describe("message branches", () => {
       ).json(),
     );
     expect(afterBranches.activeLeafId).toBe(firstReply.id);
+  });
+});
+
+describe("memories", () => {
+  async function userIdOf(email: string): Promise<string> {
+    const rows = await context.database.pool.query<{ id: string }>(
+      "select id from users where email = $1",
+      [email],
+    );
+    const row = rows.rows[0];
+    if (!row) throw new Error("缺少用户");
+    return row.id;
+  }
+
+  async function insertMemory(input: {
+    userId: string;
+    characterId: string;
+    kind:
+      "fact" | "preference" | "boundary" | "episode" | "summary" | "promise" | "relationship_event";
+    content: string;
+    importance?: number;
+    sensitivity?: "normal" | "sensitive" | "secret";
+  }): Promise<{ id: string }> {
+    const memory = await context.repositories.memory.insert({
+      id: crypto.randomUUID(),
+      userId: input.userId,
+      characterId: input.characterId,
+      conversationId: null,
+      scope: "character_user",
+      kind: input.kind,
+      content: input.content,
+      importance: input.importance ?? 6,
+      confidence: 0.8,
+      sensitivity: input.sensitivity ?? "normal",
+      sourceMessageIds: [],
+      extractorVersion: "test",
+      dedupeKey: crypto.randomUUID(),
+      embedding: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    return memory;
+  }
+
+  it("lists, edits and deletes memories for the owner", async () => {
+    const email = "memory-owner@example.com";
+    const cookie = await signUp(email);
+    const userId = await userIdOf(email);
+    const character = await createCharacter(cookie);
+    const memory = await insertMemory({
+      userId,
+      characterId: character.id,
+      kind: "preference",
+      content: "对方喜欢热牛奶。",
+    });
+    await insertMemory({
+      userId,
+      characterId: character.id,
+      kind: "boundary",
+      content: "不要主动提起对方的家庭。",
+      importance: 9,
+    });
+
+    const listResponse = await fetch(`${baseUrl}/api/memories?characterId=${character.id}`, {
+      headers: { cookie },
+    });
+    expect(listResponse.status).toBe(200);
+    const list = memoryListSchema.parse(await listResponse.json());
+    expect(list).toHaveLength(2);
+
+    const patchResponse = await fetch(`${baseUrl}/api/memories/${memory.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ content: "对方喜欢晚上喝热牛奶。", importance: 9 }),
+    });
+    expect(patchResponse.status).toBe(200);
+    expect(memorySchema.parse(await patchResponse.json())).toMatchObject({
+      content: "对方喜欢晚上喝热牛奶。",
+      importance: 9,
+    });
+
+    const deleteResponse = await fetch(`${baseUrl}/api/memories/${memory.id}`, {
+      method: "DELETE",
+      headers: { cookie },
+    });
+    expect(deleteResponse.status).toBe(204);
+    const afterResponse = await fetch(`${baseUrl}/api/memories?characterId=${character.id}`, {
+      headers: { cookie },
+    });
+    expect(memoryListSchema.parse(await afterResponse.json())).toHaveLength(1);
+  });
+
+  it("isolates memories across users", async () => {
+    const ownerEmail = "memory-owner2@example.com";
+    const ownerCookie = await signUp(ownerEmail);
+    const ownerId = await userIdOf(ownerEmail);
+    const character = await createCharacter(ownerCookie);
+    const memory = await insertMemory({
+      userId: ownerId,
+      characterId: character.id,
+      kind: "fact",
+      content: "对方在准备考试。",
+    });
+    const otherCookie = await signUp("memory-other@example.com");
+
+    const listResponse = await fetch(`${baseUrl}/api/memories?characterId=${character.id}`, {
+      headers: { cookie: otherCookie },
+    });
+    expect(listResponse.status).toBe(404);
+    const patchResponse = await fetch(`${baseUrl}/api/memories/${memory.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: otherCookie },
+      body: JSON.stringify({ importance: 2 }),
+    });
+    expect(patchResponse.status).toBe(404);
   });
 });

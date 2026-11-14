@@ -2,6 +2,7 @@ import type {
   CharacterDto,
   CharacterVersionDto,
   ConversationDto,
+  MemoryDto,
   MessageDto,
   PromptSnapshotDetailDto,
 } from "@secho/contracts";
@@ -9,6 +10,7 @@ import type {
   CharacterRecord,
   CharacterVersion,
   Conversation,
+  Memory,
   Message,
   PromptSnapshot,
 } from "./entities.ts";
@@ -68,6 +70,24 @@ export function toPromptSnapshotDetailDto(snapshot: PromptSnapshot): PromptSnaps
     hash: snapshot.hash,
     tokenCounts: snapshot.tokenCounts,
     attributePlan: snapshot.attributePlan,
+    memoryIds: snapshot.memoryIds,
     createdAt: snapshot.createdAt.toISOString(),
+  };
+}
+
+export function toMemoryDto(memory: Memory): MemoryDto {
+  return {
+    id: memory.id,
+    characterId: memory.characterId,
+    kind: memory.kind,
+    scope: memory.scope,
+    content: memory.content,
+    importance: memory.importance,
+    confidence: memory.confidence,
+    sensitivity: memory.sensitivity,
+    status: memory.status,
+    sourceMessageIds: memory.sourceMessageIds,
+    createdAt: memory.createdAt.toISOString(),
+    updatedAt: memory.updatedAt.toISOString(),
   };
 }

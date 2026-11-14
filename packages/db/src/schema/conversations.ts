@@ -27,7 +27,7 @@ export const conversations = pgTable(
       .references(() => characters.id, { onDelete: "cascade" }),
     characterVersionId: uuid("character_version_id")
       .notNull()
-      .references(() => characterVersions.id, { onDelete: "restrict" }),
+      .references(() => characterVersions.id, { onDelete: "cascade" }),
     type: text("type", { enum: ["chat"] })
       .default("chat")
       .notNull(),
@@ -37,6 +37,7 @@ export const conversations = pgTable(
     title: text("title"),
     settings: jsonb("settings").$type<Record<string, unknown>>().default({}).notNull(),
     activeLeafMessageId: uuid("active_leaf_message_id"),
+    memoryCursorMessageId: uuid("memory_cursor_message_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -104,6 +105,7 @@ export const promptSnapshots = pgTable(
     templateVersion: text("template_version").notNull(),
     plan: jsonb("plan").$type<PromptPlan>().notNull(),
     attributePlan: jsonb("attribute_plan").$type<AttributePlan>(),
+    memoryIds: jsonb("memory_ids").$type<string[]>().default([]).notNull(),
     tokenCounts: jsonb("token_counts").$type<PromptTokenCounts>().notNull(),
     hash: text("hash").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

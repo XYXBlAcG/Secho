@@ -118,6 +118,14 @@ pnpm test -- --project unit packages/attributes
 
 `companion-core` 以 vendored tarball 形式放在 [vendor](../vendor/README.md)，安装期不构建；本地与 CI 用 `pnpm verify:vendor` 校验完整性（[ADR 0004](./adr/0004-vendored-companion-core.md)）。升级流程见 [vendor/README.md](../vendor/README.md)。
 
+## 记忆（M2）
+
+- 记忆由 worker 异步抽取：助手消息写 Outbox，worker 每分钟分发并抽取（每会话 ≥6 条新消息触发一次），抽取成功后推进会话游标。**需要同时运行 worker**（`pnpm dev` 已包含）。实现见 [packages/memory](../packages/memory) 与 [ADR 0007](./adr/0007-memory-pipeline.md)。
+- Web 入口：角色页/Studio 的「记忆」→ `/memory/:characterId`，可查看、编辑内容与重要性、删除；删除后不再进入 Prompt。
+- 检索默认关键词（中文 2-gram）+ 重要性 + 时间衰减 + 关系亲和；配置 `EMBEDDING_BASE_URL/API_KEY/MODEL`（OpenAI 兼容 embeddings，维度固定 1536）后启用向量混合检索。
+- 聊天详情抽屉可查看每条回复实际使用的记忆（PromptSnapshot.memoryIds）。
+- 敏感（sensitive/secret）记忆不会被自动注入；边界（boundary）记忆会以「必须遵守」分组注入。
+
 ## 评测（人设盲测）
 
 ```bash

@@ -4,8 +4,10 @@ import type {
   CharacterCardExportFormat,
   CharacterDto,
   ConversationDto,
+  MemoryListDto,
   SaveCharacterAddressInput,
   UpdateCharacterVersionInput,
+  UpdateMemoryInput,
 } from "@secho/contracts";
 import {
   activateCharacterVersion,
@@ -13,6 +15,7 @@ import {
   createCharacter,
   createCharacterVersion,
   createConversation,
+  deleteMemory,
   fetchAttributeCatalog,
   fetchCharacter,
   fetchCharacterAddress,
@@ -21,6 +24,7 @@ import {
   fetchCharacterVersions,
   fetchConversation,
   fetchLlmSettings,
+  fetchMemories,
   fetchMessageBranches,
   fetchMessageSnapshot,
   fetchMessages,
@@ -31,6 +35,7 @@ import {
   suggestPersonaEdit,
   switchActiveLeaf,
   testLlmSettings,
+  updateMemory,
 } from "./api.ts";
 import { characterCardFileName, downloadBlob } from "./character-card.ts";
 import { serializeWeights } from "./persona.ts";
@@ -40,6 +45,7 @@ export const queryKeys = {
   character: (characterId: string) => ["characters", characterId] as const,
   characterAddress: (characterId: string) => ["characters", characterId, "address"] as const,
   characterVersions: (characterId: string) => ["characters", characterId, "versions"] as const,
+  memories: (characterId: string) => ["characters", characterId, "memories"] as const,
   personaPreview: (characterId: string, weightsKey: string, scenario: string) =>
     ["characters", characterId, "preview", weightsKey, scenario] as const,
   attributeCatalog: ["attributes"] as const,
@@ -96,6 +102,41 @@ export function useCharacterVersions(characterId: string) {
   return useQuery({
     queryKey: queryKeys.characterVersions(characterId),
     queryFn: () => fetchCharacterVersions(characterId),
+  });
+}
+
+export function useMemories(characterId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.memories(characterId),
+    queryFn: () => fetchMemories(characterId),
+    enabled,
+  });
+}
+
+export function useUpdateMemory(characterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ memoryId, input }: { memoryId: string; input: UpdateMemoryInput }) =>
+      updateMemory(memoryId, input),
+    onSuccess: (memory) => {
+      queryClient.setQueryData<MemoryListDto>(queryKeys.memories(characterId), (current) =>
+        current?.map((item) => (item.id === memory.id ? memory : item)),
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.memories(characterId) });
+    },
+  });
+}
+
+export function useDeleteMemory(characterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: deleteMemory,
+    onSuccess: (_deleted, memoryId) => {
+      queryClient.setQueryData<MemoryListDto>(queryKeys.memories(characterId), (current) =>
+        current?.filter((item) => item.id !== memoryId),
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.memories(characterId) });
+    },
   });
 }
 

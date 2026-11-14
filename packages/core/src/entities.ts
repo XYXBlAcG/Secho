@@ -1,4 +1,13 @@
-import type { AttributePlan, AttributeWeights, CharacterCore, PromptPlan } from "@secho/contracts";
+import type {
+  AttributePlan,
+  AttributeWeights,
+  CharacterCore,
+  MemoryKind,
+  MemoryScope,
+  MemorySensitivity,
+  MemoryStatus,
+  PromptPlan,
+} from "@secho/contracts";
 
 export type CharacterVisibility = "private" | "public";
 export type LlmProviderName = "fake" | "openai-compatible" | "ollama";
@@ -34,6 +43,7 @@ export interface Conversation {
   mode: ConversationMode;
   title: string | null;
   activeLeafMessageId: string | null;
+  memoryCursorMessageId: string | null;
   createdAt: Date;
 }
 
@@ -82,6 +92,7 @@ export interface PromptSnapshot {
   templateVersion: string;
   plan: PromptPlan;
   attributePlan: AttributePlan | null;
+  memoryIds: string[];
   tokenCounts: PromptTokenCounts;
   hash: string;
   createdAt: Date;
@@ -116,4 +127,53 @@ export interface UserCharacterAddress {
   characterId: string;
   address: string;
   updatedAt: Date;
+}
+
+export interface Memory {
+  id: string;
+  userId: string;
+  characterId: string;
+  conversationId: string | null;
+  scope: MemoryScope;
+  kind: MemoryKind;
+  content: string;
+  importance: number;
+  confidence: number;
+  sensitivity: MemorySensitivity;
+  status: MemoryStatus;
+  sourceMessageIds: string[];
+  extractorVersion: string;
+  dedupeKey: string;
+  embedding: number[] | null;
+  createdAt: Date;
+  updatedAt: Date;
+  lastAccessedAt: Date | null;
+}
+
+export interface MemoryDraft {
+  id: string;
+  userId: string;
+  characterId: string;
+  conversationId: string | null;
+  scope: MemoryScope;
+  kind: MemoryKind;
+  content: string;
+  importance: number;
+  confidence: number;
+  sensitivity: MemorySensitivity;
+  sourceMessageIds: string[];
+  extractorVersion: string;
+  dedupeKey: string;
+  embedding: number[] | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OutboxEvent {
+  id: string;
+  type: string;
+  payload: Record<string, unknown>;
+  status: "pending" | "dispatched" | "failed";
+  createdAt: Date;
+  dispatchedAt: Date | null;
 }

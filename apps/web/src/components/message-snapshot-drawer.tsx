@@ -1,19 +1,22 @@
 import { useEffect } from "react";
 import { Navigate } from "react-router";
 import { isUnauthorizedError } from "../lib/api-error.ts";
+import { resolveSnapshotMemories } from "../lib/memory.ts";
 import { groupSelectionsByCategory } from "../lib/persona.ts";
-import { useAttributeCatalog, useMessageSnapshot } from "../lib/queries.ts";
+import { useAttributeCatalog, useMemories, useMessageSnapshot } from "../lib/queries.ts";
 import { ErrorBar } from "./error-bar.tsx";
 import { LoadingDots } from "./loading-dots.tsx";
 
 interface MessageSnapshotDrawerProps {
   conversationId: string;
+  characterId: string;
   messageId: string | null;
   onClose: () => void;
 }
 
 export function MessageSnapshotDrawer({
   conversationId,
+  characterId,
   messageId,
   onClose,
 }: MessageSnapshotDrawerProps) {
@@ -46,7 +49,11 @@ export function MessageSnapshotDrawer({
             ×
           </button>
         </div>
-        <SnapshotPanel conversationId={conversationId} messageId={messageId} />
+        <SnapshotPanel
+          conversationId={conversationId}
+          characterId={characterId}
+          messageId={messageId}
+        />
       </aside>
     </div>
   );
@@ -54,13 +61,16 @@ export function MessageSnapshotDrawer({
 
 function SnapshotPanel({
   conversationId,
+  characterId,
   messageId,
 }: {
   conversationId: string;
+  characterId: string;
   messageId: string;
 }) {
   const snapshot = useMessageSnapshot(conversationId, messageId);
   const catalog = useAttributeCatalog();
+  const memories = useMemories(characterId, characterId.length > 0);
 
   if (isUnauthorizedError(snapshot.error)) return <Navigate to="/login" replace />;
 
@@ -100,6 +110,8 @@ function SnapshotPanel({
           Math.round((detail.tokenCounts.prompt / detail.tokenCounts.contextWindow) * 100),
         )
       : 0;
+  const memoryIds = detail.memoryIds;
+  const usedMemories = resolveSnapshotMemories(memoryIds, memories.data ?? []);
 
   return (
     <div className="flex flex-col gap-5 px-4 pb-6 pt-2">
@@ -168,6 +180,31 @@ function SnapshotPanel({
               <p className="text-[11px] text-muted">已裁剪 {plan.dropped.length} 项</p>
             )}
           </>
+        )}
+      </section>
+
+      <section aria-label="记忆" className="flex flex-col gap-2">
+        <div className="flex items-baseline justify-between">
+          <p className="text-[11px] text-muted">记忆</p>
+          {memoryIds.length > 0 && (
+            <span className="text-[11px] tabular-nums text-muted">{memoryIds.length} 条</span>
+          )}
+        </div>
+        {memoryIds.length === 0 ? (
+          <p className="text-sm text-muted">本轮没有使用记忆</p>
+        ) : (
+          usedMemories.length > 0 && (
+            <ul className="flex flex-col gap-1">
+              {usedMemories.map((memory) => (
+                <li
+                  key={memory.id}
+                  className="whitespace-pre-wrap break-words rounded-xl bg-canvas/50 px-2.5 py-1.5 text-xs leading-snug text-ink/90"
+                >
+                  {memory.content}
+                </li>
+              ))}
+            </ul>
+          )
         )}
       </section>
     </div>

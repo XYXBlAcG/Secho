@@ -217,6 +217,12 @@ function StudioPage({ characterId }: { characterId: string }) {
             {character.data.name}
             <span className="ml-2 text-xs font-normal text-muted">v{currentVersion.version}</span>
           </p>
+          <Link
+            to={`/memory/${characterId}`}
+            className="shrink-0 rounded-full px-2.5 py-1.5 text-xs text-muted transition-colors hover:bg-panel hover:text-ink"
+          >
+            记忆
+          </Link>
           <button
             type="button"
             onClick={reset}

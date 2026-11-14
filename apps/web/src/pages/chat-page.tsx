@@ -223,6 +223,14 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
           ←
         </Link>
         <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink/90">{characterName}</p>
+        {characterId.length > 0 && (
+          <Link
+            to={`/memory/${characterId}`}
+            className="shrink-0 rounded-full px-3 py-1.5 text-xs text-muted transition-colors hover:bg-panel hover:text-ink"
+          >
+            记忆
+          </Link>
+        )}
       </header>
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -327,6 +335,7 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
 
       <MessageSnapshotDrawer
         conversationId={conversationId}
+        characterId={characterId}
         messageId={snapshotMessageId}
         onClose={() => setSnapshotMessageId(null)}
       />

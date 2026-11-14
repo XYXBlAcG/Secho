@@ -52,6 +52,7 @@ export class PersonaPreviewService {
       attributeDefinitions: this.deps.attributeDefinitions,
       loreEntries: [],
       userAddress: address?.address ?? null,
+      memories: [],
       history: [],
       currentMessage: {
         id: "preview-message",

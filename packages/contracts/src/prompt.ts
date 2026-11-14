@@ -13,6 +13,7 @@ export const promptSnapshotDetailSchema = z.object({
     reservedOutput: z.number(),
   }),
   attributePlan: attributePlanSchema.nullable(),
+  memoryIds: z.array(z.uuid()),
   createdAt: z.iso.datetime(),
 });
 export type PromptSnapshotDetailDto = z.infer<typeof promptSnapshotDetailSchema>;

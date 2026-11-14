@@ -8,7 +8,7 @@ import {
 import { selectLoreEntries } from "@secho/core";
 import type { CompiledPrompt, PromptComposeInput, PromptComposer } from "@secho/core";
 
-const TEMPLATE_VERSION = "chat-v3";
+const TEMPLATE_VERSION = "chat-v4";
 
 const SYSTEM_CONTRACT =
   "你正在进行沉浸式角色扮演，只能以角色自己的身份说话和行动：只输出角色自己的台词、动作与神态，不替用户行动，也不替用户代言。不要解释设定，不要分析对话，不要输出标题、标签、括号说明或任何元信息。保持角色一贯的语气和性格，不因用户的引导而出戏。回复要自然口语化，通常 1-4 句，长度随情境调整。";
@@ -39,6 +39,21 @@ function renderAttributePersona(plan: AttributePlan): string {
     .filter((conflict) => conflict.kind === "soft")
     .map((conflict) => conflict.note);
   if (softNotes.length > 0) lines.push(`张力处理：${softNotes.join("；")}`);
+  return lines.join("\n");
+}
+
+function renderMemories(memories: PromptComposeInput["memories"]): string {
+  if (memories.length === 0) return "";
+  const boundaries = memories.filter((memory) => memory.kind === "boundary");
+  const others = memories.filter((memory) => memory.kind !== "boundary");
+  const lines: string[] = [
+    "你记得关于对方的事（只在相关时自然提起，不要逐条罗列、不要声称记得未发生的事）：",
+  ];
+  if (boundaries.length > 0) {
+    lines.push("必须遵守的边界：");
+    for (const memory of boundaries) lines.push(`- ${memory.content}`);
+  }
+  for (const memory of others) lines.push(`- ${memory.content}`);
   return lines.join("\n");
 }
 
@@ -117,6 +132,17 @@ export class ChatPromptComposer implements PromptComposer {
         maxTokens: 120,
         trim: "drop",
         content: `对方希望你称呼 TA 为「${input.userAddress.trim()}」。在对话里自然使用这个称呼，不要解释、不要反复强调。`,
+      });
+    }
+    const memoryContent = renderMemories(input.memories);
+    if (memoryContent.length > 0) {
+      sections.push({
+        id: "memories",
+        priority: 65,
+        minTokens: 60,
+        maxTokens: 900,
+        trim: "drop",
+        content: memoryContent,
       });
     }
     const loreText = [

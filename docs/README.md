@@ -9,3 +9,5 @@
 - [ADR 0005](./adr/0005-attribute-seed-as-source-of-truth.md)：属性内容以 seed 为唯一来源，暂不落 DB。
 - [ADR 0006](./adr/0006-model-credentials.md)：模型凭据在 Web 内配置、服务端 AES-256-GCM 加密存储。
 - [人设权重盲测报告（2026-11-14）](./eval/2026-11-14-persona-blind-test.md)：M1 验收用三组权重盲测，真实 Provider，准确率 100%。
+- [ADR 0007](./adr/0007-memory-pipeline.md)：记忆流水线（Outbox 触发/去重/混合检索/隐私）。
+- [ADR 0008](./adr/0008-account-deletion-cascade.md)：账号删除的外键级联策略。
