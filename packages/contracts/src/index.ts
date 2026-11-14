@@ -6,6 +6,7 @@ export * from "./conversations.ts";
 export * from "./errors.ts";
 export * from "./llm-settings.ts";
 export * from "./messages.ts";
+export * from "./persona-edit.ts";
 export * from "./prompt.ts";
 
 export { LlmError, PromptBudgetError, compilePrompt, estimateTokens } from "companion-core";

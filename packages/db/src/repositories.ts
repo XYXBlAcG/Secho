@@ -15,8 +15,9 @@ import type {
   UsageEvent,
   UsageRepository,
 } from "@secho/core";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
+import { PostgresUserCharacterAddressRepository } from "./address-repository.ts";
 import { PostgresLlmProviderSettingsRepository } from "./llm-settings-repository.ts";
 import { PostgresLoreEntryRepository } from "./lore-repository.ts";
 import {
@@ -361,6 +362,19 @@ class PostgresMessageRepository implements MessageRepository {
     return row ? toMessage(row) : null;
   }
 
+  async listSiblings(conversationId: string, parentId: string | null): Promise<Message[]> {
+    const conditions =
+      parentId === null
+        ? and(eq(messages.conversationId, conversationId), isNull(messages.parentId))
+        : and(eq(messages.conversationId, conversationId), eq(messages.parentId, parentId));
+    const rows = await this.db
+      .select()
+      .from(messages)
+      .where(conditions)
+      .orderBy(asc(messages.createdAt), asc(messages.id));
+    return rows.map(toMessage);
+  }
+
   async listPathTo(messageId: string | null): Promise<Message[]> {
     if (messageId === null) return [];
     const result = await this.db.execute<MessagePathRow>(sql`
@@ -447,5 +461,6 @@ export function createRepositories(executor: DbExecutor): Repositories {
     usage: new PostgresUsageRepository(executor),
     llmSettings: new PostgresLlmProviderSettingsRepository(executor),
     lore: new PostgresLoreEntryRepository(executor),
+    addresses: new PostgresUserCharacterAddressRepository(executor),
   };
 }

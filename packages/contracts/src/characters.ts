@@ -73,3 +73,11 @@ export const previewPersonaResultSchema = z.object({
   reply: z.string(),
 });
 export type PreviewPersonaResult = z.infer<typeof previewPersonaResultSchema>;
+
+export const characterAddressSchema = z.object({ address: z.string().nullable() });
+export type CharacterAddressDto = z.infer<typeof characterAddressSchema>;
+
+export const saveCharacterAddressInputSchema = z.object({
+  address: z.string().trim().max(24).nullable(),
+});
+export type SaveCharacterAddressInput = z.infer<typeof saveCharacterAddressInputSchema>;

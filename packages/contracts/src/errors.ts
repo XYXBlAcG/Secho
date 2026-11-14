@@ -6,6 +6,7 @@ export const apiErrorCodeSchema = z.enum([
   "not_found",
   "conflict",
   "rate_limited",
+  "bad_gateway",
   "internal",
 ]);
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;

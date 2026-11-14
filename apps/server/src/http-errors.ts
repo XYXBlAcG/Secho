@@ -1,5 +1,10 @@
 import type { ApiError, ApiErrorCode } from "@secho/contracts";
-import { CharacterCardError, ChatServiceError, LlmSettingsError } from "@secho/core";
+import {
+  CharacterCardError,
+  ChatServiceError,
+  LlmSettingsError,
+  PersonaEditError,
+} from "@secho/core";
 import { ZodError } from "zod";
 
 export class HttpError extends Error {
@@ -20,6 +25,7 @@ function chatServiceErrorStatus(code: ChatServiceError["code"]): number {
     case "conversation_not_found":
     case "version_not_found":
     case "snapshot_not_found":
+    case "branch_not_found":
       return 404;
     case "regenerate_target_invalid":
     case "context_budget_exceeded":
@@ -43,6 +49,13 @@ export function toApiError(error: unknown): { status: number; body: ApiError } {
     return {
       status,
       body: { code: status === 409 ? "conflict" : "bad_request", message: error.message },
+    };
+  }
+  if (error instanceof PersonaEditError) {
+    const status = error.code === "llm_failed" ? 502 : 400;
+    return {
+      status,
+      body: { code: status === 502 ? "bad_gateway" : "bad_request", message: error.message },
     };
   }
   if (error instanceof CharacterCardError)

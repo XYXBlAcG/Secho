@@ -118,6 +118,17 @@ pnpm test -- --project unit packages/attributes
 
 `companion-core` 以 vendored tarball 形式放在 [vendor](../vendor/README.md)，安装期不构建；本地与 CI 用 `pnpm verify:vendor` 校验完整性（[ADR 0004](./adr/0004-vendored-companion-core.md)）。升级流程见 [vendor/README.md](../vendor/README.md)。
 
+## 评测（人设盲测）
+
+```bash
+pnpm eval:persona
+```
+
+- 使用 **Web 设置页里已保存的 Provider**（真实模型）运行三组属性权重 × 5 场景的盲测，由同一模型的独立调用做匿名分类；结果写入 [docs/eval](./eval)，准确率 <80% 时退出码为 1。
+- 默认取第一个配置了 Provider 的用户；可用 `EVAL_USER_EMAIL=you@example.com` 指定。
+- 该脚本会产生少量真实模型调用费用；未配置 Provider 或仍是 fake provider 时会直接退出并提示。
+- 实现见 [scripts/eval-persona-blind-test.ts](../scripts/eval-persona-blind-test.ts)。
+
 ## 常见问题
 
 - **pgvector 扩展创建失败**：迁移中的 `CREATE EXTENSION vector` 需要库 owner 或超级用户权限；确认 `pgvector` 已安装且与 PostgreSQL 17 匹配，或改用官方 `pgvector/pgvector:pg17` 镜像。

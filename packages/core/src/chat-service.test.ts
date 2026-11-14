@@ -20,6 +20,7 @@ interface Seed {
 async function seed(fixture: CoreFixture): Promise<Seed> {
   const characters = new CharacterService({
     characters: fixture.repositories.characters,
+    addresses: fixture.repositories.addresses,
     ids: fixture.ids,
     clock: fixture.clock,
   });

@@ -12,7 +12,9 @@ import {
   createChatStreamParser,
   llmSettingsSchema,
   llmSettingsTestResultSchema,
+  messageBranchesSchema,
   messageListSchema,
+  personaEditResultSchema,
   previewPersonaResultSchema,
   promptSnapshotDetailSchema,
   type ChatStreamEvent,
@@ -371,7 +373,7 @@ describe("attribute persona", () => {
     expect(snapshot.attributePlan?.selections.map((selection) => selection.attributeId)).toEqual(
       expect.arrayContaining(["tsundere", "silver_hair"]),
     );
-    expect(snapshot.templateVersion).toBe("chat-v2");
+    expect(snapshot.templateVersion).toBe("chat-v3");
     expect(snapshot.tokenCounts.prompt).toBeGreaterThan(0);
     expect(snapshot.hash).toHaveLength(16);
   });
@@ -380,6 +382,7 @@ describe("attribute persona", () => {
 interface MockModelRequest {
   authorization: string | null;
   model: string | null;
+  system: string | null;
 }
 
 describe("web managed model credentials", () => {
@@ -390,12 +393,39 @@ describe("web managed model credentials", () => {
       body += chunk.toString("utf8");
     });
     request.on("end", () => {
-      const parsed = JSON.parse(body) as { model?: string; stream?: boolean };
+      const parsed = JSON.parse(body) as {
+        model?: string;
+        stream?: boolean;
+        messages?: Array<{ role?: string; content?: string }>;
+      };
+      const systemMessage = parsed.messages?.find((message) => message.role === "system");
       requests.push({
         authorization:
           typeof request.headers.authorization === "string" ? request.headers.authorization : null,
         model: parsed.model ?? null,
+        system: typeof systemMessage?.content === "string" ? systemMessage.content : null,
       });
+      if (
+        typeof systemMessage?.content === "string" &&
+        systemMessage.content.includes("角色人格编辑助手")
+      ) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    patches: [{ attributeId: "tsundere", weight: 85, reason: "mock：更傲娇" }],
+                  }),
+                },
+              },
+            ],
+            usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+          }),
+        );
+        return;
+      }
       if (parsed.stream === true) {
         response.writeHead(200, { "content-type": "text/event-stream" });
         for (const text of ["来自 ", "mock 模型的回复"]) {
@@ -509,7 +539,7 @@ describe("web managed model credentials", () => {
     const done = stream.events.at(-1);
     if (done?.type !== "message.done") throw new Error("缺少 message.done");
     expect(done.message.content).toBe("来自 mock 模型的回复");
-    expect(requests.at(-1)).toEqual({
+    expect(requests.at(-1)).toMatchObject({
       authorization: "Bearer sk-user-key-abcd",
       model: "mock-model",
     });
@@ -534,6 +564,79 @@ describe("web managed model credentials", () => {
     const otherSettings = llmSettingsSchema.parse(await otherResponse.json());
     expect(otherSettings.source).toBe("server-default");
     expect(otherSettings.hasApiKey).toBe(false);
+  });
+
+  it("stores the user address per character and injects it into the prompt", async () => {
+    const cookie = await signUp("address-chat@example.com");
+    await fetch(`${baseUrl}/api/settings/llm`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        baseUrl: mockBaseUrl,
+        model: "mock-model",
+        apiKey: "sk-address-key",
+      }),
+    });
+    const character = await createCharacter(cookie);
+    const before = await fetch(`${baseUrl}/api/characters/${character.id}/address`, {
+      headers: { cookie },
+    });
+    expect(await before.json()).toEqual({ address: null });
+
+    const saved = await fetch(`${baseUrl}/api/characters/${character.id}/address`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ address: "阿澄" }),
+    });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ address: "阿澄" });
+
+    const conversation = await createConversation(cookie, character.id);
+    await streamChat(`/api/conversations/${conversation.id}/messages`, cookie, { content: "你好" });
+    expect(requests.at(-1)?.system).toContain("「阿澄」");
+
+    const cleared = await fetch(`${baseUrl}/api/characters/${character.id}/address`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ address: null }),
+    });
+    expect(await cleared.json()).toEqual({ address: null });
+  });
+
+  it("suggests natural-language persona patches with the user provider", async () => {
+    const cookie = await signUp("persona-edit@example.com");
+    await fetch(`${baseUrl}/api/settings/llm`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        baseUrl: mockBaseUrl,
+        model: "mock-model",
+        apiKey: "sk-edit-key",
+      }),
+    });
+    const character = await createCharacter(cookie, { tsundere: { weight: 40, locked: false } });
+    const response = await fetch(`${baseUrl}/api/characters/${character.id}/persona-edit`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ instruction: "再傲娇一点" }),
+    });
+    expect(response.status).toBe(200);
+    const result = personaEditResultSchema.parse(await response.json());
+    expect(result.patches).toEqual([
+      {
+        attributeId: "tsundere",
+        name: "傲娇",
+        beforeWeight: 40,
+        afterWeight: 85,
+        reason: "mock：更傲娇",
+      },
+    ]);
+    expect(
+      result.attributePlan.selections.find((selection) => selection.attributeId === "tsundere")
+        ?.weight,
+    ).toBe(85);
   });
 
   it("tests a connection without persisting the key", async () => {
@@ -786,5 +889,54 @@ describe("character card import and export", () => {
       { headers: { cookie: otherCookie } },
     );
     expect(response.status).toBe(404);
+  });
+});
+
+describe("message branches", () => {
+  it("lists sibling replies and switches the active branch", async () => {
+    const cookie = await signUp("branches@example.com");
+    const character = await createCharacter(cookie);
+    const conversation = await createConversation(cookie, character.id);
+    await streamChat(`/api/conversations/${conversation.id}/messages`, cookie, { content: "你好" });
+    const beforeResponse = await fetch(`${baseUrl}/api/conversations/${conversation.id}/messages`, {
+      headers: { cookie },
+    });
+    const before = messageListSchema.parse(await beforeResponse.json());
+    const firstReply = before[1];
+    if (!firstReply) throw new Error("缺少原始回复");
+
+    await streamChat(`/api/conversations/${conversation.id}/regenerate`, cookie, {
+      messageId: firstReply.id,
+    });
+    const branchesResponse = await fetch(
+      `${baseUrl}/api/conversations/${conversation.id}/messages/${firstReply.id}/branches`,
+      { headers: { cookie } },
+    );
+    expect(branchesResponse.status).toBe(200);
+    const branches = messageBranchesSchema.parse(await branchesResponse.json());
+    expect(branches.total).toBe(2);
+    expect(branches.index).toBe(0);
+    expect(branches.branches).toHaveLength(2);
+
+    const switchResponse = await fetch(
+      `${baseUrl}/api/conversations/${conversation.id}/active-leaf`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({ messageId: firstReply.id }),
+      },
+    );
+    expect(switchResponse.status).toBe(200);
+    const switched = messageListSchema.parse(await switchResponse.json());
+    expect(switched.at(-1)?.id).toBe(firstReply.id);
+    const afterBranches = messageBranchesSchema.parse(
+      await (
+        await fetch(
+          `${baseUrl}/api/conversations/${conversation.id}/messages/${firstReply.id}/branches`,
+          { headers: { cookie } },
+        )
+      ).json(),
+    );
+    expect(afterBranches.activeLeafId).toBe(firstReply.id);
   });
 });

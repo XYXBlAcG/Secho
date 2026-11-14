@@ -9,6 +9,7 @@ function build(fixture: ReturnType<typeof createCoreFixture>) {
   return {
     characters: new CharacterService({
       characters: fixture.repositories.characters,
+      addresses: fixture.repositories.addresses,
       ids: fixture.ids,
       clock: fixture.clock,
     }),
@@ -128,5 +129,92 @@ describe("ConversationService", () => {
     const messages = await conversations.listMessages(OWNER_ID, conversation.id);
 
     expect(messages.map((message) => message.content)).toEqual(["第一句", "第一句回复"]);
+  });
+});
+
+describe("Conversation branches", () => {
+  async function seedMessages(fixture: ReturnType<typeof createCoreFixture>) {
+    const { characters, conversations } = build(fixture);
+    const character = await characters.create(OWNER_ID, {
+      name: "小满",
+      core: {
+        description: "设定",
+        personality: "",
+        scenario: "",
+        firstMessage: "",
+        exampleDialogue: "",
+      },
+    });
+    const conversation = await conversations.create(OWNER_ID, { characterId: character.id });
+    const userMessage = {
+      id: "message-user",
+      conversationId: conversation.id,
+      parentId: null,
+      senderType: "user" as const,
+      senderId: OWNER_ID,
+      content: "你好",
+      promptSnapshotId: null,
+      createdAt: fixture.clock.now(),
+    };
+    const firstReply = {
+      id: "message-reply-1",
+      conversationId: conversation.id,
+      parentId: userMessage.id,
+      senderType: "character" as const,
+      senderId: character.id,
+      content: "第一版回复",
+      promptSnapshotId: null,
+      createdAt: fixture.clock.now(),
+    };
+    const secondReply = {
+      id: "message-reply-2",
+      conversationId: conversation.id,
+      parentId: userMessage.id,
+      senderType: "character" as const,
+      senderId: character.id,
+      content: "第二版回复",
+      promptSnapshotId: null,
+      createdAt: fixture.clock.now(),
+    };
+    fixture.repositories.messages.items.push(userMessage, firstReply, secondReply);
+    await fixture.repositories.conversations.setActiveLeaf(conversation.id, secondReply.id);
+    return { conversations, conversation, userMessage, firstReply, secondReply };
+  }
+
+  it("lists siblings with the active branch index", async () => {
+    const fixture = createCoreFixture();
+    const { conversations, conversation, firstReply, secondReply } = await seedMessages(fixture);
+    const branches = await conversations.getMessageBranches(
+      OWNER_ID,
+      conversation.id,
+      firstReply.id,
+    );
+    expect(branches.index).toBe(0);
+    expect(branches.total).toBe(2);
+    expect(branches.branches.map((message) => message.id)).toEqual([firstReply.id, secondReply.id]);
+    expect(branches.activeLeafId).toBe(secondReply.id);
+  });
+
+  it("switches the active branch", async () => {
+    const fixture = createCoreFixture();
+    const { conversations, conversation, userMessage, firstReply } = await seedMessages(fixture);
+    const path = await conversations.switchActiveLeaf(OWNER_ID, conversation.id, {
+      messageId: firstReply.id,
+    });
+    expect(path.map((message) => message.id)).toEqual([userMessage.id, firstReply.id]);
+    const branches = await conversations.getMessageBranches(
+      OWNER_ID,
+      conversation.id,
+      firstReply.id,
+    );
+    expect(branches.activeLeafId).toBe(firstReply.id);
+  });
+
+  it("rejects switching to a message from another conversation", async () => {
+    const fixture = createCoreFixture();
+    const { conversations, conversation } = await seedMessages(fixture);
+    await expect(
+      conversations.switchActiveLeaf(OWNER_ID, conversation.id, { messageId: "missing" }),
+    ).rejects.toMatchObject({ code: "branch_not_found" });
   });
 });

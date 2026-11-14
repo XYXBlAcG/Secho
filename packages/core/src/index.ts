@@ -10,4 +10,5 @@ export * from "./llm-settings-service.ts";
 export * from "./lorebook.ts";
 export * from "./ids.ts";
 export * from "./ports.ts";
+export * from "./persona-edit-service.ts";
 export * from "./persona-preview-service.ts";

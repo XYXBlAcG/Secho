@@ -1,8 +1,10 @@
 import type {
   ConversationDto,
   CreateConversationInput,
+  MessageBranchesDto,
   MessageDto,
   PromptSnapshotDetailDto,
+  SwitchActiveLeafInput,
 } from "@secho/contracts";
 import { toConversationDto, toMessageDto, toPromptSnapshotDetailDto } from "./dto.ts";
 import type {
@@ -82,5 +84,40 @@ export class ConversationService {
     if (!conversation || conversation.ownerId !== ownerId)
       throw new ChatServiceError("conversation_not_found", "会话不存在");
     return conversation;
+  }
+
+  async getMessageBranches(
+    ownerId: string,
+    conversationId: string,
+    messageId: string,
+  ): Promise<MessageBranchesDto> {
+    const conversation = await this.requireConversation(ownerId, conversationId);
+    const message = await this.deps.messages.findById(messageId);
+    if (!message || message.conversationId !== conversation.id)
+      throw new ChatServiceError("branch_not_found", "消息不存在");
+    const siblings = await this.deps.messages.listSiblings(conversation.id, message.parentId);
+    const index = siblings.findIndex((sibling) => sibling.id === messageId);
+    if (index < 0) throw new ChatServiceError("branch_not_found", "消息不存在");
+    return {
+      messageId,
+      parentId: message.parentId,
+      index,
+      total: siblings.length,
+      branches: siblings.map(toMessageDto),
+      activeLeafId: conversation.activeLeafMessageId,
+    };
+  }
+
+  async switchActiveLeaf(
+    ownerId: string,
+    conversationId: string,
+    input: SwitchActiveLeafInput,
+  ): Promise<MessageDto[]> {
+    const conversation = await this.requireConversation(ownerId, conversationId);
+    const target = await this.deps.messages.findById(input.messageId);
+    if (!target || target.conversationId !== conversation.id)
+      throw new ChatServiceError("branch_not_found", "消息不存在");
+    await this.deps.conversations.setActiveLeaf(conversation.id, target.id);
+    return this.listMessages(ownerId, conversationId);
   }
 }

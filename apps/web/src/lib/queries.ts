@@ -4,6 +4,7 @@ import type {
   CharacterCardExportFormat,
   CharacterDto,
   ConversationDto,
+  SaveCharacterAddressInput,
   UpdateCharacterVersionInput,
 } from "@secho/contracts";
 import {
@@ -14,16 +15,21 @@ import {
   createConversation,
   fetchAttributeCatalog,
   fetchCharacter,
+  fetchCharacterAddress,
   fetchCharacterCardExport,
   fetchCharacters,
   fetchCharacterVersions,
   fetchConversation,
   fetchLlmSettings,
+  fetchMessageBranches,
   fetchMessageSnapshot,
   fetchMessages,
   importCharacterCard,
   previewPersona,
+  saveCharacterAddress,
   saveLlmSettings,
+  suggestPersonaEdit,
+  switchActiveLeaf,
   testLlmSettings,
 } from "./api.ts";
 import { characterCardFileName, downloadBlob } from "./character-card.ts";
@@ -32,6 +38,7 @@ import { serializeWeights } from "./persona.ts";
 export const queryKeys = {
   characters: ["characters"] as const,
   character: (characterId: string) => ["characters", characterId] as const,
+  characterAddress: (characterId: string) => ["characters", characterId, "address"] as const,
   characterVersions: (characterId: string) => ["characters", characterId, "versions"] as const,
   personaPreview: (characterId: string, weightsKey: string, scenario: string) =>
     ["characters", characterId, "preview", weightsKey, scenario] as const,
@@ -40,6 +47,8 @@ export const queryKeys = {
   messages: (conversationId: string) => ["conversations", conversationId, "messages"] as const,
   messageSnapshot: (conversationId: string, messageId: string) =>
     ["conversations", conversationId, "messages", messageId, "snapshot"] as const,
+  messageBranches: (conversationId: string, messageId: string) =>
+    ["conversations", conversationId, "messages", messageId, "branches"] as const,
   llmSettings: ["settings", "llm"] as const,
 };
 
@@ -56,6 +65,30 @@ export function useCharacter(characterId: string) {
   return useQuery({
     queryKey: queryKeys.character(characterId),
     queryFn: () => fetchCharacter(characterId),
+  });
+}
+
+export function useCharacterAddress(characterId: string) {
+  return useQuery({
+    queryKey: queryKeys.characterAddress(characterId),
+    queryFn: () => fetchCharacterAddress(characterId),
+    retry: false,
+  });
+}
+
+export function useSaveCharacterAddress(characterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SaveCharacterAddressInput) => saveCharacterAddress(characterId, input),
+    onSuccess: (address) => {
+      queryClient.setQueryData(queryKeys.characterAddress(characterId), address);
+    },
+  });
+}
+
+export function usePersonaEditSuggest(characterId: string) {
+  return useMutation({
+    mutationFn: (instruction: string) => suggestPersonaEdit(characterId, { instruction }),
   });
 }
 
@@ -104,6 +137,33 @@ export function useMessages(conversationId: string) {
   return useQuery({
     queryKey: queryKeys.messages(conversationId),
     queryFn: () => fetchMessages(conversationId),
+  });
+}
+
+export function useMessageBranches(conversationId: string, messageId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.messageBranches(conversationId, messageId ?? ""),
+    queryFn: () => {
+      if (messageId === null) throw new Error("未选择消息");
+      return fetchMessageBranches(conversationId, messageId);
+    },
+    enabled: messageId !== null,
+    retry: false,
+    staleTime: 0,
+  });
+}
+
+export function useSwitchActiveLeaf(conversationId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (messageId: string) => switchActiveLeaf(conversationId, { messageId }),
+    onSuccess: (messages) => {
+      queryClient.setQueryData(queryKeys.messages(conversationId), messages);
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.conversation(conversationId),
+        exact: true,
+      });
+    },
   });
 }
 

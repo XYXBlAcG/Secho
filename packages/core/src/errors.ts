@@ -4,6 +4,7 @@ export type ChatServiceErrorCode =
   | "regenerate_target_invalid"
   | "version_not_found"
   | "snapshot_not_found"
+  | "branch_not_found"
   | "context_budget_exceeded";
 
 export class ChatServiceError extends Error {

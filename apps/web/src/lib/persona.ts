@@ -4,6 +4,7 @@ import type {
   AttributeSelection,
   AttributeWeights,
   AttributeWeight,
+  PersonaPatchDto,
 } from "@secho/contracts";
 
 export const ATTRIBUTE_CATEGORY_ORDER: readonly AttributeCategory[] = [
@@ -103,4 +104,51 @@ export function groupSelectionsByCategory(
     groups.push({ category, label: labels[category] ?? category, items });
   }
   return groups;
+}
+
+export interface AttributeWeightDiff {
+  attributeId: string;
+  name: string;
+  beforeWeight: number;
+  afterWeight: number;
+  delta: number;
+}
+
+export function applyPersonaPatches(
+  weights: AttributeWeights,
+  patches: PersonaPatchDto[],
+): AttributeWeights {
+  return patches.reduce((next, patch) => {
+    if (readWeight(next, patch.attributeId).locked) return next;
+    return writeWeight(next, patch.attributeId, { weight: patch.afterWeight });
+  }, weights);
+}
+
+export function diffAttributeWeights(
+  before: AttributeWeights,
+  after: AttributeWeights,
+  definitions: AttributeDefinition[],
+): AttributeWeightDiff[] {
+  const order = new Map(definitions.map((definition, index) => [definition.id, index]));
+  const names = new Map(definitions.map((definition) => [definition.id, definition.names.zh]));
+  const ids = new Set([...Object.keys(before), ...Object.keys(after)]);
+  const diffs: AttributeWeightDiff[] = [];
+  for (const attributeId of ids) {
+    const beforeWeight = readWeight(before, attributeId).weight;
+    const afterWeight = readWeight(after, attributeId).weight;
+    if (beforeWeight === afterWeight) continue;
+    diffs.push({
+      attributeId,
+      name: names.get(attributeId) ?? attributeId,
+      beforeWeight,
+      afterWeight,
+      delta: afterWeight - beforeWeight,
+    });
+  }
+  return diffs.sort((left, right) => {
+    const leftOrder = order.get(left.attributeId) ?? Number.MAX_SAFE_INTEGER;
+    const rightOrder = order.get(right.attributeId) ?? Number.MAX_SAFE_INTEGER;
+    if (leftOrder !== rightOrder) return leftOrder - rightOrder;
+    return left.attributeId.localeCompare(right.attributeId);
+  });
 }

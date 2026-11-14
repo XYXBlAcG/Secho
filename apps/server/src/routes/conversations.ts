@@ -1,4 +1,4 @@
-import { createConversationInputSchema } from "@secho/contracts";
+import { createConversationInputSchema, switchActiveLeafInputSchema } from "@secho/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context.ts";
@@ -42,5 +42,20 @@ export function registerConversationRoutes(app: FastifyInstance, context: AppCon
     if (!user) return reply;
     const { id, messageId } = parseParams(request, messageParamsSchema);
     return context.services.conversations.getMessageSnapshot(user.id, id, messageId);
+  });
+
+  app.get("/api/conversations/:id/messages/:messageId/branches", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id, messageId } = parseParams(request, messageParamsSchema);
+    return context.services.conversations.getMessageBranches(user.id, id, messageId);
+  });
+
+  app.post("/api/conversations/:id/active-leaf", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, conversationParamsSchema);
+    const input = parseBody(request, switchActiveLeafInputSchema);
+    return context.services.conversations.switchActiveLeaf(user.id, id, input);
   });
 }

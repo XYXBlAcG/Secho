@@ -547,3 +547,72 @@ describe("lore repository", () => {
     });
   });
 });
+
+describe("message branches", () => {
+  it("lists sibling messages ordered by creation time", async () => {
+    const ownerId = await createUser("branch-owner");
+    const character = await createCharacter(ownerId);
+    const conversation = await createConversation(ownerId, character);
+    const userMessage = buildMessage({
+      conversationId: conversation.id,
+      parentId: null,
+      senderType: "user",
+      senderId: ownerId,
+      content: "用户消息",
+      createdAt: baseTime,
+    });
+    await repositories.messages.insert(userMessage);
+    const first = buildMessage({
+      conversationId: conversation.id,
+      parentId: userMessage.id,
+      senderType: "character",
+      senderId: character.id,
+      content: "第一版",
+      createdAt: new Date(baseTime.getTime() + 1000),
+    });
+    const second = buildMessage({
+      conversationId: conversation.id,
+      parentId: userMessage.id,
+      senderType: "character",
+      senderId: character.id,
+      content: "第二版",
+      createdAt: new Date(baseTime.getTime() + 2000),
+    });
+    await repositories.messages.insert(first);
+    await repositories.messages.insert(second);
+
+    const siblings = await repositories.messages.listSiblings(conversation.id, userMessage.id);
+    expect(siblings.map((message) => message.id)).toEqual([first.id, second.id]);
+    const roots = await repositories.messages.listSiblings(conversation.id, null);
+    expect(roots.map((message) => message.id)).toEqual([userMessage.id]);
+  });
+});
+
+describe("user character addresses", () => {
+  it("stores, updates and deletes the per-character address", async () => {
+    const ownerId = await createUser("address-owner");
+    const character = await createCharacter(ownerId);
+    expect(await repositories.addresses.findByUserAndCharacter(ownerId, character.id)).toBeNull();
+
+    await repositories.addresses.upsert({
+      userId: ownerId,
+      characterId: character.id,
+      address: "阿澄",
+      updatedAt: baseTime,
+    });
+    const stored = await repositories.addresses.findByUserAndCharacter(ownerId, character.id);
+    expect(stored?.address).toBe("阿澄");
+
+    await repositories.addresses.upsert({
+      userId: ownerId,
+      characterId: character.id,
+      address: "小澄",
+      updatedAt: new Date(baseTime.getTime() + 1000),
+    });
+    const updated = await repositories.addresses.findByUserAndCharacter(ownerId, character.id);
+    expect(updated?.address).toBe("小澄");
+
+    await repositories.addresses.delete(ownerId, character.id);
+    expect(await repositories.addresses.findByUserAndCharacter(ownerId, character.id)).toBeNull();
+  });
+});

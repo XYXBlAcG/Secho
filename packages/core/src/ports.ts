@@ -17,6 +17,7 @@ import type {
   Message,
   PromptSnapshot,
   UsageEvent,
+  UserCharacterAddress,
 } from "./entities.ts";
 
 export interface CreateCharacterRecord {
@@ -72,6 +73,7 @@ export interface MessageRepository {
   insert(message: Message): Promise<void>;
   findById(id: string): Promise<Message | null>;
   listPathTo(messageId: string | null): Promise<Message[]>;
+  listSiblings(conversationId: string, parentId: string | null): Promise<Message[]>;
 }
 
 export interface PromptSnapshotRepository {
@@ -81,6 +83,12 @@ export interface PromptSnapshotRepository {
 
 export interface UsageRepository {
   insert(event: UsageEvent): Promise<void>;
+}
+
+export interface UserCharacterAddressRepository {
+  findByUserAndCharacter(userId: string, characterId: string): Promise<UserCharacterAddress | null>;
+  upsert(record: UserCharacterAddress): Promise<UserCharacterAddress>;
+  delete(userId: string, characterId: string): Promise<void>;
 }
 
 export interface LoreEntryRepository {
@@ -101,6 +109,7 @@ export interface Repositories {
   usage: UsageRepository;
   llmSettings: LlmProviderSettingsRepository;
   lore: LoreEntryRepository;
+  addresses: UserCharacterAddressRepository;
 }
 
 export interface UnitOfWork {
@@ -111,6 +120,7 @@ export interface PromptComposeInput {
   character: CharacterRecord;
   attributeDefinitions: AttributeDefinition[];
   loreEntries: LoreEntry[];
+  userAddress: string | null;
   history: Message[];
   currentMessage: Message;
   model: string;

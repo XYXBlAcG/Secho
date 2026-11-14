@@ -1,13 +1,21 @@
 import type { ChatStreamEvent, MessageDto } from "@secho/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { ApiError, regenerate, sendMessage, type StreamHandlers } from "../lib/api.ts";
 import { isUnauthorizedError } from "../lib/api-error.ts";
 import { authClient } from "../lib/auth-client.ts";
-import { queryKeys, useConversationOverview, useMessages } from "../lib/queries.ts";
+import { adjacentBranchId, type BranchDirection } from "../lib/branches.ts";
+import {
+  queryKeys,
+  useConversationOverview,
+  useMessageBranches,
+  useMessages,
+  useSwitchActiveLeaf,
+} from "../lib/queries.ts";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
+import { MessageBranchNav } from "../components/message-branch-nav.tsx";
 import { MessageSnapshotDrawer } from "../components/message-snapshot-drawer.tsx";
 
 const EMPTY_MESSAGES: MessageDto[] = [];
@@ -34,6 +42,11 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
   const messagesKey = queryKeys.messages(conversationId);
   const messages = messagesQuery.data ?? EMPTY_MESSAGES;
   const lastMessage = messages.at(-1);
+  const switchLeaf = useSwitchActiveLeaf(conversationId);
+  const branches = useMessageBranches(
+    conversationId,
+    streaming || typing ? null : (lastMessage?.id ?? null),
+  );
   const characterId = overview.data?.character.id ?? "";
   const characterName = overview.data?.character.name;
 
@@ -154,6 +167,14 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
     );
   };
 
+  const switchBranch = (direction: BranchDirection) => {
+    const window = branches.data;
+    if (window === undefined || switchLeaf.isPending) return;
+    const targetId = adjacentBranchId(window, direction);
+    if (targetId === null) return;
+    switchLeaf.mutate(targetId);
+  };
+
   useEffect(() => {
     const container = scrollRef.current;
     if (container === null) return;
@@ -223,11 +244,20 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
           ) : (
             <>
               {messages.map((message) => (
-                <MessageBubble
-                  key={message.id}
-                  message={message}
-                  onShowSnapshot={setSnapshotMessageId}
-                />
+                <Fragment key={message.id}>
+                  <MessageBubble message={message} onShowSnapshot={setSnapshotMessageId} />
+                  {message.id === lastMessage?.id &&
+                    branches.data !== undefined &&
+                    branches.data.total > 1 && (
+                      <MessageBranchNav
+                        index={branches.data.index}
+                        total={branches.data.total}
+                        align={message.senderType === "user" ? "end" : "start"}
+                        pending={switchLeaf.isPending}
+                        onSwitch={switchBranch}
+                      />
+                    )}
+                </Fragment>
               ))}
               {typing && <TypingBubble />}
               {canRegenerate && (
@@ -245,6 +275,12 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
           )}
         </div>
       </div>
+
+      {switchLeaf.error !== null && (
+        <div className="mx-auto w-full max-w-2xl px-4 pb-2">
+          <ErrorBar message={switchLeaf.error.message} onClose={() => switchLeaf.reset()} />
+        </div>
+      )}
 
       {messagesQuery.error !== null &&
         !conversationMissing &&

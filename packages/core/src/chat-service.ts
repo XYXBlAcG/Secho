@@ -126,12 +126,17 @@ export class ChatService {
     const loreEntries = await this.deps.repositories.lore.listByCharacterVersion(
       conversation.characterVersionId,
     );
+    const address = await this.deps.repositories.addresses.findByUserAndCharacter(
+      input.ownerId,
+      conversation.characterId,
+    );
     let compiled: CompiledPrompt;
     try {
       compiled = this.deps.composer.compose({
         character,
         attributeDefinitions: this.deps.attributeDefinitions,
         loreEntries,
+        userAddress: address?.address ?? null,
         history,
         currentMessage,
         model: model.model,

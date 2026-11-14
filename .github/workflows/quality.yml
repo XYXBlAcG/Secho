@@ -44,6 +44,7 @@ jobs:
       - run: pnpm verify:vendor
       - run: pnpm lint
       - run: pnpm typecheck
+      - run: pnpm typecheck:root
       - run: pnpm test
       - run: pnpm --filter @secho/web build
       - run: psql postgres://secho:secho@localhost:5432/secho -c "CREATE DATABASE secho_test"

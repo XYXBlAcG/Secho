@@ -11,10 +11,12 @@ import type {
   Clock,
   LlmProviderResolver,
   PromptComposer,
+  UserCharacterAddressRepository,
 } from "./ports.ts";
 
 export interface PersonaPreviewDependencies {
   characters: CharacterRepository;
+  addresses: UserCharacterAddressRepository;
   composer: PromptComposer;
   llmResolver: LlmProviderResolver;
   attributeDefinitions: AttributeDefinition[];
@@ -41,6 +43,7 @@ export class PersonaPreviewService {
     if (!version || version.characterId !== characterId)
       throw new ChatServiceError("version_not_found", "角色版本不存在");
     const scenario = input.scenario ?? "你好，初次见面。";
+    const address = await this.deps.addresses.findByUserAndCharacter(ownerId, characterId);
     const draftVersion: CharacterVersion = { ...version, attributeWeights: input.attributeWeights };
     const draftCharacter: CharacterRecord = { ...character, currentVersion: draftVersion };
     const runtime = await this.deps.llmResolver.resolve(ownerId);
@@ -48,6 +51,7 @@ export class PersonaPreviewService {
       character: draftCharacter,
       attributeDefinitions: this.deps.attributeDefinitions,
       loreEntries: [],
+      userAddress: address?.address ?? null,
       history: [],
       currentMessage: {
         id: "preview-message",

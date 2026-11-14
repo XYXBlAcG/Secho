@@ -1,5 +1,6 @@
 import {
   attributeCatalogSchema,
+  characterAddressSchema,
   characterCardExportFileSchema,
   characterCardImportResultSchema,
   characterListSchema,
@@ -8,10 +9,13 @@ import {
   conversationSchema,
   llmSettingsSchema,
   llmSettingsTestResultSchema,
+  messageBranchesSchema,
   messageListSchema,
+  personaEditResultSchema,
   previewPersonaResultSchema,
   promptSnapshotDetailSchema,
   type AttributeCatalogDto,
+  type CharacterAddressDto,
   type CharacterCardExportFormat,
   type CharacterCardImportInput,
   type CharacterCardImportResult,
@@ -23,11 +27,16 @@ import {
   type CreateConversationInput,
   type LlmSettingsDto,
   type LlmSettingsTestResult,
+  type MessageBranchesDto,
   type MessageListDto,
+  type PersonaEditInput,
+  type PersonaEditResult,
   type PreviewPersonaInput,
   type PreviewPersonaResult,
   type PromptSnapshotDetailDto,
+  type SaveCharacterAddressInput,
   type SaveLlmSettingsInput,
+  type SwitchActiveLeafInput,
   type UpdateCharacterVersionInput,
 } from "@secho/contracts";
 import { readApiError } from "./api-error.ts";
@@ -80,6 +89,35 @@ export function createCharacter(input: CreateCharacterInput): Promise<CharacterD
 
 export function fetchAttributeCatalog(): Promise<AttributeCatalogDto> {
   return requestJson("/api/attributes", attributeCatalogSchema);
+}
+
+export function fetchCharacterAddress(characterId: string): Promise<CharacterAddressDto> {
+  return requestJson(
+    `/api/characters/${encodeURIComponent(characterId)}/address`,
+    characterAddressSchema,
+  );
+}
+
+export function saveCharacterAddress(
+  characterId: string,
+  input: SaveCharacterAddressInput,
+): Promise<CharacterAddressDto> {
+  return requestJson(
+    `/api/characters/${encodeURIComponent(characterId)}/address`,
+    characterAddressSchema,
+    { method: "PUT", body: input },
+  );
+}
+
+export function suggestPersonaEdit(
+  characterId: string,
+  input: PersonaEditInput,
+): Promise<PersonaEditResult> {
+  return requestJson(
+    `/api/characters/${encodeURIComponent(characterId)}/persona-edit`,
+    personaEditResultSchema,
+    { method: "POST", body: input },
+  );
 }
 
 export function fetchCharacterVersions(characterId: string): Promise<CharacterVersionListDto> {
@@ -172,6 +210,27 @@ export function fetchMessageSnapshot(
   return requestJson(
     `/api/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/snapshot`,
     promptSnapshotDetailSchema,
+  );
+}
+
+export function fetchMessageBranches(
+  conversationId: string,
+  messageId: string,
+): Promise<MessageBranchesDto> {
+  return requestJson(
+    `/api/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/branches`,
+    messageBranchesSchema,
+  );
+}
+
+export function switchActiveLeaf(
+  conversationId: string,
+  input: SwitchActiveLeafInput,
+): Promise<MessageListDto> {
+  return requestJson(
+    `/api/conversations/${encodeURIComponent(conversationId)}/active-leaf`,
+    messageListSchema,
+    { method: "POST", body: input },
   );
 }
 

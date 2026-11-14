@@ -1,3 +1,4 @@
+export * from "./address-repository.ts";
 export * from "./client.ts";
 export * from "./executor.ts";
 export * from "./llm-settings-repository.ts";

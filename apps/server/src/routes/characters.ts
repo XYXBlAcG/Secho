@@ -2,7 +2,9 @@ import {
   characterCardExportFormatSchema,
   characterCardImportInputSchema,
   createCharacterInputSchema,
+  personaEditInputSchema,
   previewPersonaInputSchema,
+  saveCharacterAddressInputSchema,
   updateCharacterVersionInputSchema,
 } from "@secho/contracts";
 import { compilePersona, suggestAttributeWeights } from "@secho/attributes";
@@ -125,5 +127,28 @@ export function registerCharacterRoutes(app: FastifyInstance, context: AppContex
         `attachment; filename="${encodeURIComponent(name)}-${format}.json"`,
       )
       .send(file);
+  });
+
+  app.get("/api/characters/:id/address", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, characterParamsSchema);
+    return context.services.characters.getAddress(user.id, id);
+  });
+
+  app.put("/api/characters/:id/address", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, characterParamsSchema);
+    const input = parseBody(request, saveCharacterAddressInputSchema);
+    return context.services.characters.setAddress(user.id, id, input);
+  });
+
+  app.post("/api/characters/:id/persona-edit", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, characterParamsSchema);
+    const input = parseBody(request, personaEditInputSchema);
+    return context.services.personaEdit.suggest(user.id, id, input);
   });
 }

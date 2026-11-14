@@ -68,6 +68,7 @@ function createInput(overrides: Partial<PromptComposeInput> = {}): PromptCompose
     character: overrides.character ?? createCharacter(),
     attributeDefinitions: overrides.attributeDefinitions ?? [],
     loreEntries: overrides.loreEntries ?? [],
+    userAddress: overrides.userAddress ?? null,
     history: overrides.history ?? [],
     currentMessage: overrides.currentMessage ?? createMessage("user", "今天有点累。"),
     model: overrides.model ?? "test-model",
@@ -81,8 +82,8 @@ describe("ChatPromptComposer", () => {
     const composer = new ChatPromptComposer();
     const result = composer.compose(createInput());
 
-    expect(composer.templateVersion).toBe("chat-v2");
-    expect(result.templateVersion).toBe("chat-v2");
+    expect(composer.templateVersion).toBe("chat-v3");
+    expect(result.templateVersion).toBe("chat-v3");
     expect(result.plan).toMatchObject({
       model: "test-model",
       contextWindow: 32768,
@@ -364,5 +365,17 @@ describe("ChatPromptComposer", () => {
   it("omits the lore section when nothing matches", () => {
     const result = new ChatPromptComposer().compose(createInput());
     expect(result.plan.sections.map((section) => section.id)).not.toContain("lore");
+  });
+
+  it("renders the configured user address in a dedicated section", () => {
+    const result = new ChatPromptComposer().compose(createInput({ userAddress: "阿澄" }));
+    const section = result.plan.sections.find((item) => item.id === "user_profile");
+    expect(section?.content).toContain("「阿澄」");
+    expect(result.system).toContain("称呼 TA 为「阿澄」");
+  });
+
+  it("omits the address section when nothing is configured", () => {
+    const result = new ChatPromptComposer().compose(createInput());
+    expect(result.plan.sections.map((section) => section.id)).not.toContain("user_profile");
   });
 });

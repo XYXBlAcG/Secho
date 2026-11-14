@@ -1,19 +1,27 @@
 import type {
+  CharacterAddressDto,
   CharacterCardExportFile,
   CharacterCardExportFormat,
   CharacterDto,
   CharacterVersionDto,
   CreateCharacterInput,
+  SaveCharacterAddressInput,
   UpdateCharacterVersionInput,
 } from "@secho/contracts";
 import { exportCharacterCard } from "./character-card.ts";
 import type { ParsedCharacterCard } from "./character-card.ts";
 import { toCharacterDto, toCharacterVersionDto } from "./dto.ts";
 import { ChatServiceError } from "./errors.ts";
-import type { CharacterRepository, Clock, IdGenerator } from "./ports.ts";
+import type {
+  CharacterRepository,
+  Clock,
+  IdGenerator,
+  UserCharacterAddressRepository,
+} from "./ports.ts";
 
 export interface CharacterServiceDependencies {
   characters: CharacterRepository;
+  addresses: UserCharacterAddressRepository;
   ids: IdGenerator;
   clock: Clock;
 }
@@ -123,5 +131,35 @@ export class CharacterService {
     if (!version || version.characterId !== characterId)
       throw new ChatServiceError("version_not_found", "角色版本不存在");
     return exportCharacterCard({ character, version, format });
+  }
+
+  async getAddress(ownerId: string, characterId: string): Promise<CharacterAddressDto> {
+    const character = await this.deps.characters.findById(characterId);
+    if (!character || character.ownerId !== ownerId)
+      throw new ChatServiceError("character_not_found", "角色不存在");
+    const record = await this.deps.addresses.findByUserAndCharacter(ownerId, characterId);
+    return { address: record?.address ?? null };
+  }
+
+  async setAddress(
+    ownerId: string,
+    characterId: string,
+    input: SaveCharacterAddressInput,
+  ): Promise<CharacterAddressDto> {
+    const character = await this.deps.characters.findById(characterId);
+    if (!character || character.ownerId !== ownerId)
+      throw new ChatServiceError("character_not_found", "角色不存在");
+    const address = input.address?.trim() ?? "";
+    if (address.length === 0) {
+      await this.deps.addresses.delete(ownerId, characterId);
+      return { address: null };
+    }
+    const record = await this.deps.addresses.upsert({
+      userId: ownerId,
+      characterId,
+      address,
+      updatedAt: this.deps.clock.now(),
+    });
+    return { address: record.address };
   }
 }

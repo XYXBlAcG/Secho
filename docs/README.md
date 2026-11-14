@@ -8,3 +8,4 @@
 - [ADR 0004](./adr/0004-vendored-companion-core.md)：共享内核以 vendored tarball 分发并做 CI 校验。
 - [ADR 0005](./adr/0005-attribute-seed-as-source-of-truth.md)：属性内容以 seed 为唯一来源，暂不落 DB。
 - [ADR 0006](./adr/0006-model-credentials.md)：模型凭据在 Web 内配置、服务端 AES-256-GCM 加密存储。
+- [人设权重盲测报告（2026-11-14）](./eval/2026-11-14-persona-blind-test.md)：M1 验收用三组权重盲测，真实 Provider，准确率 100%。

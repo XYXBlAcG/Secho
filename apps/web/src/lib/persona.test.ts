@@ -1,7 +1,9 @@
-import type { AttributeDefinition, AttributeSelection } from "@secho/contracts";
+import type { AttributeDefinition, AttributeSelection, PersonaPatchDto } from "@secho/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  applyPersonaPatches,
   buildCategoryViews,
+  diffAttributeWeights,
   groupSelectionsByCategory,
   isDirty,
   readWeight,
@@ -187,5 +189,120 @@ describe("按分类分组", () => {
   it("缺少标签时回落到分类 id", () => {
     const groups = groupSelectionsByCategory([selection("ahoge", "appearance", "呆毛")], {});
     expect(groups[0]?.label).toBe("appearance");
+  });
+});
+
+function patch(attributeId: string, afterWeight: number, beforeWeight = 0): PersonaPatchDto {
+  return { attributeId, name: attributeId, beforeWeight, afterWeight, reason: "调整" };
+}
+
+describe("应用自然语言补丁", () => {
+  it("按 afterWeight 合并进草稿并保留其它属性", () => {
+    const weights = {
+      tsundere: { weight: 40, locked: false },
+      gentle: { weight: 20, locked: true },
+    };
+    expect(
+      applyPersonaPatches(weights, [
+        patch("tsundere", 80, 40),
+        patch("gentle", 60, 20),
+        patch("maid", 30),
+      ]),
+    ).toEqual({
+      tsundere: { weight: 80, locked: false },
+      gentle: { weight: 20, locked: true },
+      maid: { weight: 30, locked: false },
+    });
+  });
+
+  it("锁定的属性保持原值", () => {
+    const next = applyPersonaPatches({ tsundere: { weight: 40, locked: true } }, [
+      patch("tsundere", 90, 40),
+    ]);
+    expect(next).toEqual({ tsundere: { weight: 40, locked: true } });
+  });
+
+  it("空补丁保持草稿原样", () => {
+    const weights = { tsundere: { weight: 40, locked: true } };
+    expect(applyPersonaPatches(weights, [])).toEqual(weights);
+  });
+
+  it("应用后与已保存权重不同即为 dirty，相同则不是", () => {
+    expect(isDirty(applyPersonaPatches({}, [patch("tsundere", 80)]), {})).toBe(true);
+    expect(
+      isDirty(
+        applyPersonaPatches({ tsundere: { weight: 80, locked: false } }, [
+          patch("tsundere", 80, 40),
+        ]),
+        { tsundere: { weight: 80, locked: false } },
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("版本权重差异", () => {
+  const definitions = [
+    { ...definition("gentle", "personality"), names: { zh: "温柔" } },
+    { ...definition("tsundere", "personality"), names: { zh: "傲娇" } },
+    { ...definition("silver_hair", "appearance"), names: { zh: "银发" } },
+  ];
+
+  it("只返回变化的属性，带中文名与增减", () => {
+    expect(
+      diffAttributeWeights(
+        {
+          gentle: { weight: 20, locked: false },
+          tsundere: { weight: 40, locked: true },
+        },
+        {
+          gentle: { weight: 20, locked: false },
+          tsundere: { weight: 70, locked: true },
+          silver_hair: { weight: 30, locked: false },
+        },
+        definitions,
+      ),
+    ).toEqual([
+      { attributeId: "tsundere", name: "傲娇", beforeWeight: 40, afterWeight: 70, delta: 30 },
+      { attributeId: "silver_hair", name: "银发", beforeWeight: 0, afterWeight: 30, delta: 30 },
+    ]);
+  });
+
+  it("按属性目录顺序排序，未知属性排在最后", () => {
+    const diffs = diffAttributeWeights(
+      {
+        tsundere: { weight: 10, locked: false },
+        known_but_unlisted: { weight: 10, locked: false },
+        gentle: { weight: 10, locked: false },
+      },
+      {
+        tsundere: { weight: 60, locked: false },
+        known_but_unlisted: { weight: 60, locked: false },
+        gentle: { weight: 60, locked: false },
+      },
+      definitions,
+    );
+    expect(diffs.map((diff) => diff.attributeId)).toEqual([
+      "gentle",
+      "tsundere",
+      "known_but_unlisted",
+    ]);
+  });
+
+  it("无权重变化时返回空数组", () => {
+    expect(
+      diffAttributeWeights(
+        { gentle: { weight: 20, locked: true } },
+        { gentle: { weight: 20, locked: false } },
+        definitions,
+      ),
+    ).toEqual([]);
+  });
+
+  it("缺失属性按零权重参与比较", () => {
+    expect(
+      diffAttributeWeights({}, { gentle: { weight: 25, locked: false } }, definitions),
+    ).toEqual([
+      { attributeId: "gentle", name: "温柔", beforeWeight: 0, afterWeight: 25, delta: 25 },
+    ]);
   });
 });

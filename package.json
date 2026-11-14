@@ -17,7 +17,9 @@
     "test:integration": "vitest run --project integration",
     "db:generate": "pnpm --filter @secho/db db:generate",
     "db:migrate": "pnpm --filter @secho/db db:migrate",
-    "verify:vendor": "node scripts/verify-vendor.ts"
+    "verify:vendor": "node scripts/verify-vendor.ts",
+    "eval:persona": "node scripts/eval-persona-blind-test.ts",
+    "typecheck:root": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -29,6 +31,10 @@
     "typescript-eslint": "8.72.2",
     "vitest": "5.1.0",
     "@secho/config": "workspace:*",
-    "@secho/db": "workspace:*"
+    "@secho/db": "workspace:*",
+    "@secho/attributes": "workspace:*",
+    "@secho/core": "workspace:*",
+    "@secho/llm": "workspace:*",
+    "zod": "4.6.7"
   }
 }

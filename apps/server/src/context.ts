@@ -6,6 +6,7 @@ import {
   ChatService,
   ConversationService,
   LlmSettingsService,
+  PersonaEditService,
   PersonaPreviewService,
   createIdGenerator,
   createSecretCipher,
@@ -36,6 +37,7 @@ export interface AppContext {
     conversations: ConversationService;
     chat: ChatService;
     preview: PersonaPreviewService;
+    personaEdit: PersonaEditService;
     llmSettings: LlmSettingsService;
   };
   attributeCatalog: AttributeCatalogDto;
@@ -78,6 +80,11 @@ export function createAppContext(config: AppConfig): AppContext {
     },
   });
   const composer = new ChatPromptComposer();
+  const personaEdit = new PersonaEditService({
+    characters: repositories.characters,
+    llmResolver: llmSettings,
+    attributeDefinitions: curatedAttributes,
+  });
   const model = {
     model: config.llm.model,
     contextWindow: config.llm.contextWindow,
@@ -97,6 +104,7 @@ export function createAppContext(config: AppConfig): AppContext {
   });
   const preview = new PersonaPreviewService({
     characters: repositories.characters,
+    addresses: repositories.addresses,
     composer,
     llmResolver: llmSettings,
     attributeDefinitions: curatedAttributes,
@@ -112,7 +120,12 @@ export function createAppContext(config: AppConfig): AppContext {
     llm,
     composer,
     services: {
-      characters: new CharacterService({ characters: repositories.characters, ids, clock }),
+      characters: new CharacterService({
+        characters: repositories.characters,
+        addresses: repositories.addresses,
+        ids,
+        clock,
+      }),
       conversations: new ConversationService({
         characters: repositories.characters,
         conversations: repositories.conversations,
@@ -123,6 +136,7 @@ export function createAppContext(config: AppConfig): AppContext {
       }),
       chat,
       preview,
+      personaEdit,
       llmSettings,
     },
     attributeCatalog: {

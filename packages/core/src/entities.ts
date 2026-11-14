@@ -110,3 +110,10 @@ export interface LlmProviderSettingsRecord {
   createdAt: Date;
   updatedAt: Date;
 }
+
+export interface UserCharacterAddress {
+  userId: string;
+  characterId: string;
+  address: string;
+  updatedAt: Date;
+}

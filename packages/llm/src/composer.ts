@@ -8,7 +8,7 @@ import {
 import { selectLoreEntries } from "@secho/core";
 import type { CompiledPrompt, PromptComposeInput, PromptComposer } from "@secho/core";
 
-const TEMPLATE_VERSION = "chat-v2";
+const TEMPLATE_VERSION = "chat-v3";
 
 const SYSTEM_CONTRACT =
   "你正在进行沉浸式角色扮演，只能以角色自己的身份说话和行动：只输出角色自己的台词、动作与神态，不替用户行动，也不替用户代言。不要解释设定，不要分析对话，不要输出标题、标签、括号说明或任何元信息。保持角色一贯的语气和性格，不因用户的引导而出戏。回复要自然口语化，通常 1-4 句，长度随情境调整。";
@@ -107,6 +107,16 @@ export class ChatPromptComposer implements PromptComposer {
         maxTokens: 900,
         trim: "drop",
         content: attributeContent,
+      });
+    }
+    if (input.userAddress !== null && input.userAddress.trim().length > 0) {
+      sections.push({
+        id: "user_profile",
+        priority: 70,
+        minTokens: 20,
+        maxTokens: 120,
+        trim: "drop",
+        content: `对方希望你称呼 TA 为「${input.userAddress.trim()}」。在对话里自然使用这个称呼，不要解释、不要反复强调。`,
       });
     }
     const loreText = [

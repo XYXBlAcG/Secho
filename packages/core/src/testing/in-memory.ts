@@ -17,6 +17,7 @@ import type {
   Message,
   PromptSnapshot,
   UsageEvent,
+  UserCharacterAddress,
 } from "../entities.ts";
 import type {
   CharacterRepository,
@@ -31,6 +32,7 @@ import type {
   LlmProviderResolver,
   LlmProviderSettingsRepository,
   LoreEntryRepository,
+  UserCharacterAddressRepository,
   MessageRepository,
   PromptComposeInput,
   PromptComposer,
@@ -192,6 +194,16 @@ export class InMemoryMessageRepository implements MessageRepository {
     return this.items.find((message) => message.id === id) ?? null;
   }
 
+  async listSiblings(conversationId: string, parentId: string | null): Promise<Message[]> {
+    return this.items
+      .filter(
+        (message) =>
+          message.conversationId === conversationId &&
+          (message.parentId ?? null) === (parentId ?? null),
+      )
+      .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime());
+  }
+
   async listPathTo(messageId: string | null): Promise<Message[]> {
     if (!messageId) return [];
     const byId = new Map(this.items.map((message) => [message.id, message]));
@@ -222,6 +234,35 @@ export class InMemoryUsageRepository implements UsageRepository {
 
   async insert(event: UsageEvent): Promise<void> {
     this.items.push(event);
+  }
+}
+
+export class InMemoryUserCharacterAddressRepository implements UserCharacterAddressRepository {
+  readonly items: UserCharacterAddress[] = [];
+
+  async findByUserAndCharacter(
+    userId: string,
+    characterId: string,
+  ): Promise<UserCharacterAddress | null> {
+    return (
+      this.items.find((item) => item.userId === userId && item.characterId === characterId) ?? null
+    );
+  }
+
+  async upsert(record: UserCharacterAddress): Promise<UserCharacterAddress> {
+    const index = this.items.findIndex(
+      (item) => item.userId === record.userId && item.characterId === record.characterId,
+    );
+    if (index >= 0) this.items[index] = record;
+    else this.items.push(record);
+    return record;
+  }
+
+  async delete(userId: string, characterId: string): Promise<void> {
+    const index = this.items.findIndex(
+      (item) => item.userId === userId && item.characterId === characterId,
+    );
+    if (index >= 0) this.items.splice(index, 1);
   }
 }
 
@@ -268,6 +309,7 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly snapshots = new InMemoryPromptSnapshotRepository();
   readonly usage = new InMemoryUsageRepository();
   readonly llmSettings = new InMemoryLlmSettingsRepository();
+  readonly addresses = new InMemoryUserCharacterAddressRepository();
 
   async run<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
     return work(this);

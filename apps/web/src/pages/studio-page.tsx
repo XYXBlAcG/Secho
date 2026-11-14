@@ -1,8 +1,11 @@
 import type { AttributeCategory, AttributeWeights } from "@secho/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router";
+import { CharacterAddressField } from "../components/character-address-field.tsx";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
+import { PersonaEditPanel } from "../components/persona-edit-panel.tsx";
+import { VersionCompare } from "../components/version-compare.tsx";
 import { isUnauthorizedError } from "../lib/api-error.ts";
 import {
   mergeImportedAttributeWeights,
@@ -69,6 +72,7 @@ function StudioPage({ characterId }: { characterId: string }) {
   const [category, setCategory] = useState<AttributeCategory>("personality");
   const [scenarioId, setScenarioId] = useState<ScenarioId>("first_meet");
   const [previewWeights, setPreviewWeights] = useState<AttributeWeights | null>(null);
+  const [compareVersionId, setCompareVersionId] = useState<string | null>(null);
   const previewVersionRef = useRef<string | null>(null);
 
   const currentVersion = character.data?.currentVersion;
@@ -97,6 +101,7 @@ function StudioPage({ characterId }: { characterId: string }) {
     scenario.text,
     previewWeights !== null,
   );
+  const compareVersion = versions.data?.find((version) => version.id === compareVersionId);
 
   useEffect(() => {
     if (currentVersion === undefined || importState === null) return;
@@ -232,6 +237,10 @@ function StudioPage({ characterId }: { characterId: string }) {
       </header>
 
       <div className="mx-auto w-full max-w-6xl px-3">
+        <div className="pt-2">
+          <CharacterAddressField characterId={characterId} />
+        </div>
+
         {(importNoticeVisible || (importState !== null && importState.warnings.length > 0)) && (
           <div className="flex flex-col gap-1 pt-2">
             {importNoticeVisible && (
@@ -435,6 +444,14 @@ function StudioPage({ characterId }: { characterId: string }) {
           </aside>
         </div>
 
+        <section aria-label="自然语言调整" className="mt-8 max-w-xl">
+          <PersonaEditPanel
+            characterId={characterId}
+            weights={weights}
+            onApply={(next) => setDraft({ versionId: currentVersion.id, weights: next })}
+          />
+        </section>
+
         <section aria-label="版本" className="mt-8">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-muted">版本</p>
@@ -489,10 +506,30 @@ function StudioPage({ characterId }: { characterId: string }) {
                         {activating ? "切换中" : "激活"}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCompareVersionId((current) =>
+                          current === version.id ? null : version.id,
+                        )
+                      }
+                      aria-pressed={compareVersionId === version.id}
+                      className="rounded-full px-2 py-0.5 text-[11px] text-muted/60 transition-colors hover:bg-panel hover:text-ink"
+                    >
+                      {compareVersionId === version.id ? "收起" : "对比"}
+                    </button>
                   </li>
                 );
               })}
             </ul>
+          )}
+          {compareVersion !== undefined && (
+            <VersionCompare
+              version={compareVersion}
+              currentVersion={currentVersion}
+              definitions={catalog.data.definitions}
+              onClose={() => setCompareVersionId(null)}
+            />
           )}
         </section>
       </div>
