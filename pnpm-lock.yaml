@@ -139,8 +139,8 @@ importers:
   packages/contracts:
     dependencies:
       companion-core:
-        specifier: github:XYXBlAcG/companion-core#v0.2.0
-        version: https://codeload.github.com/XYXBlAcG/companion-core/tar.gz/0b83664cbe72fe6f4893caf86fa707b19b178d39(zod@4.6.7)
+        specifier: file:../../vendor/companion-core-0.2.0.tgz
+        version: file:vendor/companion-core-0.2.0.tgz(zod@4.6.7)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -191,8 +191,8 @@ importers:
         specifier: workspace:*
         version: link:../core
       companion-core:
-        specifier: github:XYXBlAcG/companion-core#v0.2.0
-        version: https://codeload.github.com/XYXBlAcG/companion-core/tar.gz/0b83664cbe72fe6f4893caf86fa707b19b178d39(zod@4.6.7)
+        specifier: file:../../vendor/companion-core-0.2.0.tgz
+        version: file:vendor/companion-core-0.2.0.tgz(zod@4.6.7)
 
 packages:
 
@@ -1345,8 +1345,8 @@ packages:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
 
-  companion-core@https://codeload.github.com/XYXBlAcG/companion-core/tar.gz/0b83664cbe72fe6f4893caf86fa707b19b178d39:
-    resolution: {gitHosted: true, integrity: sha512-X5b7d8y35Gl6h4MfGHFU5sx7xFt2O+XxqFW53MqBFZ7huYyWjFX0v5FlrJULRljhEL03ZjN4xBOmpMCFPwkzgQ==, tarball: https://codeload.github.com/XYXBlAcG/companion-core/tar.gz/0b83664cbe72fe6f4893caf86fa707b19b178d39}
+  companion-core@file:vendor/companion-core-0.2.0.tgz:
+    resolution: {integrity: sha512-0CmxO1dw9h+nA4/6kO8GoUtB8/gQ7bfPHrwnGCHQN1qtfbzlCynF1lOGbG4VytKcOGtaU24YV8U8BjqqOLi+xw==, tarball: file:vendor/companion-core-0.2.0.tgz}
     version: 0.2.0
     engines: {node: '>=20'}
     peerDependencies:
@@ -3145,7 +3145,7 @@ snapshots:
 
   chai@6.3.0: {}
 
-  companion-core@https://codeload.github.com/XYXBlAcG/companion-core/tar.gz/0b83664cbe72fe6f4893caf86fa707b19b178d39(zod@4.6.7):
+  companion-core@file:vendor/companion-core-0.2.0.tgz(zod@4.6.7):
     dependencies:
       zod: 4.6.7
 

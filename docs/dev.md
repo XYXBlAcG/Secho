@@ -96,6 +96,10 @@ docker compose up -d
 
 变量缺失或越界会在启动时校验失败，规则见 [packages/config/src/index.ts](../packages/config/src/index.ts)。
 
+## 共享内核依赖
+
+`companion-core` 以 vendored tarball 形式放在 [vendor](../vendor/README.md)，安装期不构建；本地与 CI 用 `pnpm verify:vendor` 校验完整性（[ADR 0004](./adr/0004-vendored-companion-core.md)）。升级流程见 [vendor/README.md](../vendor/README.md)。
+
 ## 常见问题
 
 - **pgvector 扩展创建失败**：迁移中的 `CREATE EXTENSION vector` 需要库 owner 或超级用户权限；确认 `pgvector` 已安装且与 PostgreSQL 17 匹配，或改用官方 `pgvector/pgvector:pg17` 镜像。

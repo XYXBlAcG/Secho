@@ -11,7 +11,7 @@
   "dependencies": {
     "@secho/contracts": "workspace:*",
     "@secho/core": "workspace:*",
-    "companion-core": "github:XYXBlAcG/companion-core#v0.2.0",
+    "companion-core": "file:../../vendor/companion-core-0.2.0.tgz",
     "@secho/config": "workspace:*"
   }
 }

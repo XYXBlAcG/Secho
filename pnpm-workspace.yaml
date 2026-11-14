@@ -2,7 +2,6 @@ packages:
   - apps/*
   - packages/*
 allowBuilds:
-  "companion-core@git+https://github.com/XYXBlAcG/companion-core.git": true
   esbuild: true
 minimumReleaseAgeExclude:
   - "@better-auth/core@1.7.23"

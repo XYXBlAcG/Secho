@@ -16,7 +16,8 @@
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "db:generate": "pnpm --filter @secho/db db:generate",
-    "db:migrate": "pnpm --filter @secho/db db:migrate"
+    "db:migrate": "pnpm --filter @secho/db db:migrate",
+    "verify:vendor": "node scripts/verify-vendor.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

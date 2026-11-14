@@ -4,5 +4,5 @@
     "types": ["node"],
     "allowJs": true
   },
-  "include": ["vitest.config.ts", "eslint.config.js", "test/**/*.ts"]
+  "include": ["vitest.config.ts", "eslint.config.js", "scripts/**/*.ts", "test/**/*.ts"]
 }
