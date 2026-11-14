@@ -1,0 +1,16 @@
+{
+  "name": "@chatbot/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@chatbot/config": "workspace:*",
+    "@chatbot/db": "workspace:*",
+    "pg-boss": "12.38.2",
+    "pino": "10.4.0"
+  }
+}

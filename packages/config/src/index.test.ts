@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { ConfigError, parseConfig } from "./index.ts";
+
+const baseEnv = {
+  DATABASE_URL: "postgres://user:pass@localhost:5432/chatbot",
+  BETTER_AUTH_SECRET: "0123456789abcdef0123456789abcdef",
+  BETTER_AUTH_URL: "http://localhost:3000",
+};
+
+describe("parseConfig", () => {
+  it("applies defaults for local development", () => {
+    const config = parseConfig({ ...baseEnv });
+    expect(config).toMatchObject({
+      nodeEnv: "development",
+      port: 3000,
+      host: "0.0.0.0",
+      webOrigins: ["http://localhost:5173"],
+      llm: { provider: "fake", model: "deepseek-chat", contextWindow: 32768 },
+      webDistDir: null,
+    });
+  });
+
+  it("parses comma separated origins and numeric overrides", () => {
+    const config = parseConfig({
+      ...baseEnv,
+      WEB_ORIGINS: "http://localhost:5173, https://chat.example.com",
+      PORT: "8080",
+      LLM_PROVIDER: "ollama",
+      LLM_BASE_URL: "http://127.0.0.1:11434/v1",
+    });
+    expect(config.port).toBe(8080);
+    expect(config.webOrigins).toEqual(["http://localhost:5173", "https://chat.example.com"]);
+    expect(config.llm.provider).toBe("ollama");
+  });
+
+  it("rejects missing required secrets", () => {
+    expect(() => parseConfig({ ...baseEnv, BETTER_AUTH_SECRET: "short" })).toThrow(ConfigError);
+    expect(() => parseConfig({ ...baseEnv, DATABASE_URL: "" })).toThrow(ConfigError);
+  });
+
+  it("requires a base url for non fake providers", () => {
+    expect(() => parseConfig({ ...baseEnv, LLM_PROVIDER: "ollama" })).toThrow(
+      /LLM_BASE_URL/,
+    );
+    expect(() =>
+      parseConfig({ ...baseEnv, LLM_PROVIDER: "openai-compatible", LLM_BASE_URL: "http://x" }),
+    ).toThrow(/LLM_API_KEY/);
+  });
+
+  it("rejects impossible budgets", () => {
+    expect(() =>
+      parseConfig({
+        ...baseEnv,
+        LLM_CONTEXT_WINDOW: "4096",
+        LLM_RESERVED_OUTPUT: "1024",
+        LLM_MAX_OUTPUT_TOKENS: "4096",
+      }),
+    ).toThrow(/LLM_RESERVED_OUTPUT/);
+  });
+});

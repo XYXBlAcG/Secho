@@ -1,0 +1,24 @@
+{
+  "name": "@chatbot/db",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node src/migrate.ts"
+  },
+  "dependencies": {
+    "@chatbot/config": "workspace:*",
+    "@chatbot/contracts": "workspace:*",
+    "@chatbot/core": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11"
+  }
+}

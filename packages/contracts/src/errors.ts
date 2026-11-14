@@ -1,0 +1,17 @@
+import { z } from "zod";
+
+export const apiErrorCodeSchema = z.enum([
+  "bad_request",
+  "unauthorized",
+  "not_found",
+  "conflict",
+  "rate_limited",
+  "internal",
+]);
+export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
+
+export const apiErrorSchema = z.object({
+  code: apiErrorCodeSchema,
+  message: z.string(),
+});
+export type ApiError = z.infer<typeof apiErrorSchema>;

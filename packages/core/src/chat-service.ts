@@ -1,0 +1,239 @@
+import type {
+  ChatStreamEvent,
+  ChatStreamUsage,
+  LlmMessage,
+  LlmRequest,
+  LlmUsage,
+} from "@chatbot/contracts";
+import { LlmError, PromptBudgetError } from "@chatbot/contracts";
+import { toMessageDto } from "./dto.ts";
+import type { CharacterRecord, Conversation, Message, PromptSnapshot, UsageEvent } from "./entities.ts";
+import { ChatServiceError } from "./errors.ts";
+import type { CompiledPrompt, ServiceDependencies } from "./ports.ts";
+
+interface GenerateReplyInput {
+  ownerId: string;
+  conversation: Conversation;
+  character: CharacterRecord;
+  history: Message[];
+  currentMessage: Message;
+  signal: AbortSignal | undefined;
+}
+
+export class ChatService {
+  private readonly deps: ServiceDependencies;
+
+  constructor(deps: ServiceDependencies) {
+    this.deps = deps;
+  }
+
+  async *send(input: {
+    ownerId: string;
+    conversationId: string;
+    content: string;
+    signal?: AbortSignal;
+  }): AsyncIterable<ChatStreamEvent> {
+    const { conversation, character } = await this.requireConversation(
+      input.ownerId,
+      input.conversationId,
+    );
+    const history = await this.deps.repositories.messages.listPathTo(
+      conversation.activeLeafMessageId,
+    );
+    const userMessage: Message = {
+      id: this.deps.ids.next(),
+      conversationId: conversation.id,
+      parentId: conversation.activeLeafMessageId,
+      senderType: "user",
+      senderId: input.ownerId,
+      content: input.content,
+      promptSnapshotId: null,
+      createdAt: this.deps.clock.now(),
+    };
+    await this.deps.unitOfWork.run(async (repositories) => {
+      await repositories.messages.insert(userMessage);
+      await repositories.conversations.setActiveLeaf(conversation.id, userMessage.id);
+    });
+    yield* this.generateReply({
+      ownerId: input.ownerId,
+      conversation,
+      character,
+      history,
+      currentMessage: userMessage,
+      signal: input.signal,
+    });
+  }
+
+  async *regenerate(input: {
+    ownerId: string;
+    conversationId: string;
+    messageId: string;
+    signal?: AbortSignal;
+  }): AsyncIterable<ChatStreamEvent> {
+    const { conversation, character } = await this.requireConversation(
+      input.ownerId,
+      input.conversationId,
+    );
+    if (conversation.activeLeafMessageId !== input.messageId)
+      throw new ChatServiceError(
+        "regenerate_target_invalid",
+        "只能重新生成当前分支的最新一条回复",
+      );
+    const target = await this.deps.repositories.messages.findById(input.messageId);
+    if (!target || target.conversationId !== conversation.id || target.senderType !== "character")
+      throw new ChatServiceError("regenerate_target_invalid", "目标消息不可重新生成");
+    if (!target.parentId)
+      throw new ChatServiceError("regenerate_target_invalid", "目标消息缺少用户输入");
+    const userMessage = await this.deps.repositories.messages.findById(target.parentId);
+    if (!userMessage || userMessage.senderType !== "user")
+      throw new ChatServiceError("regenerate_target_invalid", "目标消息缺少用户输入");
+    const history = await this.deps.repositories.messages.listPathTo(userMessage.parentId);
+    yield* this.generateReply({
+      ownerId: input.ownerId,
+      conversation,
+      character,
+      history,
+      currentMessage: userMessage,
+      signal: input.signal,
+    });
+  }
+
+  private async requireConversation(
+    ownerId: string,
+    conversationId: string,
+  ): Promise<{ conversation: Conversation; character: CharacterRecord }> {
+    const conversation = await this.deps.repositories.conversations.findById(conversationId);
+    if (!conversation || conversation.ownerId !== ownerId)
+      throw new ChatServiceError("conversation_not_found", "会话不存在");
+    const character = await this.deps.repositories.characters.findById(conversation.characterId);
+    if (!character || character.ownerId !== ownerId)
+      throw new ChatServiceError("conversation_not_found", "角色不存在");
+    const boundVersion = await this.deps.repositories.characters.findVersion(
+      conversation.characterVersionId,
+    );
+    if (!boundVersion || boundVersion.characterId !== conversation.characterId)
+      throw new ChatServiceError("conversation_not_found", "会话绑定的角色版本不存在");
+    return { conversation, character: { ...character, currentVersion: boundVersion } };
+  }
+
+  private async *generateReply(input: GenerateReplyInput): AsyncIterable<ChatStreamEvent> {
+    const { conversation, character, history, currentMessage, signal } = input;
+    const model = this.deps.model;
+    let compiled: CompiledPrompt;
+    try {
+      compiled = this.deps.composer.compose({
+        character,
+        history,
+        currentMessage,
+        model: model.model,
+        contextWindow: model.contextWindow,
+        reservedOutput: model.reservedOutput,
+      });
+    } catch (error) {
+      if (error instanceof PromptBudgetError) {
+        yield {
+          type: "error",
+          code: "context_budget_exceeded",
+          message: "上下文预算不足，无法生成回复",
+        };
+        return;
+      }
+      throw error;
+    }
+    const snapshot: PromptSnapshot = {
+      id: this.deps.ids.next(),
+      conversationId: conversation.id,
+      messageId: null,
+      model: model.model,
+      templateVersion: compiled.templateVersion,
+      plan: compiled.plan,
+      tokenCounts: {
+        prompt: compiled.plan.totalTokens,
+        contextWindow: model.contextWindow,
+        reservedOutput: model.reservedOutput,
+      },
+      hash: compiled.plan.hash,
+      createdAt: this.deps.clock.now(),
+    };
+    await this.deps.repositories.snapshots.insert(snapshot);
+    const assistantMessageId = this.deps.ids.next();
+    yield { type: "message.start", messageId: assistantMessageId, snapshotId: snapshot.id };
+    const messages: LlmMessage[] = [{ role: "user", content: currentMessage.content }];
+    const request: LlmRequest = {
+      model: model.model,
+      system: compiled.system,
+      messages,
+      temperature: model.temperature,
+      maxOutputTokens: model.maxOutputTokens,
+      ...(signal ? { signal } : {}),
+    };
+    let text = "";
+    let usage: LlmUsage | undefined;
+    try {
+      if (this.deps.llm.streamText) {
+        const stream = await this.deps.llm.streamText(request);
+        for await (const delta of stream.textStream) {
+          if (signal?.aborted) return;
+          text += delta;
+          yield { type: "message.delta", text: delta };
+        }
+        usage = await stream.usage;
+      } else {
+        const result = await this.deps.llm.generateText(request);
+        text = result.text;
+        usage = result.usage;
+        yield { type: "message.delta", text: result.text };
+      }
+    } catch (error) {
+      if (signal?.aborted) return;
+      if (error instanceof LlmError) {
+        yield { type: "error", code: "llm_failed", message: "生成回复失败，请重试" };
+        return;
+      }
+      throw error;
+    }
+    if (signal?.aborted) return;
+    const content = text.trim();
+    if (content.length === 0) {
+      yield { type: "error", code: "llm_failed", message: "模型返回了空回复" };
+      return;
+    }
+    const usageEvent: ChatStreamUsage = {
+      inputTokens: usage?.inputTokens ?? 0,
+      outputTokens: usage?.outputTokens ?? 0,
+      latencyMs: usage?.latencyMs ?? 0,
+    };
+    const createdAt = this.deps.clock.now();
+    const assistantMessage: Message = {
+      id: assistantMessageId,
+      conversationId: conversation.id,
+      parentId: currentMessage.id,
+      senderType: "character",
+      senderId: conversation.characterId,
+      content,
+      promptSnapshotId: snapshot.id,
+      createdAt,
+    };
+    const usageRecord: UsageEvent = {
+      id: this.deps.ids.next(),
+      userId: input.ownerId,
+      conversationId: conversation.id,
+      kind: "chat",
+      model: model.model,
+      inputTokens: usageEvent.inputTokens,
+      outputTokens: usageEvent.outputTokens,
+      latencyMs: usageEvent.latencyMs,
+      createdAt,
+    };
+    await this.deps.unitOfWork.run(async (repositories) => {
+      await repositories.messages.insert(assistantMessage);
+      await repositories.conversations.setActiveLeaf(conversation.id, assistantMessage.id);
+      await repositories.usage.insert(usageRecord);
+    });
+    yield {
+      type: "message.done",
+      message: toMessageDto(assistantMessage),
+      usage: usageEvent,
+    };
+  }
+}
