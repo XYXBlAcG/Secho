@@ -70,7 +70,7 @@ pnpm typecheck
 pnpm build
 ```
 
-集成测试启动前会迁移 `TEST_DATABASE_URL` 指向的库（[test/global-setup.ts](../test/global-setup.ts)），测试会清空该库数据，因此必须指向独立的测试库，不要使用开发库。CI 步骤见 [.github/workflows/quality.yml](../.github/workflows/quality.yml)。
+集成测试启动前会迁移 `TEST_DATABASE_URL` 指向的库（[test/global-setup.ts](../test/global-setup.ts)），测试会清空该库数据，因此必须指向独立的测试库，不要使用开发库。CI 步骤见 [.github/workflows/quality.yml](../.github/workflows/quality.yml)；仓库 <https://github.com/XYXBlAcG/Secho>（private）的 Actions 已跑通同一套门禁。
 
 ## Docker Compose
 

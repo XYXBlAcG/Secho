@@ -4,6 +4,7 @@
 > 日期：2026-11-14  
 > 范围：产品定位、关键设计、技术架构、数据模型、共享内核、联合开发、里程碑、验收与风险  
 > 产品名：Secho（super-echo 的缩写；原计划代号 ChatBot，2026-11-14 起统一重命名）  
+> 代码仓库：<https://github.com/XYXBlAcG/Secho>（private）  
 > 共享内核：`companion-core`（与 OnlineBGClient 的 AI 桌搭子共用）  
 > 本文是当前唯一计划源。进入开发后，具体实现以代码、迁移和 ADR 为准，本文保留决策与索引。
 
@@ -1300,7 +1301,7 @@ G2 只依赖 Secho M1 的角色版本，可在 J1 后提前启动，不依赖 M2
 
 不做：属性、记忆、Telegram、群聊、Agent；不自造 Prompt/LLM 内核。
 
-实现记录（2026-11-14）：验收命令与运行方式见 [dev.md](./dev.md)；决策补充见 ADR 0001-0003；入口 [apps/server/src/main.ts](../apps/server/src/main.ts)、[apps/web/src/main.tsx](../apps/web/src/main.tsx)、[apps/worker/src/main.ts](../apps/worker/src/main.ts)、[packages/db/drizzle](../packages/db/drizzle)、[test/global-setup.ts](../test/global-setup.ts)；内核 v0.2.0 tag <https://github.com/XYXBlAcG/companion-core/tree/v0.2.0>。M0 验收：单元 37、集成 19、typecheck/lint/prettier 全绿，真实 Postgres 下 `pnpm dev` 完成注册→创建角色→流式对话→重新生成，生产构建由 server 托管（Docker/CI 未在本机验证，见 dev.md 与 ADR 0001）。
+实现记录（2026-11-14）：验收命令与运行方式见 [dev.md](./dev.md)；决策补充见 ADR 0001-0003；入口 [apps/server/src/main.ts](../apps/server/src/main.ts)、[apps/web/src/main.tsx](../apps/web/src/main.tsx)、[apps/worker/src/main.ts](../apps/worker/src/main.ts)、[packages/db/drizzle](../packages/db/drizzle)、[test/global-setup.ts](../test/global-setup.ts)；内核 v0.2.0 tag <https://github.com/XYXBlAcG/companion-core/tree/v0.2.0>。M0 验收：单元 37、集成 19、typecheck/lint/prettier 全绿，真实 Postgres 下 `pnpm dev` 完成注册→创建角色→流式对话→重新生成，生产构建由 server 托管；GitHub Actions CI 全绿（install/vendor 校验/lint/typecheck/unit/web build/integration），见 <https://github.com/XYXBlAcG/Secho/actions>。Docker 镜像与 Compose 尚未在本地实际运行，见 dev.md 与 ADR 0001。
 
 ### 4.4 M1：人格核心
 
