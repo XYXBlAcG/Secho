@@ -5,7 +5,7 @@
 ## 前置
 
 - Node.js >= 24（见 [package.json](../package.json) 的 `engines`）
-- pnpm 11（固定版本见 [package.json](../package.json) 的 `packageManager`，可 `corepack enable`）
+- pnpm 11：未安装时执行 `npm install -g pnpm@11.28.5`（或 `corepack enable pnpm`）；版本以 [package.json](../package.json) 的 `packageManager` 为准
 - PostgreSQL 17 + pgvector
 
 macOS（Homebrew）：
@@ -121,5 +121,7 @@ pnpm test -- --project unit packages/attributes
 ## 常见问题
 
 - **pgvector 扩展创建失败**：迁移中的 `CREATE EXTENSION vector` 需要库 owner 或超级用户权限；确认 `pgvector` 已安装且与 PostgreSQL 17 匹配，或改用官方 `pgvector/pgvector:pg17` 镜像。
+- **`pnpm: command not found`**：用 `npm install -g pnpm@11.28.5` 安装（Homebrew 的 Node 会把全局 bin 放到 `/opt/homebrew/bin`，确认它在 `PATH` 中）；也可以 `corepack enable pnpm` 后由 `packageManager` 字段自动选择版本。
+- **Node 版本过低**：`node -v` 需要 >= 24；用 `brew install node` 或 nvm 升级后重新 `pnpm install`。
 - **端口占用**：3000、5173、5432 被占用时，用 `lsof -i :3000` 定位并停止旧进程；PostgreSQL 未启动时迁移会报连接失败。
 - **worker 日志**：结构化 JSON 输出到 stdout，级别由 `LOG_LEVEL` 控制，队列 schema 为 `pgboss`。
