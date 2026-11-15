@@ -9,6 +9,8 @@ import {
   LLM_PROVIDER_OPTIONS,
   llmSettingsSourceLabel,
   MODEL_PLACEHOLDER,
+  OPENCODE_GO_BASE_URL,
+  OPENCODE_GO_MODEL,
   toSaveLlmSettingsInput,
   validateLlmSettingsForm,
   type LlmSettingsFormPatch,
@@ -155,7 +157,17 @@ export function LlmSettingsForm({ settings }: LlmSettingsFormProps) {
           aria-label="Provider"
           value={provider}
           onChange={(event) => {
-            update({ provider: event.target.value as LlmProviderOption, apiKey: "" });
+            const nextProvider = event.target.value as LlmProviderOption;
+            update({
+              provider: nextProvider,
+              apiKey: "",
+              ...(nextProvider === "opencode-go"
+                ? {
+                    baseUrl: OPENCODE_GO_BASE_URL,
+                    model: values.model.trim().length > 0 ? values.model : OPENCODE_GO_MODEL,
+                  }
+                : {}),
+            });
           }}
           className={FIELD_CLASS_NAME}
         >

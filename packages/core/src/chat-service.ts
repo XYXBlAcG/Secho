@@ -127,7 +127,7 @@ export class ChatService {
   private async *generateReply(input: GenerateReplyInput): AsyncIterable<ChatStreamEvent> {
     const { conversation, character, history, currentMessage, signal } = input;
     const model = this.deps.model;
-    const runtime = await this.deps.llmResolver.resolve(input.ownerId);
+    const runtime = await this.deps.llmResolver.resolve(input.ownerId, conversation.id);
     const loreEntries = await this.deps.repositories.lore.listByCharacterVersion(
       conversation.characterVersionId,
     );

@@ -14,7 +14,7 @@ import type {
 } from "@secho/contracts";
 
 export type CharacterVisibility = "private" | "public";
-export type LlmProviderName = "fake" | "openai-compatible" | "ollama";
+export type LlmProviderName = "fake" | "openai-compatible" | "opencode-go" | "ollama";
 export type ConversationMode = "companion" | "stage" | "work";
 export type MessageSenderType = "user" | "character" | "system";
 
@@ -267,4 +267,32 @@ export interface ProfileReview {
   status: ProfileReviewStatus;
   createdAt: Date;
   reviewedAt: Date | null;
+}
+
+export type TelegramLinkStatus = "active" | "revoked";
+
+export interface TelegramBotSettingsRecord {
+  id: string;
+  tokenCiphertext: string;
+  tokenHint: string;
+  updatedBy: string | null;
+  updatedAt: Date;
+}
+
+export interface TelegramLink {
+  id: string;
+  userId: string;
+  chatId: string;
+  username: string | null;
+  status: TelegramLinkStatus;
+  linkedAt: Date;
+  revokedAt: Date | null;
+}
+
+export interface TelegramBindCode {
+  code: string;
+  userId: string;
+  expiresAt: Date;
+  usedAt: Date | null;
+  createdAt: Date;
 }

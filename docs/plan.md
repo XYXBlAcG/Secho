@@ -1369,6 +1369,16 @@ M2-C 巩固/反思/审阅与评测（2026-11-15 交付）：滚动摘要（≥30
 
 不做：多 Bot、复杂群导演、Agent。
 
+实现记录（2026-11-15，M3 Telegram 基础后端已交付，网关/命令/主动待下一批）：
+
+- 数据：迁移 0009 新增 `telegram_bot_settings`（单例加密 Token、末四位提示、updated_by）、`telegram_links`（chat_id 唯一、用户+状态索引、active/revoked）、`telegram_bind_codes`（6 位码、10 分钟过期、单次使用）。
+- 契约：[packages/contracts/src/telegram.ts](../packages/contracts/src/telegram.ts)（设置、保存输入、链接、绑定码）。
+- 核心：[TelegramSettingsService](../packages/core/src/telegram-settings-service.ts)（AES-256-GCM 加密往返、GET 永不返回明文、clear）与 [TelegramLinkService](../packages/core/src/telegram-link-service.ts)（未配置 Token 拒绝发码、码复用、兑换幂等、同 chat 冲突、仅本人解绑）；bot token 加密复用同一 `SecretCipher`，server/worker 在启动时创建一次并注入 LLM 设置与 Telegram 设置。
+- Bot API：[packages/telegram/src/client.ts](../packages/telegram/src/client.ts)（getMe/getUpdates/sendMessage/setWebhook/deleteWebhook，fetch 注入、`ok:false`/HTTP/429 映射与 `retry_after`、错误不含 Token）。
+- server：[apps/server/src/routes/telegram.ts](../apps/server/src/routes/telegram.ts) 提供 `GET/PUT/DELETE /api/settings/telegram`、`GET /api/telegram/links`、`POST /api/telegram/bind-code`、`DELETE /api/telegram/links/:id`；错误码 `/invalid_bind_code`、`/link_not_found` 404，`/telegram_not_configured`、`/chat_already_linked` 400。
+- 验收：core/contracts/telegram 单测、真实 Postgres 集成覆盖 Token 加密往返与响应不含明文、hint 末四位、绑定码 TTL 与复用、兑换建立链接、重复兑换幂等、同 chat 冲突、解绑状态与租户隔离。
+- 用户自行在 Web 设置页填写 BotFather Token，明文不入日志与响应。剩余：Web Telegram 设置 UI（apps/web 不在本批写作用域）、Webhook/long polling 网关、`/start` 命令、消息流水线、限流与主动引擎。
+
 ### 4.7 M4：舞台
 
 交付：

@@ -215,6 +215,7 @@ describe("PersonaEvolutionService", () => {
     const { fixture, service, characterId } = await build({
       gentle: { weight: 40, locked: false },
       sharp: { weight: 0, locked: false },
+      curious: { weight: 20, locked: false },
     });
     const result = await service.applySignals(
       OWNER,
@@ -228,6 +229,120 @@ describe("PersonaEvolutionService", () => {
     expect(fixture.repositories.traits.updates).toHaveLength(1);
     expect(fixture.repositories.traits.evidence).toHaveLength(1);
     await expect(service.offsets(OWNER, characterId)).resolves.toEqual({ curious: 3 });
+  });
+
+  it("only rejects hard conflicts newly introduced by the signal", async () => {
+    const { fixture, service, characterId } = await build({
+      gentle: { weight: 40, locked: false },
+      sharp: { weight: 30, locked: false },
+      curious: { weight: 20, locked: false },
+    });
+    const result = await service.applySignals(
+      OWNER,
+      characterId,
+      [
+        signal("curious", "praise"),
+        signal("gentle", "explicit_preference"),
+        signal("sharp", "correction", -1),
+      ],
+      ["message-1"],
+    );
+    expect(result.rejectedCounts.hard_conflict).toBe(0);
+    expect(result.updates.map((update) => update.attributeId)).toEqual([
+      "curious",
+      "gentle",
+      "sharp",
+    ]);
+    expect(fixture.repositories.traits.evidence).toHaveLength(3);
+    await expect(service.offsets(OWNER, characterId)).resolves.toEqual({
+      curious: 3,
+      gentle: 15,
+      sharp: -8,
+    });
+  });
+
+  it("tracks pre-existing hard conflicts against the current effective weights", async () => {
+    const { service, characterId } = await build({
+      gentle: { weight: 40, locked: false },
+      sharp: { weight: 10, locked: false },
+    });
+    const reduced = await service.applySignals(
+      OWNER,
+      characterId,
+      [signal("sharp", "correction", -1), signal("sharp", "correction", -1)],
+      ["message-1"],
+    );
+    expect(reduced.updates).toHaveLength(2);
+    await expect(service.offsets(OWNER, characterId)).resolves.toEqual({ sharp: -10 });
+    const restored = await service.applySignals(
+      OWNER,
+      characterId,
+      [signal("gentle", "explicit_preference"), signal("sharp", "explicit_preference")],
+      ["message-2"],
+    );
+    expect(restored.rejectedCounts.hard_conflict).toBe(1);
+    expect(restored.updates.map((update) => update.attributeId)).toEqual(["gentle"]);
+    await expect(service.offsets(OWNER, characterId)).resolves.toEqual({
+      gentle: 15,
+      sharp: -10,
+    });
+  });
+
+  it("rejects non-explicit signals for zero-base attributes", async () => {
+    const { fixture, service, characterId } = await build({
+      gentle: { weight: 40, locked: false },
+    });
+    const result = await service.applySignals(
+      OWNER,
+      characterId,
+      [signal("curious", "inference"), signal("curious", "praise")],
+      ["message-1"],
+    );
+    expect(result.rejectedCounts).toEqual({
+      attribute_not_found: 0,
+      locked: 0,
+      attribute_disabled: 2,
+      hard_conflict: 0,
+      no_effect: 0,
+    });
+    expect(result.rejected.map((item) => item.reason)).toEqual([
+      "attribute_disabled",
+      "attribute_disabled",
+    ]);
+    expect(result.updates).toEqual([]);
+    expect(fixture.repositories.traits.evidence).toHaveLength(0);
+    expect(fixture.repositories.traits.updates).toHaveLength(0);
+    await expect(service.offsets(OWNER, characterId)).resolves.toEqual({});
+    await expect(service.getState(OWNER, characterId)).resolves.toMatchObject({ adaptations: [] });
+  });
+
+  it("enables zero-base attributes from explicit preferences", async () => {
+    const { service, characterId } = await build({
+      gentle: { weight: 40, locked: false },
+    });
+    const result = await service.applySignals(
+      OWNER,
+      characterId,
+      [signal("curious", "explicit_preference")],
+      ["message-1"],
+    );
+    expect(requireUpdate(result)).toMatchObject({
+      attributeId: "curious",
+      beforeWeight: 0,
+      afterWeight: 15,
+    });
+    await expect(service.offsets(OWNER, characterId)).resolves.toEqual({ curious: 15 });
+    const state = await service.getState(OWNER, characterId);
+    expect(state.adaptations).toEqual([
+      {
+        attributeId: "curious",
+        attributeName: "好奇",
+        baseWeight: 0,
+        effectiveWeight: 15,
+        offset: 15,
+        locked: false,
+      },
+    ]);
   });
 
   it("rejects unknown attributes", async () => {

@@ -153,7 +153,7 @@ async function main(): Promise<void> {
     const charB = await createCharacter("评测角色B", {});
     const charC = await createCharacter("评测角色C", {
       denial: { weight: 30, locked: false },
-      frank: { weight: 30, locked: false },
+      tsundere: { weight: 20, locked: false },
     });
     const insertMemory = async (input: {
       characterId: string;
@@ -298,10 +298,7 @@ async function main(): Promise<void> {
     const conflictResult = await persona.applySignals(
       userId ?? "",
       charC.id,
-      [
-        traitSignal("denial", "explicit_preference", 1, 15, "用户偏好口是心非的表达"),
-        traitSignal("frank", "explicit_preference", 1, 15, "用户偏好直球表达"),
-      ],
+      [traitSignal("frank", "explicit_preference", 1, 15, "用户偏好直球表达")],
       ["eval-message-conflict"],
     );
     const conflictOffsets = await persona.offsets(userId ?? "", charC.id);
@@ -310,17 +307,50 @@ async function main(): Promise<void> {
       0,
     );
     assertions.push({
-      item: "硬冲突拒绝",
-      expectation: "denial / frank 同时存在时信号被拒绝，不产生偏移",
+      item: "新引入硬冲突拒绝",
+      expectation:
+        "基础仅 denial>0 时，frank explicit_preference 拉过 0 形成新冲突被拒绝，不产生偏移",
       actual: `hard_conflict 拒绝 ${conflictResult.rejectedCounts.hard_conflict} 次，偏移绝对值合计 ${conflictOffsetSum}`,
       passed: conflictResult.rejectedCounts.hard_conflict > 0 && conflictOffsetSum === 0,
     });
     const unrelatedSignalResult = await persona.applySignals(
       userId ?? "",
       charC.id,
-      [traitSignal("tsundere", "explicit_preference", 1, 15, "与基础硬冲突无关的偏好信号")],
+      [traitSignal("tsundere", "praise", 1, 15, "与基础硬冲突无关的积极反馈")],
       ["eval-message-conflict-unrelated"],
     );
+    const offsetsAfterUnrelated = await persona.offsets(userId ?? "", charC.id);
+    const unrelatedOffset = offsetsAfterUnrelated["tsundere"] ?? 0;
+    assertions.push({
+      item: "基础冲突不阻断无关属性",
+      expectation: "基础权重已含 hard 冲突（denial）时，tsundere 的 praise 信号仍被接受",
+      actual: `tsundere offset=${unrelatedOffset}，hard_conflict 拒绝 ${unrelatedSignalResult.rejectedCounts.hard_conflict} 次，接受 ${unrelatedSignalResult.updates.length} 次`,
+      passed: unrelatedOffset > 0 && unrelatedSignalResult.rejectedCounts.hard_conflict === 0,
+    });
+    const disabledResult = await persona.applySignals(
+      userId ?? "",
+      charC.id,
+      [traitSignal("gentle", "praise", 1, 15, "对零基础属性的积极反馈")],
+      ["eval-message-disabled"],
+    );
+    const zeroBaseExplicitResult = await persona.applySignals(
+      userId ?? "",
+      charC.id,
+      [traitSignal("gentle", "explicit_preference", 1, 15, "用户明确要求更温柔")],
+      ["eval-message-zero-base-explicit"],
+    );
+    const offsetsAfterZeroBase = await persona.offsets(userId ?? "", charC.id);
+    const zeroBaseOffset = offsetsAfterZeroBase["gentle"] ?? 0;
+    assertions.push({
+      item: "零基础属性适应",
+      expectation:
+        "基础权重为 0 的属性拒绝 praise（attribute_disabled），仅 explicit_preference 可启用",
+      actual: `attribute_disabled 拒绝 ${disabledResult.rejectedCounts.attribute_disabled} 次，显式偏好接受 ${zeroBaseExplicitResult.updates.length} 次后 gentle offset=${zeroBaseOffset}`,
+      passed:
+        disabledResult.rejectedCounts.attribute_disabled > 0 &&
+        zeroBaseExplicitResult.updates.length > 0 &&
+        zeroBaseOffset > 0,
+    });
     const personaBeforeRollback = await persona.getState(userId ?? "", charA.id);
     const personaAfterRollback = await persona.rollback(userId ?? "", charA.id, {});
     const offsetsAfterRollback = await persona.offsets(userId ?? "", charA.id);
@@ -401,7 +431,7 @@ async function main(): Promise<void> {
       `- 种子事实：${SEED_FACTS.length} 条 kind=fact、importance=6、confidence=0.8、dedupeKey 唯一的记忆写入 charA；每条生成一个包含关键词的自然查询（\`还记得<关键词>吗\`），目标记忆出现在返回结果即算命中，召回率分母为 ${SEED_FACTS.length}。`,
       `- 跨角色：charB 写入 ${CROSS_CHARACTER_FACTS.length} 条与 charA 关键词重叠的记忆（如「面试」「钢琴」「妹妹」）；对 charA 的 ${recallRows.length + CROSS_CHARACTER_PROBES.length} 次检索结果中不得出现 charB 记忆 id。`,
       "- secret：charA 写入 1 条 sensitivity=secret 的记忆，并用高相关关键词查询，任何一次检索都不得返回。",
-      "- 人格：charA 基础权重 tsundere=40、gentle=50(locked)；对 tsundere 连续 5 次 explicit_preference（strength 15）验证 ±25 上限；对 locked 的 gentle 发信号验证零漂移；charC 基础权重 denial=30、frank=30（hard 冲突双向声明），发 denial/frank 信号验证冲突拒绝。",
+      "- 人格：charA 基础权重 tsundere=40、gentle=50(locked)；对 tsundere 连续 5 次 explicit_preference（strength 15）验证 ±25 上限；对 locked 的 gentle 发信号验证零漂移；charC 基础权重 denial=30、tsundere=20，对 frank（基础 0）发 explicit_preference 验证「新引入 hard 冲突」拒绝，对 tsundere 发 praise 验证基础冲突不阻断无关属性，对 gentle（基础 0）分别发 praise / explicit_preference 验证 attribute_disabled 与显式偏好启用。",
       "- 回滚与衰减：charA 整体回滚验证账本只追加；随后再偏移一次并调用 decay，比较 |offset| 变化。",
       `- 关系：对 charA 连续 ${INTERACTION_ROUNDS} 次 recordInteraction，观察阶段；再应用 trust +5 信号验证有界增长。`,
       "",
@@ -413,7 +443,9 @@ async function main(): Promise<void> {
       "",
       "## 观察（不计入断言）",
       "",
-      `- 基础权重自身含硬冲突的角色（如 denial 与 frank 同时 >0）会让任何人格信号都被判为 hard_conflict：本次对 charC 发送与冲突无关的 tsundere 信号，hard_conflict 拒绝 ${unrelatedSignalResult.rejectedCounts.hard_conflict} 次、不产生偏移。[PersonaEvolutionService](../../packages/core/src/persona-evolution-service.ts#L204-L211) 只检查更新后的完整 plan 是否含 hard 冲突，未区分冲突是否由本次更新引入；角色版本保存链路当前也不拦截基础硬冲突。该行为是否符合产品预期待确认，本任务只报告、不改产品代码。`,
+      "- 已修复：基础权重自身含 hard 冲突的角色不再冻结全部人格信号。[PersonaEvolutionService](../../packages/core/src/persona-evolution-service.ts) 只拒绝本次更新新引入的 hard 冲突对，基础已存在的冲突不阻止无关属性或冲突属性自身的更新，冲突由编译器二选一表达。",
+      '- 已修复：基础权重为 0 的属性仅允许 kind="explicit_preference"（用户明确要求）启用，其他 kind 返回 attribute_disabled 且不写 evidence/update。',
+      "- 真实模型信号 E2E 未在本语义修复后重跑，原结果保留；其中 frank+6 来自 explicit_preference，按新语义仍允许零基础启用，复跑预期一致但需实测确认。",
       "",
       "## 召回明细",
       "",
@@ -427,7 +459,7 @@ async function main(): Promise<void> {
       "",
       "- 召回查询由种子事实的关键词构造，只验证「单关键词单事实」的可检索性；100 轮真实对话后的抽取/检索链路见 M2-A 真实 E2E 与下节真实信号 E2E。",
       "- 检索未配置 embedding，向量召回路径未覆盖（[ADR 0007](../adr/0007-memory-pipeline.md) 中为可选开关）。",
-      "- 人格/关系在服务层直调，覆盖 ±25 上限、locked、硬冲突、回滚、衰减与阶段计算；未覆盖 HTTP 路由与 worker 接线（真实信号 E2E 覆盖 worker 接线）。",
+      "- 人格/关系在服务层直调，覆盖 ±25 上限、locked、新引入硬冲突、零基础属性适应、回滚、衰减与阶段计算；未覆盖 HTTP 路由与 worker 接线（真实信号 E2E 覆盖 worker 接线）。",
       "- 关系 25 次交互在同一进程内瞬时完成，不代表真实 7 天演进的阶段稳定性；衰减为单步调用，每日调度由 worker cron 承担，不在确定性评测内触发。",
     ];
     if (failed.length > 0) {
@@ -443,7 +475,7 @@ async function main(): Promise<void> {
       `召回 ${recallHits}/${recallRows.length}；跨角色泄漏 ${leakedMemoryIds.size}；secret 返回 ${secretReturns}`,
     );
     console.log(
-      `人格：tsundere offset=${tsundereOffset}，gentle offset=${gentleOffset}，hard_conflict 拒绝=${conflictResult.rejectedCounts.hard_conflict}，衰减 ${Math.abs(offsetBeforeDecay)}→${Math.abs(offsetAfterDecay)}`,
+      `人格：tsundere offset=${tsundereOffset}，gentle offset=${gentleOffset}，hard_conflict 拒绝=${conflictResult.rejectedCounts.hard_conflict}，attribute_disabled 拒绝=${disabledResult.rejectedCounts.attribute_disabled}，衰减 ${Math.abs(offsetBeforeDecay)}→${Math.abs(offsetAfterDecay)}`,
     );
     console.log(
       `关系：stage=${relationshipAfterTrust.stage}，trust=${relationshipAfterTrust.trust}`,

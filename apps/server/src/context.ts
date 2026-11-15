@@ -11,7 +11,10 @@ import {
   PersonaPreviewService,
   ProfileReviewService,
   RelationshipService,
+  TelegramLinkService,
+  TelegramSettingsService,
   createIdGenerator,
+  createSecretCipher,
   createSystemClock,
 } from "@secho/core";
 import {
@@ -47,6 +50,8 @@ export interface AppContext {
     preview: PersonaPreviewService;
     personaEdit: PersonaEditService;
     llmSettings: LlmSettingsService;
+    telegramSettings: TelegramSettingsService;
+    telegramLinks: TelegramLinkService;
     memory: MemoryService;
     relationship: RelationshipService;
     personaEvolution: PersonaEvolutionService;
@@ -64,12 +69,22 @@ export function createAppContext(config: AppConfig): AppContext {
   const unitOfWork = createUnitOfWork(database.db);
   const clock = createSystemClock();
   const ids = createIdGenerator();
+  const cipher = createSecretCipher(config.appEncryptionKey ?? config.betterAuthSecret);
   const llm = createLlmProvider(config.llm);
   const llmSettings = createLlmSettingsRuntime({
     llm: config.llm,
-    appEncryptionKey: config.appEncryptionKey,
-    betterAuthSecret: config.betterAuthSecret,
+    cipher,
     settings: repositories.llmSettings,
+    ids,
+    clock,
+  });
+  const telegramSettings = new TelegramSettingsService({
+    settings: repositories.telegram,
+    cipher,
+    clock,
+  });
+  const telegramLinks = new TelegramLinkService({
+    telegram: repositories.telegram,
     ids,
     clock,
   });
@@ -171,6 +186,8 @@ export function createAppContext(config: AppConfig): AppContext {
       preview,
       personaEdit,
       llmSettings,
+      telegramSettings,
+      telegramLinks,
       memory,
       relationship,
       personaEvolution,

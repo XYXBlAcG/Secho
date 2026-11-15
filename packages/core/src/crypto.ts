@@ -17,6 +17,10 @@ export interface SecretCipher {
   decrypt(payload: string): string;
 }
 
+export function maskSecret(secret: string): string {
+  return secret.length <= 4 ? "…" : `…${secret.slice(-4)}`;
+}
+
 export function createSecretCipher(material: string): SecretCipher {
   if (material.trim().length < 32) throw new Error("加密密钥材料至少 32 字符");
   const key = Buffer.from(hkdfSync("sha256", material, SALT, INFO, 32));

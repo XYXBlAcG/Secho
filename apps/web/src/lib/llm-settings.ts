@@ -9,14 +9,19 @@ export interface LlmSettingsFormValues {
 
 export type LlmSettingsFormPatch = Partial<LlmSettingsFormValues>;
 
+export const OPENCODE_GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
+export const OPENCODE_GO_MODEL = "deepseek-v4.1-flash";
+
 export const LLM_PROVIDER_OPTIONS: readonly LlmProviderOption[] = [
   "openai-compatible",
+  "opencode-go",
   "ollama",
   "fake",
 ];
 
 export const LLM_PROVIDER_LABELS: Record<LlmProviderOption, string> = {
   "openai-compatible": "OpenAI 兼容",
+  "opencode-go": "OpenCode Go",
   ollama: "Ollama",
   fake: "fake（演示）",
 };
@@ -24,7 +29,9 @@ export const LLM_PROVIDER_LABELS: Record<LlmProviderOption, string> = {
 export const MODEL_PLACEHOLDER = "deepseek-chat";
 
 export function baseUrlPlaceholder(provider: LlmProviderOption): string {
-  return provider === "ollama" ? "http://127.0.0.1:11434/v1" : "https://api.deepseek.com/v1";
+  if (provider === "ollama") return "http://127.0.0.1:11434/v1";
+  if (provider === "opencode-go") return OPENCODE_GO_BASE_URL;
+  return "https://api.deepseek.com/v1";
 }
 
 export function formValuesFromSettings(settings: LlmSettingsDto): LlmSettingsFormValues {
@@ -50,7 +57,9 @@ export function validateLlmSettingsForm(values: LlmSettingsFormValues): string |
   if (values.provider === "fake") return null;
   const baseUrl = values.baseUrl.trim();
   if (baseUrl.length === 0) {
-    return values.provider === "openai-compatible" ? "填写 Base URL" : null;
+    return values.provider === "openai-compatible" || values.provider === "opencode-go"
+      ? "填写 Base URL"
+      : null;
   }
   let url: URL;
   try {

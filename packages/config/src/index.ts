@@ -5,7 +5,7 @@ import { config as loadDotenvFile } from "dotenv";
 import { z } from "zod";
 
 const logLevelSchema = z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]);
-const llmProviderSchema = z.enum(["fake", "openai-compatible", "ollama"]);
+const llmProviderSchema = z.enum(["fake", "openai-compatible", "opencode-go", "ollama"]);
 
 const optionalText = z.preprocess(
   (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
@@ -112,8 +112,11 @@ export function parseConfig(environment: NodeJS.ProcessEnv): AppConfig {
   const env = parsed.data;
   if (env.LLM_PROVIDER !== "fake" && !env.LLM_BASE_URL)
     throw new ConfigError("LLM_PROVIDER 非 fake 时必须配置 LLM_BASE_URL");
-  if (env.LLM_PROVIDER === "openai-compatible" && !env.LLM_API_KEY)
-    throw new ConfigError("LLM_PROVIDER=openai-compatible 时必须配置 LLM_API_KEY");
+  if (
+    (env.LLM_PROVIDER === "openai-compatible" || env.LLM_PROVIDER === "opencode-go") &&
+    !env.LLM_API_KEY
+  )
+    throw new ConfigError("LLM_PROVIDER=openai-compatible/opencode-go 时必须配置 LLM_API_KEY");
   if (env.LLM_RESERVED_OUTPUT >= env.LLM_CONTEXT_WINDOW)
     throw new ConfigError("LLM_RESERVED_OUTPUT 必须小于 LLM_CONTEXT_WINDOW");
   if (env.LLM_RESERVED_OUTPUT + env.LLM_MAX_OUTPUT_TOKENS > env.LLM_CONTEXT_WINDOW)

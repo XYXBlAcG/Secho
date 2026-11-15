@@ -95,6 +95,13 @@ docker compose up -d
 - Web 配置远程 Base URL 必须 HTTPS；本地 Ollama（`http://127.0.0.1:11434/v1`）允许 http。
 - 服务端默认值（可选）：`LLM_PROVIDER`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，未配置 Provider 的用户会使用它；变量与校验规则见 [.env.example](../.env.example) 与 [packages/config](../packages/config)。
 
+## Telegram（M3）
+
+- Bot Token 只由你本人从 BotFather 复制后填入 Web 设置页（`/settings`），不要通过对话、日志或代码传递明文。服务端用 AES-256-GCM 加密存入 `telegram_bot_settings`（单例），接口只返回末 4 位提示，明文不会出现在响应与日志中。实现见 [telegram.ts](../apps/server/src/routes/telegram.ts)、[telegram-settings-service.ts](../packages/core/src/telegram-settings-service.ts)。
+- 绑定流程：BotFather 创建 Bot → 复制 Token → Web 设置页保存 → 生成 6 位绑定码（10 分钟有效，未过期未使用的码会复用）→ 在 Telegram 对 Bot 发送 `/start <绑定码>` → Web 查看/解绑。设置页的 Telegram 区块、`/start`、Webhook 与消息流水线属于 M3 网关批次，后端接口已就绪，见 [plan.md](./plan.md) 4.6。
+- 默认单个 Bot 服务所有用户；「角色独立 Bot」为可选能力（决策见 [plan.md](./plan.md) 2.7.1）。
+- Bot API 客户端：[packages/telegram/src/client.ts](../packages/telegram/src/client.ts)（纯 TypeScript + fetch，可注入 fetch；映射 `ok:false`、HTTP 错误与 429 `retry_after`；错误信息不含 Token；`getUpdates` 的等待预算叠加 `timeoutSeconds`）。
+
 ## 角色卡支持格式
 
 支持 JSON（CCv2 / CCv3）与 PNG（`chara` / `ccv3` 文本块，tEXt / zTXt / iTXt，块内容为 base64 编码的 JSON，也兼容未编码 JSON）导入，导出 CCv2 / CCv3 JSON；入口在 Web 角色页。解析、字段映射与导出骨架的唯一实现见 [character-card.ts](../packages/core/src/character-card.ts)。
@@ -127,6 +134,13 @@ pnpm test -- --project unit packages/attributes
 ## 共享内核依赖
 
 `companion-core` 以 vendored tarball 形式放在 [vendor](../vendor/README.md)，安装期不构建；本地与 CI 用 `pnpm verify:vendor` 校验完整性（[ADR 0004](./adr/0004-vendored-companion-core.md)）。升级流程见 [vendor/README.md](../vendor/README.md)。
+
+### OpenCode Go（可选 Provider）
+
+- 在 Web 设置页选择 Provider「OpenCode Go」，Base URL 填 `https://opencode.ai/inference/go/openai/v1`，模型填 `deepseek-v4.1-flash`（或 OpenCode Console 中可用的裸模型 id），API Key 用 OpenCode Console 创建的 `oc_sk_...`，由你本人在设置页粘贴保存（服务端加密存储，不回显明文）。
+- 网关要求每个请求带 `x-opencode-session` 头：Secho 按会话（聊天/记忆抽取）自动生成稳定 session id；无需手动填写。
+- 项目只做 OpenAI 兼容 Provider 接入，不把 Go 当 agent runtime；agent 能力走独立 AgentRuntime（计划 M5）。
+- 模型目录与额度以 OpenCode Console 为准；Go 定位 coding agents，角色扮演流量请自行评估风控与额度。
 
 ## 记忆（M2）
 

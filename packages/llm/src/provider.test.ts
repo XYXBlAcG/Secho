@@ -69,4 +69,48 @@ describe("createLlmProvider", () => {
     expect(requests[0]?.url).toBe("http://127.0.0.1:11434/v1/chat/completions");
     expect(headers.get("authorization")).toBe("Bearer ollama");
   });
+
+  it("injects the opencode-go session header and a stable per-session id", async () => {
+    const requests: { url: string; init: RequestInit }[] = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit): Promise<Response> => {
+      requests.push({ url, init });
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "ok" } }],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const config = createConfig({
+      provider: "opencode-go",
+      baseUrl: "https://opencode.ai/inference/go/openai/v1",
+      apiKey: "oc_sk_test",
+      model: "deepseek-v4.1-flash",
+    });
+
+    const first = createLlmProvider(config, "conversation-a");
+    await first.generateText({ messages: [{ role: "user", content: "hi" }] });
+    const second = createLlmProvider(config, "conversation-b");
+    await second.generateText({ messages: [{ role: "user", content: "hi" }] });
+    const firstHeaders = new Headers(requests[0]?.init.headers);
+    const secondHeaders = new Headers(requests[1]?.init.headers);
+
+    expect(requests[0]?.url).toBe("https://opencode.ai/inference/go/openai/v1/chat/completions");
+    expect(firstHeaders.get("authorization")).toBe("Bearer oc_sk_test");
+    expect(firstHeaders.get("user-agent")).toBe("secho/0.1");
+    expect(firstHeaders.get("x-opencode-session")).toMatch(/^ses_secho_[0-9a-f]{24}$/);
+    expect(firstHeaders.get("x-opencode-session")).not.toBe(
+      secondHeaders.get("x-opencode-session"),
+    );
+  });
+
+  it("falls back to the opencode-go base url when none is configured", () => {
+    const provider = createLlmProvider(
+      createConfig({ provider: "opencode-go", apiKey: "oc_sk_test" }),
+      "conversation-a",
+    );
+    expect(provider).toBeInstanceOf(OpenAICompatibleProvider);
+  });
 });

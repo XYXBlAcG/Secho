@@ -10,5 +10,6 @@ export * from "./outbox-repository.ts";
 export * from "./relationship-repository.ts";
 export * from "./repositories.ts";
 export * from "./schema/index.ts";
+export * from "./telegram-repository.ts";
 export * from "./trait-repository.ts";
 export * from "./unit-of-work.ts";

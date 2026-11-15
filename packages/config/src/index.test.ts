@@ -55,4 +55,20 @@ describe("parseConfig", () => {
       }),
     ).toThrow(/LLM_RESERVED_OUTPUT/);
   });
+
+  it("requires base url and api key for opencode-go", () => {
+    expect(() => parseConfig({ ...baseEnv, LLM_PROVIDER: "opencode-go" })).toThrow(/LLM_BASE_URL/);
+    expect(() =>
+      parseConfig({ ...baseEnv, LLM_PROVIDER: "opencode-go", LLM_BASE_URL: "https://x" }),
+    ).toThrow(/LLM_API_KEY/);
+    expect(
+      parseConfig({
+        ...baseEnv,
+        LLM_PROVIDER: "opencode-go",
+        LLM_BASE_URL: "https://opencode.ai/inference/go/openai/v1",
+        LLM_API_KEY: "oc_sk_test",
+        LLM_MODEL: "deepseek-v4.1-flash",
+      }).llm.provider,
+    ).toBe("opencode-go");
+  });
 });

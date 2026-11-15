@@ -6,7 +6,7 @@ import type {
 } from "@secho/contracts";
 import { LlmError } from "@secho/contracts";
 import type { LlmProviderName, LlmProviderSettingsRecord } from "./entities.ts";
-import { SecretDecryptionError } from "./crypto.ts";
+import { SecretDecryptionError, maskSecret } from "./crypto.ts";
 import type { SecretCipher } from "./crypto.ts";
 import type {
   Clock,
@@ -29,6 +29,7 @@ export interface ProviderBuildInput {
   baseUrl: string | null;
   model: string;
   apiKey: string | null;
+  sessionKey?: string;
 }
 
 export type LlmProviderBuilder = (input: ProviderBuildInput) => LlmProvider;
@@ -53,10 +54,6 @@ export class LlmSettingsError extends Error {
     this.name = "LlmSettingsError";
     this.code = code;
   }
-}
-
-function maskApiKey(apiKey: string): string {
-  return apiKey.length <= 4 ? "…" : `…${apiKey.slice(-4)}`;
 }
 
 function normalizeBaseUrl(provider: LlmProviderName, raw: string | undefined): string | null {
@@ -188,7 +185,7 @@ export class LlmSettingsService implements LlmProviderResolver {
     }
   }
 
-  async resolve(userId: string): Promise<LlmRuntime> {
+  async resolve(userId: string, sessionKey?: string): Promise<LlmRuntime> {
     const record = await this.deps.settings.findByUserId(userId);
     if (!record)
       return { provider: this.deps.fallbackProvider, model: this.deps.fallbackConfig.model };
@@ -199,6 +196,7 @@ export class LlmSettingsService implements LlmProviderResolver {
         baseUrl: record.baseUrl,
         model: record.model,
         apiKey,
+        ...(sessionKey === undefined ? {} : { sessionKey }),
       }),
       model: record.model,
     };
@@ -224,7 +222,7 @@ export class LlmSettingsService implements LlmProviderResolver {
         model,
         apiKey: input.apiKey,
         apiKeyCiphertext: this.deps.cipher.encrypt(input.apiKey),
-        apiKeyHint: maskApiKey(input.apiKey),
+        apiKeyHint: maskSecret(input.apiKey),
       };
     }
     if (keepExistingKey && existing !== null) {

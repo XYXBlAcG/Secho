@@ -24,6 +24,9 @@ import type {
   OutboxEvent,
   ProfileReview,
   PromptSnapshot,
+  TelegramBindCode,
+  TelegramBotSettingsRecord,
+  TelegramLink,
   UsageEvent,
   UserCharacterAddress,
 } from "../entities.ts";
@@ -53,7 +56,9 @@ import type {
   PromptComposeInput,
   PromptComposer,
   PromptSnapshotRepository,
+  RedeemBindCodeInput,
   Repositories,
+  TelegramRepository,
   UnitOfWork,
   UsageRepository,
 } from "../ports.ts";
@@ -549,6 +554,80 @@ export class InMemoryProfileReviewRepository implements ProfileReviewRepository 
   }
 }
 
+export class InMemoryTelegramRepository implements TelegramRepository {
+  settings: TelegramBotSettingsRecord | null = null;
+  readonly links: TelegramLink[] = [];
+  readonly bindCodes: TelegramBindCode[] = [];
+
+  async findSettings(): Promise<TelegramBotSettingsRecord | null> {
+    return this.settings;
+  }
+
+  async upsertSettings(record: TelegramBotSettingsRecord): Promise<TelegramBotSettingsRecord> {
+    this.settings = { ...record };
+    return this.settings;
+  }
+
+  async deleteSettings(): Promise<void> {
+    this.settings = null;
+  }
+
+  async findLinkByChatId(chatId: string): Promise<TelegramLink | null> {
+    return this.links.find((link) => link.chatId === chatId) ?? null;
+  }
+
+  async listLinksByUser(userId: string): Promise<TelegramLink[]> {
+    return this.links
+      .filter((link) => link.userId === userId)
+      .sort((left, right) => right.linkedAt.getTime() - left.linkedAt.getTime());
+  }
+
+  async findActiveBindCode(userId: string, now: Date): Promise<TelegramBindCode | null> {
+    return (
+      this.bindCodes.find(
+        (item) =>
+          item.userId === userId &&
+          item.usedAt === null &&
+          item.expiresAt.getTime() > now.getTime(),
+      ) ?? null
+    );
+  }
+
+  async findBindCode(code: string): Promise<TelegramBindCode | null> {
+    return this.bindCodes.find((item) => item.code === code) ?? null;
+  }
+
+  async createBindCode(record: TelegramBindCode): Promise<boolean> {
+    if (this.bindCodes.some((item) => item.code === record.code)) return false;
+    this.bindCodes.push({ ...record });
+    return true;
+  }
+
+  async redeemBindCode(input: RedeemBindCodeInput): Promise<TelegramLink | null> {
+    const record = this.bindCodes.find((item) => item.code === input.code);
+    if (
+      record === undefined ||
+      record.usedAt !== null ||
+      record.expiresAt.getTime() <= input.now.getTime() ||
+      record.userId !== input.link.userId
+    )
+      return null;
+    record.usedAt = input.now;
+    this.links.push({ ...input.link });
+    return input.link;
+  }
+
+  async revokeLink(userId: string, linkId: string, revokedAt: Date): Promise<TelegramLink | null> {
+    const link = this.links.find(
+      (item) => item.id === linkId && item.userId === userId && item.status === "active",
+    );
+    if (link === undefined) return null;
+    link.status = "revoked";
+    link.revokedAt = revokedAt;
+    return { ...link };
+  }
+}
+
 export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly lore = new InMemoryLoreEntryRepository();
   readonly characters = new InMemoryCharacterRepository(this.lore.items);
@@ -563,6 +642,7 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly relationships = new InMemoryRelationshipRepository();
   readonly traits = new InMemoryTraitRepository();
   readonly profileReviews = new InMemoryProfileReviewRepository();
+  readonly telegram = new InMemoryTelegramRepository();
 
   async run<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
     return work(this);

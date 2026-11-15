@@ -17,3 +17,5 @@ export * from "./profile-review-service.ts";
 export * from "./persona-edit-service.ts";
 export * from "./persona-evolution-service.ts";
 export * from "./persona-preview-service.ts";
+export * from "./telegram-link-service.ts";
+export * from "./telegram-settings-service.ts";

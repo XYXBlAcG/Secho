@@ -16,6 +16,7 @@ import { registerMemoryRoutes } from "./routes/memories.ts";
 import { registerProfileReviewRoutes } from "./routes/profile-reviews.ts";
 import { registerRelationshipRoutes } from "./routes/relationships.ts";
 import { registerSettingsRoutes } from "./routes/settings.ts";
+import { registerTelegramRoutes } from "./routes/telegram.ts";
 
 export interface BuildAppOptions {
   config: AppConfig;
@@ -67,6 +68,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerConversationRoutes(app, context);
   registerChatRoutes(app, context);
   registerSettingsRoutes(app, context);
+  registerTelegramRoutes(app, context);
   registerMemoryRoutes(app, context);
   registerRelationshipRoutes(app, context);
   registerProfileReviewRoutes(app, context);

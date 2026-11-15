@@ -31,6 +31,10 @@ function toStreamErrorCode(code: ChatServiceErrorCode): ChatStreamErrorCode {
     case "snapshot_not_found":
     case "branch_not_found":
     case "memory_not_found":
+    case "telegram_not_configured":
+    case "invalid_bind_code":
+    case "chat_already_linked":
+    case "link_not_found":
       return "internal";
   }
 }

@@ -256,7 +256,7 @@ export class MemoryExtractionService {
       statuses: ["active"],
       limit: MAX_EXISTING_FOR_DEDUPE,
     });
-    const runtime = await this.deps.llmResolver.resolve(input.userId);
+    const runtime = await this.deps.llmResolver.resolve(input.userId, input.conversationId);
     const result = await runtime.provider.generateText({
       ...buildExtractionRequest({ context, window, existing }),
       model: runtime.model,

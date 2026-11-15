@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-export const llmProviderOptionSchema = z.enum(["fake", "openai-compatible", "ollama"]);
+export const llmProviderOptionSchema = z.enum([
+  "fake",
+  "openai-compatible",
+  "opencode-go",
+  "ollama",
+]);
 export type LlmProviderOption = z.infer<typeof llmProviderOptionSchema>;
 
 export const llmSettingsSchema = z.object({

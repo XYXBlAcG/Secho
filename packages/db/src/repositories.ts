@@ -25,6 +25,7 @@ import { PostgresProfileReviewRepository } from "./profile-review-repository.ts"
 import { PostgresMemoryRepository } from "./memory-repository.ts";
 import { PostgresOutboxRepository } from "./outbox-repository.ts";
 import { PostgresRelationshipRepository } from "./relationship-repository.ts";
+import { PostgresTelegramRepository } from "./telegram-repository.ts";
 import { PostgresTraitRepository } from "./trait-repository.ts";
 import {
   characterVersions,
@@ -531,6 +532,7 @@ export function createRepositories(executor: DbExecutor): Repositories {
     llmSettings: new PostgresLlmProviderSettingsRepository(executor),
     lore: new PostgresLoreEntryRepository(executor),
     profileReviews: new PostgresProfileReviewRepository(executor),
+    telegram: new PostgresTelegramRepository(executor),
     addresses: new PostgresUserCharacterAddressRepository(executor),
     memory: new PostgresMemoryRepository(executor),
     outbox: new PostgresOutboxRepository(executor),

@@ -1,4 +1,3 @@
-import { compilePersona } from "@secho/attributes";
 import type {
   AttributeDefinition,
   AttributeWeights,
@@ -50,7 +49,7 @@ export class PersonaEvolutionError extends Error {
 }
 
 export type TraitSignalRejectionReason =
-  "attribute_not_found" | "locked" | "hard_conflict" | "no_effect";
+  "attribute_not_found" | "locked" | "attribute_disabled" | "hard_conflict" | "no_effect";
 
 export interface TraitSignalRejection {
   attributeId: string;
@@ -81,6 +80,27 @@ function clampOffset(value: number): number {
 
 function normalizeStrength(value: number): number {
   return Math.max(1, Math.min(15, Math.round(value)));
+}
+
+function collectHardConflictPairs(
+  weights: AttributeWeights,
+  definitionsById: Map<string, AttributeDefinition>,
+): Set<string> {
+  const pairs = new Set<string>();
+  for (const definition of definitionsById.values()) {
+    if ((weights[definition.id]?.weight ?? 0) <= 0) continue;
+    for (const conflict of definition.conflicts) {
+      if (conflict.kind !== "hard" || conflict.target === definition.id) continue;
+      if (!definitionsById.has(conflict.target)) continue;
+      if ((weights[conflict.target]?.weight ?? 0) <= 0) continue;
+      pairs.add(
+        definition.id < conflict.target
+          ? `${definition.id}\u0000${conflict.target}`
+          : `${conflict.target}\u0000${definition.id}`,
+      );
+    }
+  }
+  return pairs;
 }
 
 export class PersonaEvolutionService implements TraitAdaptationProjector {
@@ -173,9 +193,11 @@ export class PersonaEvolutionService implements TraitAdaptationProjector {
     const rejectedCounts: Record<TraitSignalRejectionReason, number> = {
       attribute_not_found: 0,
       locked: 0,
+      attribute_disabled: 0,
       hard_conflict: 0,
       no_effect: 0,
     };
+    let hardConflicts = collectHardConflictPairs(effectiveWeights, definitionsById);
     for (const signal of signals) {
       const reject = (reason: TraitSignalRejectionReason) => {
         rejected.push({ attributeId: signal.attributeId, kind: signal.kind, reason });
@@ -191,6 +213,10 @@ export class PersonaEvolutionService implements TraitAdaptationProjector {
         continue;
       }
       const baseWeight = setting?.weight ?? 0;
+      if (baseWeight === 0 && signal.kind !== "explicit_preference") {
+        reject("attribute_disabled");
+        continue;
+      }
       const currentOffset = offsets[signal.attributeId] ?? 0;
       const delta =
         signal.direction * Math.min(STEP_LIMITS[signal.kind], normalizeStrength(signal.strength));
@@ -205,8 +231,8 @@ export class PersonaEvolutionService implements TraitAdaptationProjector {
         ...effectiveWeights,
         [signal.attributeId]: { weight: afterWeight, locked: false },
       };
-      const plan = compilePersona({ weights: tentativeWeights, definitions });
-      if (plan.conflicts.some((conflict) => conflict.kind === "hard")) {
+      const nextHardConflicts = collectHardConflictPairs(tentativeWeights, definitionsById);
+      if ([...nextHardConflicts].some((pair) => !hardConflicts.has(pair))) {
         reject("hard_conflict");
         continue;
       }
@@ -241,6 +267,7 @@ export class PersonaEvolutionService implements TraitAdaptationProjector {
       });
       offsets[signal.attributeId] = nextOffset;
       effectiveWeights[signal.attributeId] = { weight: afterWeight, locked: false };
+      hardConflicts = nextHardConflicts;
     }
     for (const item of evidence) await this.deps.traits.appendEvidence(item);
     await this.deps.traits.appendUpdates(updates);

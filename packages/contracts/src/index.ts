@@ -11,6 +11,7 @@ export * from "./persona-edit.ts";
 export * from "./profile-review.ts";
 export * from "./prompt.ts";
 export * from "./relationship.ts";
+export * from "./telegram.ts";
 
 export { LlmError, PromptBudgetError, compilePrompt, estimateTokens } from "companion-core";
 export type {

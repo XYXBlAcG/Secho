@@ -1,5 +1,5 @@
 import type { AppConfig } from "@secho/config";
-import { createIdGenerator, createSystemClock } from "@secho/core";
+import { createIdGenerator, createSecretCipher, createSystemClock } from "@secho/core";
 import type { OutboxRepository, Repositories } from "@secho/core";
 import { createDatabase, createRepositories } from "@secho/db";
 import type { DatabaseHandle } from "@secho/db";
@@ -33,10 +33,10 @@ export function createWorkerDependencies(config: AppConfig): WorkerDependencies 
   const repositories = createRepositories(database.db);
   const ids = createIdGenerator();
   const clock = createSystemClock();
+  const cipher = createSecretCipher(config.appEncryptionKey ?? config.betterAuthSecret);
   const llmSettings = createLlmSettingsRuntime({
     llm: config.llm,
-    appEncryptionKey: config.appEncryptionKey,
-    betterAuthSecret: config.betterAuthSecret,
+    cipher,
     settings: repositories.llmSettings,
     ids,
     clock,

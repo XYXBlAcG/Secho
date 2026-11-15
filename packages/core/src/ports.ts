@@ -22,6 +22,9 @@ import type {
   ProfileReview,
   PromptSnapshot,
   RelationshipState,
+  TelegramBindCode,
+  TelegramBotSettingsRecord,
+  TelegramLink,
   TraitEvidence,
   TraitUpdate,
   UsageEvent,
@@ -194,6 +197,25 @@ export interface LlmProviderSettingsRepository {
   deleteByUserId(userId: string): Promise<void>;
 }
 
+export interface RedeemBindCodeInput {
+  code: string;
+  link: TelegramLink;
+  now: Date;
+}
+
+export interface TelegramRepository {
+  findSettings(): Promise<TelegramBotSettingsRecord | null>;
+  upsertSettings(record: TelegramBotSettingsRecord): Promise<TelegramBotSettingsRecord>;
+  deleteSettings(): Promise<void>;
+  findLinkByChatId(chatId: string): Promise<TelegramLink | null>;
+  listLinksByUser(userId: string): Promise<TelegramLink[]>;
+  findActiveBindCode(userId: string, now: Date): Promise<TelegramBindCode | null>;
+  findBindCode(code: string): Promise<TelegramBindCode | null>;
+  createBindCode(record: TelegramBindCode): Promise<boolean>;
+  redeemBindCode(input: RedeemBindCodeInput): Promise<TelegramLink | null>;
+  revokeLink(userId: string, linkId: string, revokedAt: Date): Promise<TelegramLink | null>;
+}
+
 export interface Repositories {
   characters: CharacterRepository;
   conversations: ConversationRepository;
@@ -208,6 +230,7 @@ export interface Repositories {
   relationships: RelationshipRepository;
   traits: TraitRepository;
   profileReviews: ProfileReviewRepository;
+  telegram: TelegramRepository;
 }
 
 export interface UnitOfWork {
@@ -246,7 +269,7 @@ export interface LlmRuntime {
 }
 
 export interface LlmProviderResolver {
-  resolve(ownerId: string): Promise<LlmRuntime>;
+  resolve(ownerId: string, sessionKey?: string): Promise<LlmRuntime>;
 }
 
 export interface Clock {
