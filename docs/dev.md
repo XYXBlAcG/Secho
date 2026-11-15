@@ -119,7 +119,11 @@ docker compose up -d
 - Bot Token 是全站单例配置，仅实例管理员可查看/保存/清除（权限见「[实例管理员与权限](#实例管理员与权限)」）；普通用户只管理自己的绑定。管理员从 BotFather 复制后填入 Web 设置页（`/settings`），不要通过对话、日志或代码传递明文。服务端用 AES-256-GCM 加密存入 `telegram_bot_settings`（单例），接口只返回末 4 位提示，明文不会出现在响应与日志中。实现见 [telegram.ts](../apps/server/src/routes/telegram.ts)、[telegram-settings-service.ts](../packages/core/src/telegram-settings-service.ts)。
 - 绑定流程：BotFather 创建 Bot → 复制 Token → Web 设置页保存 → 生成 6 位绑定码（10 分钟有效，未过期未使用的码会复用）→ 在 Telegram 对 Bot 发送 `/start <绑定码>` → Web 查看/解绑。
 - 保存 Token 后 server 启动时自动启用 long polling（`TELEGRAM_POLLING_ENABLED=false` 可关闭），无需 Webhook 与公网入口；Token 未配置时网关每 5 秒轮询一次配置，不建立 Bot 客户端。实现见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts)。
-- Bot 命令：`/start <绑定码>` 绑定、`/help` 查看用法、`/unbind` 解绑；私聊文字消息进入绑定账号最近一次对话，回复按 Telegram 单条 4096 字符分片发送，同一 chat 2 秒内只处理一条。网关只在 [main.ts](../apps/server/src/main.ts) 启动，`buildApp` 不启动轮询。
+- Bot 命令：`/start <绑定码>` 绑定、`/help` 查看用法、`/unbind` 解绑；私聊文字消息进入绑定账号最近一次对话，回复按 Telegram 单条 4096 字符分片后统一走外发 Outbox。网关只在 [main.ts](../apps/server/src/main.ts) 启动，`buildApp` 不启动轮询。
+- 入站可靠性：每条 update 先按 `update_id` 写入 `telegram_update_receipts` 去重（群聊、bot、空文本等不可处理 update 同样登记），重复投递只记 debug；该批 update 处理完再把下一 offset 持久化到 `telegram_gateway_state`，启动时从该表恢复，崩溃后未持久化的批次会重投并由回执拦下。实现见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts) 的 `run` / `processUpdate`。
+- 外发 Outbox：命令与聊天回复统一分片写入 `telegram_outbound_messages` 后立即 drain；发送失败按类型退避（429 尊重 `retry_after`，401/403 固定等待，其他与网络错误指数退避），每轮限量防饥饿，失败原因截断且不含 Token，发送成功标记 `sent`。表与仓储见 [packages/db/src/schema/telegram.ts](../packages/db/src/schema/telegram.ts)、[telegram-gateway-repository.ts](../packages/db/src/telegram-gateway-repository.ts)。
+- 每 chat 串行：同一 chat 的消息按到达顺序排队执行，处理间隔不足最小间隔时等待而不是丢弃，不同 chat 互不阻塞；积压超过上限时只发送一次「消息有点多，我慢慢来，你先等我一下」提示（同一积压窗口不重复）。`stop()` 先取消 in-flight getUpdates，再有限等待每 chat 队列处理完当前消息（超时才中断生成）；stop 期间新回复只写入 Outbox 不再发送，重启后由下一轮 drain 补发。
+- 多实例部署：网关是单实例组件（long polling offset、入站回执与每 chat 队列都是单租约语义），同一 Bot 只允许一个 server 实例启用 `TELEGRAM_POLLING_ENABLED`；多实例部署前需要增加网关级 advisory lock（尚未实现，见 [plan.md](./plan.md) 4.6）。
 - 当前范围：单 Bot 服务所有用户（「角色独立 Bot」为可选能力，决策见 [plan.md](./plan.md) 2.7.1）；未做 Webhook、多 Bot、限流令牌桶与审计，见 [plan.md](./plan.md) 4.6。
 - Bot API 客户端：[packages/telegram/src/client.ts](../packages/telegram/src/client.ts)（纯 TypeScript + fetch，可注入 fetch；映射 `ok:false`、HTTP 错误与 429 `retry_after`；错误信息不含 Token；`getUpdates` 的等待预算叠加 `timeoutSeconds`）。
 

@@ -1,4 +1,5 @@
 import { loadConfig } from "@secho/config";
+import { createIdGenerator } from "@secho/core";
 import { createTelegramClient } from "@secho/telegram";
 import { buildApp } from "./app.ts";
 import { createAppContext } from "./context.ts";
@@ -16,6 +17,8 @@ const telegramGateway = config.telegramPollingEnabled
       linkService: context.services.telegramLinks,
       chat: context.services.chat,
       conversations: context.repositories.conversations,
+      reliability: context.repositories.telegramGateway,
+      ids: createIdGenerator(),
       logger: app.log,
       clientFactory: (token) => createTelegramClient({ token }),
     })

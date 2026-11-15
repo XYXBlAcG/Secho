@@ -738,13 +738,13 @@ export class InMemoryTelegramRepository implements TelegramRepository {
 }
 
 export class InMemoryTelegramGatewayRepository implements TelegramGatewayRepository {
-  readonly receipts = new Set<number>();
+  readonly receipts = new Map<number, string>();
   readonly outbound: TelegramOutboundMessage[] = [];
   offset: number | null = null;
 
-  async claimUpdate(updateId: number, _chatId: string): Promise<boolean> {
+  async claimUpdate(updateId: number, chatId: string): Promise<boolean> {
     if (this.receipts.has(updateId)) return false;
-    this.receipts.add(updateId);
+    this.receipts.set(updateId, chatId);
     return true;
   }
 
