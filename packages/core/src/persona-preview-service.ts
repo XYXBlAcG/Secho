@@ -69,6 +69,7 @@ export class PersonaPreviewService {
       model: runtime.model,
       contextWindow: this.deps.model.contextWindow,
       reservedOutput: this.deps.model.reservedOutput,
+      channel: "web",
     });
     const result = await runtime.provider.generateText({
       model: runtime.model,

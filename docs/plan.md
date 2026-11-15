@@ -1454,7 +1454,11 @@ Telegram 网关（2026-11-15 交付）：[telegram-gateway.ts](../apps/server/sr
 
 ---
 
+聊天原生化 N1/N2 交付（2026-11-15）：协议工具 `packages/contracts/src/chat-native.ts`（分段/贴纸/emoji 标记、括号动作净化、渠道规则 SSOT）；composer `communication_style` 段（chat-v6，Web 单条/Telegram 1-3 句最多 4 段）；ChatService 透传 channel；Telegram 网关多段发送（净化 + 400ms 段间隔 + Outbox 顺序 + 8 段上限）；Web 聊天与 Studio 试演统一净化展示。待做 N3 贴纸/大表情投递、N4 深度角色资料、N5 真人感评测。
+
 聊天原生化与深度角色资料（规划）：见 [计划：聊天原生化回复与更详细的角色资料](./plans/2026-11-15-chat-native-style.md)——渠道化表达（Web/Telegram 不同节奏）、多段消息、自然使用 emoji/Telegram 贴纸、去除括号动作旁白、角色短描述 + 可选深度设定集与导入扩展；分 N1–N5 阶段实施。
+
+聊天原生化 N1 渠道化 Prompt（2026-11-15 交付）：渠道契约 `ChatChannel` 与 Prompt 协议规则 `getChatNativeProtocolRules`（协议 `chat-native-v1`）见 [chat-native.ts](../packages/contracts/src/chat-native.ts)；composer 新增 `communication_style` 段（模板版本 chat-v6）并按渠道注入，`ChatService.send/regenerate` 透传 `channel`（默认 web）。
 
 Telegram 可靠性第二批（2026-11-15）：入站 update_id 回执与 offset 持久化、外发 Outbox（分片/重试/429）、每 chat 串行队列与积压提示（第一批已完成）；显式路由 `/characters`、`/chat`、`/new`、`/who` 与 `telegram_links.active_conversation_id` 活跃会话；Web/Telegram 共用 ChatService 会话生成锁（`conversation_turns`，`conversation_busy`），HTTP 进程内锁移除。剩余：严格入站处理作业/租约、外发死信、多实例网关租约。
 

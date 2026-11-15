@@ -1,3 +1,4 @@
+import { extractStickerIntents, splitChatReply } from "@secho/contracts";
 import type { CharacterDto, ChatStreamEvent } from "@secho/contracts";
 import { ChatServiceError } from "@secho/core";
 import type {
@@ -23,6 +24,8 @@ const RATE_LIMIT_RETRY_SECONDS = 5;
 const DEFAULT_POLL_INTERVAL_MS = 1000;
 const DEFAULT_RATE_LIMIT_MS = 2000;
 const MAX_MESSAGE_CODE_UNITS = 4096;
+const MAX_CHAT_SEGMENTS = 8;
+const DEFAULT_SEGMENT_DELAY_MS = 400;
 const RATE_LIMIT_ENTRIES_LIMIT = 1024;
 const OUTBOUND_BATCH_LIMIT = 20;
 const OUTBOUND_MAX_RETRY_MS = 60_000;
@@ -83,6 +86,19 @@ function characterName(
   return character?.name ?? fallback ?? UNKNOWN_CHARACTER_NAME;
 }
 
+function splitMessageText(text: string): string[] {
+  const chunks: string[] = [];
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(start + MAX_MESSAGE_CODE_UNITS, text.length);
+    const boundary = text.charCodeAt(end - 1);
+    if (end < text.length && boundary >= 0xd800 && boundary <= 0xdbff) end -= 1;
+    chunks.push(text.slice(start, end));
+    start = end;
+  }
+  return chunks;
+}
+
 export interface TelegramGatewayLogger {
   debug(context: Record<string, unknown>, message: string): void;
   info(context: Record<string, unknown>, message: string): void;
@@ -111,6 +127,7 @@ export interface TelegramGatewayOptions {
   rateLimitMs?: number;
   outboundRetry?: number[];
   stopWaitMs?: number;
+  segmentDelayMs?: number;
 }
 
 interface ChatQueueState {
@@ -155,8 +172,10 @@ export class TelegramGateway {
   private readonly rateLimitMs: number;
   private readonly outboundRetry: readonly number[];
   private readonly stopWaitMs: number;
+  private readonly segmentDelayMs: number;
   private readonly chatQueues = new Map<string, ChatQueueState>();
   private readonly lastHandledAt = new Map<string, number>();
+  private readonly drainTimers = new Set<ReturnType<typeof setTimeout>>();
   private drainTail: Promise<void> = Promise.resolve();
   private client: TelegramClient | null = null;
   private clientToken: string | null = null;
@@ -185,6 +204,7 @@ export class TelegramGateway {
     this.rateLimitMs = options.rateLimitMs ?? DEFAULT_RATE_LIMIT_MS;
     this.outboundRetry = options.outboundRetry ?? DEFAULT_OUTBOUND_RETRY_DELAYS_MS;
     this.stopWaitMs = options.stopWaitMs ?? DEFAULT_STOP_WAIT_MS;
+    this.segmentDelayMs = options.segmentDelayMs ?? DEFAULT_SEGMENT_DELAY_MS;
   }
 
   start(): void {
@@ -202,6 +222,8 @@ export class TelegramGateway {
     const loop = this.loop;
     if (loop === null) return;
     this.loop = null;
+    for (const timer of this.drainTimers) clearTimeout(timer);
+    this.drainTimers.clear();
     const controller = this.controller;
     const processingController = this.processingController;
     this.controller = null;
@@ -625,8 +647,14 @@ export class TelegramGateway {
       }
       throw error;
     }
-    if (signal.aborted || reply.trim().length === 0) return;
-    await this.sendText(client, chatId, reply);
+    if (signal.aborted) return;
+    const stickerIntents = extractStickerIntents(reply);
+    if (stickerIntents.length > 0) {
+      this.logger.debug({ chatId, stickerIntents }, "Telegram 回复包含贴纸意图，待接入贴纸发送");
+    }
+    const segments = splitChatReply(reply, { allowMultiple: true });
+    if (segments.length === 0) return;
+    await this.sendSegments(client, chatId, segments);
   }
 
   private async collectReply(
@@ -652,27 +680,63 @@ export class TelegramGateway {
   }
 
   private async sendText(client: TelegramClient, chatId: string, text: string): Promise<void> {
-    const now = this.nowDate();
-    let start = 0;
-    while (start < text.length) {
-      let end = Math.min(start + MAX_MESSAGE_CODE_UNITS, text.length);
-      const boundary = text.charCodeAt(end - 1);
-      if (end < text.length && boundary >= 0xd800 && boundary <= 0xdbff) end -= 1;
-      await this.reliability.enqueueOutbound({
-        id: this.ids.next(),
-        chatId,
-        text: text.slice(start, end),
-        replyToMessageId: null,
-        status: "pending",
-        attempts: 0,
-        nextAttemptAt: now,
-        lastError: null,
-        createdAt: now,
-        sentAt: null,
-      });
-      start = end;
+    const now = this.now();
+    for (const chunk of splitMessageText(text)) {
+      await this.enqueueOutbound(chatId, chunk, now);
     }
     await this.scheduleDrain(client);
+  }
+
+  private async sendSegments(
+    client: TelegramClient,
+    chatId: string,
+    segments: readonly string[],
+  ): Promise<void> {
+    const capped =
+      segments.length > MAX_CHAT_SEGMENTS
+        ? [
+            ...segments.slice(0, MAX_CHAT_SEGMENTS - 1),
+            segments.slice(MAX_CHAT_SEGMENTS - 1).join("\n\n"),
+          ]
+        : segments;
+    if (capped.length !== segments.length) {
+      this.logger.debug(
+        { chatId, segments: segments.length, limit: MAX_CHAT_SEGMENTS },
+        "Telegram 回复分段超过上限，超出部分并入最后一段",
+      );
+    }
+    const start = this.now();
+    let index = 0;
+    for (const segment of capped) {
+      for (const chunk of splitMessageText(segment)) {
+        await this.enqueueOutbound(chatId, chunk, start + index * this.segmentDelayMs);
+        index += 1;
+      }
+    }
+    await this.scheduleDrain(client);
+    if (this.segmentDelayMs <= 0) return;
+    for (let step = 1; step < index; step += 1) {
+      const timer = setTimeout(() => {
+        this.drainTimers.delete(timer);
+        void this.scheduleDrain(client);
+      }, step * this.segmentDelayMs);
+      this.drainTimers.add(timer);
+    }
+  }
+
+  private async enqueueOutbound(chatId: string, text: string, scheduledAt: number): Promise<void> {
+    await this.reliability.enqueueOutbound({
+      id: this.ids.next(),
+      chatId,
+      text,
+      replyToMessageId: null,
+      status: "pending",
+      attempts: 0,
+      nextAttemptAt: new Date(scheduledAt),
+      lastError: null,
+      createdAt: new Date(scheduledAt),
+      sentAt: null,
+    });
   }
 
   private scheduleDrain(client: TelegramClient): Promise<void> {

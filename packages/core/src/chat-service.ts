@@ -1,4 +1,5 @@
 import type {
+  ChatChannel,
   ChatStreamEvent,
   ChatStreamUsage,
   LlmMessage,
@@ -22,7 +23,7 @@ import {
 } from "./relationship-state.ts";
 import type { CompiledPrompt, ServiceDependencies } from "./ports.ts";
 
-export type ChatChannel = "web" | "telegram";
+export type { ChatChannel } from "@secho/contracts";
 
 const TURN_LOCK_TTL_MS = 120_000;
 
@@ -32,6 +33,7 @@ interface GenerateReplyInput {
   character: CharacterRecord;
   history: Message[];
   currentMessage: Message;
+  channel: ChatChannel;
   signal: AbortSignal | undefined;
 }
 
@@ -53,7 +55,8 @@ export class ChatService {
       input.ownerId,
       input.conversationId,
     );
-    const lockToken = await this.acquireTurn(conversation.id, input.channel);
+    const channel = input.channel ?? "web";
+    const lockToken = await this.acquireTurn(conversation.id, channel);
     try {
       const history = await this.deps.repositories.messages.listPathTo(
         conversation.activeLeafMessageId,
@@ -78,6 +81,7 @@ export class ChatService {
         character,
         history,
         currentMessage: userMessage,
+        channel,
         signal: input.signal,
       });
     } finally {
@@ -107,7 +111,8 @@ export class ChatService {
     if (!userMessage || userMessage.senderType !== "user")
       throw new ChatServiceError("regenerate_target_invalid", "目标消息缺少用户输入");
     const history = await this.deps.repositories.messages.listPathTo(userMessage.parentId);
-    const lockToken = await this.acquireTurn(conversation.id, input.channel);
+    const channel = input.channel ?? "web";
+    const lockToken = await this.acquireTurn(conversation.id, channel);
     try {
       yield* this.generateReply({
         ownerId: input.ownerId,
@@ -115,6 +120,7 @@ export class ChatService {
         character,
         history,
         currentMessage: userMessage,
+        channel,
         signal: input.signal,
       });
     } finally {
@@ -122,13 +128,10 @@ export class ChatService {
     }
   }
 
-  private async acquireTurn(
-    conversationId: string,
-    channel: ChatChannel | undefined,
-  ): Promise<string> {
+  private async acquireTurn(conversationId: string, channel: ChatChannel): Promise<string> {
     const token = await this.deps.turnLock.acquire({
       conversationId,
-      holder: channel ?? "web",
+      holder: channel,
       now: this.deps.clock.now(),
       ttlMs: TURN_LOCK_TTL_MS,
     });
@@ -155,7 +158,7 @@ export class ChatService {
   }
 
   private async *generateReply(input: GenerateReplyInput): AsyncIterable<ChatStreamEvent> {
-    const { conversation, character, history, currentMessage, signal } = input;
+    const { conversation, character, history, currentMessage, channel, signal } = input;
     const model = this.deps.model;
     const runtime = await this.deps.llmResolver.resolve(input.ownerId, conversation.id);
     const loreEntries = await this.deps.repositories.lore.listByCharacterVersion(
@@ -194,6 +197,7 @@ export class ChatService {
         attributeAdaptations,
         history,
         currentMessage,
+        channel,
         model: model.model,
         contextWindow: model.contextWindow - inputTokens,
         reservedOutput: model.reservedOutput,

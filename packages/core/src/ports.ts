@@ -1,4 +1,10 @@
-import type { AttributeDefinition, AttributePlan, LlmProvider, PromptPlan } from "@secho/contracts";
+import type {
+  AttributeDefinition,
+  AttributePlan,
+  ChatChannel,
+  LlmProvider,
+  PromptPlan,
+} from "@secho/contracts";
 import type {
   CharacterRecord,
   CharacterVersion,
@@ -285,6 +291,7 @@ export interface PromptComposeInput {
   attributeAdaptations: Record<string, number>;
   history: Message[];
   currentMessage: Message;
+  channel: ChatChannel;
   model: string;
   contextWindow: number;
   reservedOutput: number;

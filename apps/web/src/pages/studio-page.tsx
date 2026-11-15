@@ -12,6 +12,7 @@ import {
   mergeImportedAttributeWeights,
   readCharacterImportNavigationState,
 } from "../lib/character-card.ts";
+import { displayAssistantText } from "../lib/native.ts";
 import {
   buildCategoryViews,
   groupSelectionsByCategory,
@@ -356,7 +357,7 @@ function StudioPage({ characterId }: { characterId: string }) {
                   ) : preview.data !== undefined ? (
                     <div className="flex flex-col gap-3">
                       <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink/90">
-                        {preview.data.reply}
+                        {displayAssistantText(preview.data.reply)}
                       </p>
                       {selectionGroups.length > 0 && (
                         <div className="flex flex-col gap-2">

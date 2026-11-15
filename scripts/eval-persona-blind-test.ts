@@ -242,6 +242,7 @@ async function main(): Promise<void> {
         model: runtime.model,
         contextWindow: config.llm.contextWindow,
         reservedOutput: config.llm.reservedOutput,
+        channel: "web",
       });
       for (const scenario of SCENARIOS) {
         const result = await runtime.provider.generateText({

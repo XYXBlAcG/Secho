@@ -74,6 +74,7 @@ function createInput(overrides: Partial<PromptComposeInput> = {}): PromptCompose
     attributeAdaptations: overrides.attributeAdaptations ?? {},
     history: overrides.history ?? [],
     currentMessage: overrides.currentMessage ?? createMessage("user", "今天有点累。"),
+    channel: overrides.channel ?? "web",
     model: overrides.model ?? "test-model",
     contextWindow: overrides.contextWindow ?? 32768,
     reservedOutput: overrides.reservedOutput ?? 4096,
@@ -85,8 +86,8 @@ describe("ChatPromptComposer", () => {
     const composer = new ChatPromptComposer();
     const result = composer.compose(createInput());
 
-    expect(composer.templateVersion).toBe("chat-v5");
-    expect(result.templateVersion).toBe("chat-v5");
+    expect(composer.templateVersion).toBe("chat-v6");
+    expect(result.templateVersion).toBe("chat-v6");
     expect(result.plan).toMatchObject({
       model: "test-model",
       contextWindow: 32768,
@@ -104,6 +105,13 @@ describe("ChatPromptComposer", () => {
       { id: "system", priority: 100, minTokens: 120, maxTokens: 320, trim: "drop" },
       { id: "character", priority: 90, minTokens: 100, maxTokens: 3600, trim: "drop" },
       { id: "history", priority: 60, minTokens: 60, maxTokens: 6000, trim: "oldest-first" },
+      {
+        id: "communication_style",
+        priority: 82,
+        minTokens: 80,
+        maxTokens: 400,
+        trim: "drop",
+      },
       {
         id: "post_history",
         priority: 80,
@@ -170,9 +178,43 @@ describe("ChatPromptComposer", () => {
       "system",
       "character",
       "history",
+      "communication_style",
       "post_history",
     ]);
     expect(result.system).toBe(included.map((section) => section.content).join("\n\n"));
+  });
+
+  it("keeps web replies in one message and forbids split markers", () => {
+    const result = new ChatPromptComposer().compose(createInput({ channel: "web" }));
+    const section = result.plan.sections.find((item) => item.id === "communication_style");
+
+    expect(section?.priority).toBe(82);
+    expect(section?.content).toContain("只输出一条");
+    expect(section?.content).toContain("不要输出 <secho:split>");
+    expect(section?.content).not.toContain("最多 4 段");
+    expect(result.system).toContain("不要写括号动作");
+    expect(result.system).toContain("旁白");
+  });
+
+  it("enables short multi message replies, split markers and stickers on telegram", () => {
+    const result = new ChatPromptComposer().compose(createInput({ channel: "telegram" }));
+    const section = result.plan.sections.find((item) => item.id === "communication_style");
+
+    expect(section?.content).toContain("最多 4 段");
+    expect(section?.content).toContain("<secho:split>");
+    expect(section?.content).toContain("贴纸");
+    expect(section?.content).not.toContain("只输出一条");
+    expect(result.system).toContain("不要写括号动作");
+    expect(result.system).toContain("旁白");
+  });
+
+  it("changes the prompt hash when only the channel changes", () => {
+    const composer = new ChatPromptComposer();
+    const web = composer.compose(createInput({ channel: "web" }));
+    const telegram = composer.compose(createInput({ channel: "telegram" }));
+
+    expect(web.system).not.toBe(telegram.system);
+    expect(web.plan.hash).not.toBe(telegram.plan.hash);
   });
 
   it("is deterministic for identical input and changes the hash with content", () => {
@@ -258,6 +300,7 @@ describe("ChatPromptComposer", () => {
       "character",
       "attribute_persona",
       "history",
+      "communication_style",
       "post_history",
     ]);
     const section = result.plan.sections.find((item) => item.id === "attribute_persona");

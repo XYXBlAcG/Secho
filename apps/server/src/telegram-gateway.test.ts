@@ -54,6 +54,7 @@ const CHAT_RANGE_TEXT = "会话序号超出范围，发送 /chat 查看最近会
 const NEW_USAGE_TEXT = "用法：/new <角色序号>，发送 /characters 查看角色列表。";
 const NEW_RANGE_TEXT = "角色序号超出范围，发送 /characters 查看角色列表。";
 const BACKLOG_TEXT = "消息有点多，我慢慢来，你先等我一下";
+const BUSY_TEXT = "对方正在回复，请稍候";
 
 const CONVERSATION_ID = "00000000-0000-4000-8000-000000000001";
 const NEWER_CONVERSATION_ID = "00000000-0000-4000-8000-000000000002";
@@ -217,11 +218,14 @@ type ChatSendInput = Parameters<ChatService["send"]>[0];
 class FakeChat {
   readonly calls: ChatSendInput[] = [];
   readonly eventsByContent = new Map<string, ChatStreamEvent[]>();
+  readonly failures: Error[] = [];
   readonly gates: Deferred[] = [];
   events: ChatStreamEvent[] = [];
 
   async *send(input: ChatSendInput): AsyncGenerator<ChatStreamEvent> {
     this.calls.push(input);
+    const failure = this.failures.shift();
+    if (failure !== undefined) throw failure;
     const gate = this.gates.shift();
     if (gate !== undefined) await gate.promise;
     const events = this.eventsByContent.get(input.content) ?? this.events;
@@ -464,6 +468,8 @@ interface FixtureOptions {
   rateLimitMs?: number;
   outboundRetry?: number[];
   stopWaitMs?: number;
+  segmentDelayMs?: number;
+  realClock?: boolean;
 }
 
 const runningGateways: TelegramGateway[] = [];
@@ -520,11 +526,12 @@ function createFixture(options: FixtureOptions = {}) {
       return client;
     },
     sleep,
-    now: () => clock.value,
+    now: options.realClock === true ? () => Date.now() : () => clock.value,
     pollIntervalMs: options.pollIntervalMs ?? 1000,
     rateLimitMs: options.rateLimitMs ?? 2000,
     stopWaitMs: options.stopWaitMs ?? 200,
     ...(options.outboundRetry === undefined ? {} : { outboundRetry: options.outboundRetry }),
+    ...(options.segmentDelayMs === undefined ? {} : { segmentDelayMs: options.segmentDelayMs }),
   });
   runningGateways.push(gateway);
   return {
@@ -739,7 +746,7 @@ describe("TelegramGateway", () => {
   });
 
   it("splits replies longer than the Telegram message limit into separate outbox messages", async () => {
-    const fixture = createFixture();
+    const fixture = createFixture({ segmentDelayMs: 0 });
     linkChat(fixture);
     const reply = `${"a".repeat(4096)}${"b".repeat(10)}`;
     fixture.chat.events = [delta("a".repeat(4096)), delta("b".repeat(10)), done(reply)];
@@ -755,6 +762,140 @@ describe("TelegramGateway", () => {
     expect(fixture.client.sent.map((message) => message.text.length)).toEqual([4096, 10]);
     expect(fixture.client.sent.map((message) => message.text).join("")).toBe(reply);
     expect(fixture.client.sent.every((message) => message.parseMode === undefined)).toBe(true);
+  });
+
+  it("sends split segments as ordered outbox messages with a natural delay", async () => {
+    const fixture = createFixture({ segmentDelayMs: 300 });
+    linkChat(fixture);
+    const reply = "（挥手）温水，你来了。<secho:split>（笑）<secho:split>面包给你。";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "你好")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.reliability.enqueued).toHaveLength(2));
+    const first = fixture.reliability.enqueued[0];
+    const second = fixture.reliability.enqueued[1];
+    if (first === undefined || second === undefined) throw new Error("缺少入队记录");
+    expect(first.text).toBe("温水，你来了。");
+    expect(second.text).toBe("面包给你。");
+    expect(second.createdAt.getTime() - first.createdAt.getTime()).toBe(300);
+    expect(second.nextAttemptAt.getTime() - first.nextAttemptAt.getTime()).toBe(300);
+    expect(first.nextAttemptAt.getTime()).toBe(first.createdAt.getTime());
+    expect(second.nextAttemptAt.getTime()).toBe(second.createdAt.getTime());
+    expect(second.id > first.id).toBe(true);
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(2));
+    expect(fixture.client.sent.map((message) => message.text)).toEqual([
+      "温水，你来了。",
+      "面包给你。",
+    ]);
+    expect(fixture.reliability.outbound.every((message) => message.status === "sent")).toBe(true);
+  });
+
+  it("keeps sending split segments while long polling is idle", async () => {
+    const fixture = createFixture({ realClock: true, segmentDelayMs: 50 });
+    linkChat(fixture);
+    const reply = "第一段。<secho:split>第二段。";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "你好")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(2));
+    expect(fixture.client.sent.map((message) => message.text)).toEqual(["第一段。", "第二段。"]);
+  });
+
+  it("cleans action, sticker and emoji markers out of every segment and logs sticker intents", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0 });
+    linkChat(fixture);
+    const reply = "（歪头）给你<secho:sticker:happy>一个抱抱。<secho:split>晚安<secho:emoji:🌙>。";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "晚安")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(2));
+    expect(fixture.client.sent.map((message) => message.text)).toEqual([
+      "给你一个抱抱。",
+      "晚安🌙。",
+    ]);
+    expect(fixture.reliability.enqueued.map((message) => message.text)).toEqual([
+      "给你一个抱抱。",
+      "晚安🌙。",
+    ]);
+    expect(fixture.logger.entries).toContainEqual(
+      expect.objectContaining({
+        level: "debug",
+        context: { chatId: String(CHAT_ID), stickerIntents: ["happy"] },
+      }),
+    );
+  });
+
+  it("sends a reply without split markers as a single outbox message", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0 });
+    linkChat(fixture);
+    fixture.chat.events = [delta("今天吃什么？"), done("今天吃什么？")];
+    fixture.client.script.push([createUpdate(5, "在吗")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.reliability.enqueued).toHaveLength(1);
+    expect(fixture.reliability.enqueued[0]?.text).toBe("今天吃什么？");
+  });
+
+  it("sends nothing when the reply only contains action text", async () => {
+    const fixture = createFixture();
+    linkChat(fixture);
+    fixture.chat.events = [delta("（微笑）"), done("（微笑）")];
+    fixture.client.script.push([createUpdate(5, "在吗")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.sleeps).toContain(1000));
+    expect(fixture.reliability.enqueued).toEqual([]);
+    expect(fixture.client.sent).toEqual([]);
+  });
+
+  it("merges split segments beyond the eighth into the last message", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0 });
+    linkChat(fixture);
+    const reply = Array.from({ length: 10 }, (_, index) => `第${String(index + 1)}段`).join(
+      "<secho:split>",
+    );
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "长回复")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(8));
+    expect(fixture.reliability.enqueued.map((message) => message.text)).toEqual([
+      "第1段",
+      "第2段",
+      "第3段",
+      "第4段",
+      "第5段",
+      "第6段",
+      "第7段",
+      "第8段\n\n第9段\n\n第10段",
+    ]);
+  });
+
+  it("keeps Telegram length chunking inside each split segment", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0 });
+    linkChat(fixture);
+    const long = "a".repeat(4097);
+    const reply = `${long}<secho:split>第二段`;
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "长回复")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(3));
+    expect(fixture.reliability.enqueued.map((message) => message.text.length)).toEqual([
+      4096, 1, 3,
+    ]);
+    expect(fixture.reliability.enqueued.map((message) => message.text).join("")).toBe(
+      `${long}第二段`,
+    );
+    expect(fixture.client.sent.map((message) => message.text).join("")).toBe(`${long}第二段`);
+  });
+
+  it("answers a busy conversation with a single busy hint", async () => {
+    const fixture = createFixture();
+    linkChat(fixture);
+    fixture.chat.failures.push(new ChatServiceError("conversation_busy", "会话正在生成"));
+    fixture.client.script.push([createUpdate(5, "在吗")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.client.sent[0]?.text).toBe(BUSY_TEXT);
+    expect(fixture.reliability.enqueued.map((message) => message.text)).toEqual([BUSY_TEXT]);
   });
 
   it("tells the user to create a conversation first when none exists", async () => {

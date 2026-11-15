@@ -152,6 +152,28 @@ describe("ChatService.send", () => {
     expect(composer.inputs[1]?.currentMessage.content).toBe("第二句");
   });
 
+  it("passes the web channel to the composer by default", async () => {
+    const fixture = createCoreFixture();
+    const { chat, conversationId } = await seed(fixture);
+
+    await collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "你好" }));
+
+    const composer = fixture.composer as StubPromptComposer;
+    expect(composer.inputs[0]?.channel).toBe("web");
+  });
+
+  it("passes an explicit telegram channel to the composer", async () => {
+    const fixture = createCoreFixture();
+    const { chat, conversationId } = await seed(fixture);
+
+    await collect(
+      chat.send({ ownerId: OWNER_ID, conversationId, channel: "telegram", content: "你好" }),
+    );
+
+    const composer = fixture.composer as StubPromptComposer;
+    expect(composer.inputs[0]?.channel).toBe("telegram");
+  });
+
   it("falls back to generateText when the provider cannot stream", async () => {
     const fixture = createCoreFixture({
       llm: new StubLlmProvider({ text: "整段回复" }),
@@ -296,6 +318,26 @@ describe("ChatService.regenerate", () => {
     expect(messages[2]?.id).not.toBe(original.id);
     expect(fixture.repositories.conversations.items[0]?.activeLeafMessageId).toBe(messages[2]?.id);
     expect(messages[1]?.promptSnapshotId).not.toBe(messages[2]?.promptSnapshotId);
+  });
+
+  it("passes the channel to the composer when regenerating", async () => {
+    const fixture = createCoreFixture();
+    const { chat, conversationId } = await seed(fixture);
+    await collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "第一句" }));
+    const reply = fixture.repositories.messages.items.at(-1);
+    if (!reply) throw new Error("seed 失败");
+
+    await collect(
+      chat.regenerate({
+        ownerId: OWNER_ID,
+        conversationId,
+        messageId: reply.id,
+        channel: "telegram",
+      }),
+    );
+
+    const composer = fixture.composer as StubPromptComposer;
+    expect(composer.inputs.at(-1)?.channel).toBe("telegram");
   });
 
   it("rejects regenerating a message that is not the active leaf", async () => {

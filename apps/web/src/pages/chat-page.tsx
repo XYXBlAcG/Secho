@@ -6,6 +6,7 @@ import { ApiError, regenerate, sendMessage, type StreamHandlers } from "../lib/a
 import { isUnauthorizedError } from "../lib/api-error.ts";
 import { authClient } from "../lib/auth-client.ts";
 import { adjacentBranchId, type BranchDirection } from "../lib/branches.ts";
+import { appendAssistantDelta, displayAssistantText } from "../lib/native.ts";
 import {
   queryKeys,
   useConversationOverview,
@@ -101,7 +102,7 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
             mutateMessages((current) =>
               current.map((message) =>
                 message.id === draftingId
-                  ? { ...message, content: message.content + event.text }
+                  ? { ...message, content: appendAssistantDelta(message.content, event.text) }
                   : message,
               ),
             );
@@ -367,10 +368,11 @@ function MessageBubble({
   if (message.senderType === "system") {
     return <div className="self-center text-xs text-muted">{message.content}</div>;
   }
+  const text = displayAssistantText(message.content);
   return (
     <div className="flex max-w-[85%] flex-col gap-1 self-start">
       <div className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-panel px-3.5 py-2 text-[15px] leading-relaxed text-ink">
-        {message.content.length > 0 ? message.content : <LoadingDots className="py-1 text-muted" />}
+        {message.content.length === 0 ? <LoadingDots className="py-1 text-muted" /> : text}
       </div>
       {message.promptSnapshotId !== null && (
         <button
