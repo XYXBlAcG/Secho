@@ -1,8 +1,10 @@
 import { inflateSync } from "node:zlib";
+import { characterProfileSchema } from "@secho/contracts";
 import type {
   CharacterCardExportFile,
   CharacterCardExportFormat,
   CharacterCore,
+  CharacterProfile,
 } from "@secho/contracts";
 import type {
   CharacterRecord,
@@ -31,6 +33,7 @@ export interface ParsedCharacterCard {
   name: string;
   nickname: string | null;
   core: CharacterCore;
+  profile: CharacterProfile | null;
   tags: string[];
   sourceCard: Record<string, unknown>;
   loreEntries: ParsedLoreEntry[];
@@ -223,6 +226,38 @@ function readTags(source: Record<string, unknown>): string[] {
   return value.filter((tag): tag is string => typeof tag === "string" && tag.trim().length > 0);
 }
 
+function isEmptyProfile(profile: CharacterProfile): boolean {
+  const texts = [
+    profile.longDescription,
+    profile.speechStyle,
+    profile.relationships,
+    profile.worldSetting,
+    profile.stickerPack,
+    ...profile.greetingVariants,
+    ...profile.quirks,
+    ...profile.exampleDialogues.flatMap((dialogue) => [dialogue.user, dialogue.assistant]),
+  ];
+  return texts.every((text) => (text ?? "").length === 0);
+}
+
+function readSechoProfile(data: Record<string, unknown>): unknown {
+  const extensions = data.extensions;
+  if (isRecord(extensions) && isRecord(extensions.secho)) return extensions.secho.profile;
+  if (isRecord(data.secho)) return data.secho.profile;
+  return undefined;
+}
+
+function parseProfile(data: Record<string, unknown>, warnings: string[]): CharacterProfile | null {
+  const raw = readSechoProfile(data);
+  if (raw === undefined || raw === null) return null;
+  const result = characterProfileSchema.safeParse(raw);
+  if (!result.success) {
+    warnings.push("扩展字段 secho.profile 格式无效，已忽略深度资料");
+    return null;
+  }
+  return isEmptyProfile(result.data) ? null : result.data;
+}
+
 export function parseCharacterCard(card: unknown): ParsedCharacterCard {
   if (!isRecord(card)) throw new CharacterCardError("invalid_card", "角色卡必须是 JSON 对象");
   const warnings: string[] = [];
@@ -259,6 +294,7 @@ export function parseCharacterCard(card: unknown): ParsedCharacterCard {
     warnings.push("V3 资产字段已保留在 source_card，M1 暂不渲染");
   const lore = parseLoreEntries(data.character_book);
   warnings.push(...lore.warnings);
+  const profile = parseProfile(data, warnings);
   const sourceCard: Record<string, unknown> =
     spec === "v1" ? { original: card } : { original: card, data };
   return {
@@ -266,6 +302,7 @@ export function parseCharacterCard(card: unknown): ParsedCharacterCard {
     name,
     nickname: nickname.length > 0 ? nickname : null,
     core,
+    profile,
     tags: readTags(data),
     sourceCard,
     loreEntries: lore.entries,
@@ -374,7 +411,13 @@ export function exportCharacterCard(input: {
   return {
     ...characterCardSpec(format),
     data: buildCharacterCardData(
-      { name: character.name, nickname: character.nickname, core: version.core, original },
+      {
+        name: character.name,
+        nickname: character.nickname,
+        core: version.core,
+        profile: version.profile,
+        original,
+      },
       format,
     ),
   };
@@ -392,7 +435,7 @@ export function characterCardTemplate(format: CharacterCardExportFormat): Charac
   return {
     ...characterCardSpec(format),
     data: buildCharacterCardData(
-      { name: "示例角色", nickname: "小名", core: TEMPLATE_CORE, original: {} },
+      { name: "示例角色", nickname: "小名", core: TEMPLATE_CORE, profile: null, original: {} },
       format,
     ),
   };
@@ -407,16 +450,30 @@ function characterCardSpec(format: CharacterCardExportFormat): {
     : { spec: "chara_card_v3", spec_version: "3.0" };
 }
 
+function buildExtensions(
+  original: Record<string, unknown>,
+  profile: CharacterProfile | null,
+): Record<string, unknown> {
+  const extensions = isRecord(original.extensions) ? { ...original.extensions } : {};
+  const secho = isRecord(extensions.secho) ? { ...extensions.secho } : {};
+  if (profile === null) delete secho.profile;
+  else secho.profile = profile;
+  if (Object.keys(secho).length > 0) extensions.secho = secho;
+  else delete extensions.secho;
+  return extensions;
+}
+
 function buildCharacterCardData(
   input: {
     name: string;
     nickname: string | null;
     core: CharacterCore;
+    profile: CharacterProfile | null;
     original: Record<string, unknown>;
   },
   format: CharacterCardExportFormat,
 ): Record<string, unknown> {
-  const { name, nickname, core, original } = input;
+  const { name, nickname, core, profile, original } = input;
   const data: Record<string, unknown> = {
     ...original,
     name,
@@ -426,6 +483,7 @@ function buildCharacterCardData(
     first_mes: core.firstMessage,
     mes_example: core.exampleDialogue,
     tags: Array.isArray(original.tags) ? original.tags : [],
+    extensions: buildExtensions(original, profile),
   };
   if (nickname !== null) data.nickname = nickname;
   if (format === "v2") {

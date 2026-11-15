@@ -17,6 +17,17 @@ export const CHAT_STICKER_INTENTS = [
 ] as const;
 export type ChatStickerIntent = (typeof CHAT_STICKER_INTENTS)[number];
 
+export const CHAT_STICKER_EMOJI: Record<ChatStickerIntent, string> = {
+  开心: "😄",
+  委屈: "🥺",
+  得意: "😏",
+  害羞: "😳",
+  无语: "😑",
+  吃饭: "🍚",
+  生气: "😤",
+  晚安: "🌙",
+};
+
 export const chatChannelSchema = z.enum(["web", "telegram"]);
 export type ChatChannel = z.infer<typeof chatChannelSchema>;
 

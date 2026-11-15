@@ -106,6 +106,79 @@ describe("createTelegramClient", () => {
     expect(bodyOf(calls[0]!)).toEqual({ chat_id: "@secho_bot", text: "hi" });
   });
 
+  it("fetches sticker sets with a GET query and keeps only usable stickers", async () => {
+    const { fetchImpl, calls } = createFetchSpy(() =>
+      jsonResponse({
+        ok: true,
+        result: {
+          name: "secho_emotions",
+          stickers: [
+            { file_id: "file-1", emoji: "😄" },
+            { file_id: "file-2" },
+            { emoji: "🥺" },
+            { file_id: "" },
+          ],
+        },
+      }),
+    );
+    const client = createTelegramClient({ token: TOKEN, fetch: fetchImpl });
+    await expect(client.getStickerSet("secho_emotions")).resolves.toEqual({
+      name: "secho_emotions",
+      stickers: [{ file_id: "file-1", emoji: "😄" }, { file_id: "file-2" }],
+    });
+    expect(calls[0]?.url).toBe(
+      `https://api.telegram.org/bot${TOKEN}/getStickerSet?name=secho_emotions`,
+    );
+    expect(calls[0]?.init.method).toBe("GET");
+    expect(calls[0]?.init.body).toBeUndefined();
+  });
+
+  it("tolerates malformed sticker set payloads", async () => {
+    const { fetchImpl } = createFetchSpy(() =>
+      jsonResponse({ ok: true, result: { stickers: "nope" } }),
+    );
+    const client = createTelegramClient({ token: TOKEN, fetch: fetchImpl });
+    await expect(client.getStickerSet("secho_emotions")).resolves.toEqual({
+      name: "secho_emotions",
+      stickers: [],
+    });
+  });
+
+  it("sends stickers and chat actions", async () => {
+    const { fetchImpl, calls } = createFetchSpy((call) =>
+      call.url.endsWith("/sendSticker")
+        ? jsonResponse({
+            ok: true,
+            result: { message_id: 5, date: 0, chat: { id: 1, type: "private" } },
+          })
+        : jsonResponse({ ok: true, result: true }),
+    );
+    const client = createTelegramClient({ token: TOKEN, fetch: fetchImpl });
+    const message = await client.sendSticker({ chatId: "@secho_bot", fileId: "file-1" });
+    await client.sendChatAction({ chatId: 100200300, action: "typing" });
+    expect(message.message_id).toBe(5);
+    expect(calls[0]?.url).toBe(`https://api.telegram.org/bot${TOKEN}/sendSticker`);
+    expect(bodyOf(calls[0]!)).toEqual({ chat_id: "@secho_bot", sticker: "file-1" });
+    expect(calls[1]?.url).toBe(`https://api.telegram.org/bot${TOKEN}/sendChatAction`);
+    expect(bodyOf(calls[1]!)).toEqual({ chat_id: 100200300, action: "typing" });
+  });
+
+  it("maps sticker errors to TelegramApiError", async () => {
+    const { fetchImpl } = createFetchSpy(() =>
+      jsonResponse({
+        ok: false,
+        error_code: 400,
+        description: "Bad Request: STICKERSET_INVALID",
+      }),
+    );
+    const client = createTelegramClient({ token: TOKEN, fetch: fetchImpl });
+    await expect(client.getStickerSet("missing_pack")).rejects.toMatchObject({
+      code: 400,
+      description: "Bad Request: STICKERSET_INVALID",
+      retryAfterSeconds: null,
+    });
+  });
+
   it("sets and deletes the webhook", async () => {
     const { fetchImpl, calls } = createFetchSpy(() => jsonResponse({ ok: true, result: true }));
     const client = createTelegramClient({ token: TOKEN, fetch: fetchImpl });

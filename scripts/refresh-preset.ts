@@ -27,10 +27,14 @@ try {
       await database.pool.query(
         `update character_versions
             set core = $1::jsonb,
-                attribute_weights = $2::jsonb
-          where id = $3`,
+                profile = $2::jsonb,
+                attribute_weights = $3::jsonb
+          where id = $4`,
         [
           JSON.stringify(preset.core),
+          preset.profile === undefined || preset.profile === null
+            ? null
+            : JSON.stringify(preset.profile),
           JSON.stringify(preset.attributeWeights),
           row.current_version_id,
         ],

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compilePersona, curatedAttributes } from "@secho/attributes";
+import { characterProfileSchema } from "@secho/contracts";
 import type { CharacterCore } from "@secho/contracts";
 import { banamiPreset } from "./banami.ts";
 
@@ -37,5 +38,30 @@ describe("banamiPreset", () => {
       weightIds.sort(),
     );
     expect(plan.conflicts).toEqual([]);
+  });
+});
+
+describe("banamiPreset deep profile", () => {
+  it("ships a valid profile inside the total character budget", () => {
+    const profile = banamiPreset.profile;
+    if (profile === undefined || profile === null) throw new Error("预设缺少深度资料");
+    const result = characterProfileSchema.safeParse(profile);
+    expect(result.success).toBe(true);
+    expect(profile.longDescription).toBeUndefined();
+    expect(profile.stickerPack).toBeNull();
+  });
+
+  it("covers speech style, relationships, world setting, quirks and examples", () => {
+    const profile = banamiPreset.profile;
+    if (profile === undefined || profile === null) throw new Error("预设缺少深度资料");
+    expect(profile.speechStyle).toContain("温水");
+    for (const name of ["温水", "草介", "华恋", "烧盐", "小鞠"])
+      expect(profile.relationships).toContain(name);
+    for (const keyword of ["石蕗高中", "文艺部", "丰桥"])
+      expect(profile.worldSetting).toContain(keyword);
+    expect(profile.quirks.length).toBeGreaterThanOrEqual(4);
+    expect(profile.greetingVariants.length).toBeGreaterThanOrEqual(2);
+    expect(profile.exampleDialogues.length).toBeGreaterThanOrEqual(2);
+    expect(profile.exampleDialogues.every((dialogue) => dialogue.user.length > 0)).toBe(true);
   });
 });

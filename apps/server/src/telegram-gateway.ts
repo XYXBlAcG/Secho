@@ -15,6 +15,8 @@ import type {
 } from "@secho/core";
 import { TelegramApiError } from "@secho/telegram";
 import type { TelegramClient, TelegramMessage, TelegramUpdate } from "@secho/telegram";
+import { TelegramStickerCatalog } from "./telegram-sticker-catalog.ts";
+import type { StickerCatalog } from "./telegram-sticker-catalog.ts";
 
 const LONG_POLL_TIMEOUT_SECONDS = 25;
 const TOKEN_WAIT_MS = 5000;
@@ -25,6 +27,7 @@ const DEFAULT_POLL_INTERVAL_MS = 1000;
 const DEFAULT_RATE_LIMIT_MS = 2000;
 const MAX_MESSAGE_CODE_UNITS = 4096;
 const MAX_CHAT_SEGMENTS = 8;
+const MAX_STICKERS_PER_REPLY = 2;
 const DEFAULT_SEGMENT_DELAY_MS = 400;
 const RATE_LIMIT_ENTRIES_LIMIT = 1024;
 const OUTBOUND_BATCH_LIMIT = 20;
@@ -128,6 +131,8 @@ export interface TelegramGatewayOptions {
   outboundRetry?: number[];
   stopWaitMs?: number;
   segmentDelayMs?: number;
+  stickerPack: string | null;
+  stickerCatalog?: StickerCatalog;
 }
 
 interface ChatQueueState {
@@ -135,6 +140,8 @@ interface ChatQueueState {
   pending: number;
   backlogNotified: boolean;
 }
+
+type OutboundContent = { kind: "text"; text: string } | { kind: "sticker"; stickerFileId: string };
 
 function abortableSleep(milliseconds: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -173,6 +180,9 @@ export class TelegramGateway {
   private readonly outboundRetry: readonly number[];
   private readonly stopWaitMs: number;
   private readonly segmentDelayMs: number;
+  private readonly stickerPack: string | null;
+  private readonly injectedStickerCatalog: StickerCatalog | null;
+  private stickerCatalog: StickerCatalog | null = null;
   private readonly chatQueues = new Map<string, ChatQueueState>();
   private readonly lastHandledAt = new Map<string, number>();
   private readonly drainTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -205,6 +215,8 @@ export class TelegramGateway {
     this.outboundRetry = options.outboundRetry ?? DEFAULT_OUTBOUND_RETRY_DELAYS_MS;
     this.stopWaitMs = options.stopWaitMs ?? DEFAULT_STOP_WAIT_MS;
     this.segmentDelayMs = options.segmentDelayMs ?? DEFAULT_SEGMENT_DELAY_MS;
+    this.stickerPack = options.stickerPack;
+    this.injectedStickerCatalog = options.stickerCatalog ?? null;
   }
 
   start(): void {
@@ -300,9 +312,13 @@ export class TelegramGateway {
       this.offset = null;
       this.logger.info({}, "Telegram Bot Token 已变更，重建 Bot 客户端");
     }
-    this.client = this.clientFactory(token);
+    const client = this.clientFactory(token);
+    this.client = client;
     this.clientToken = token;
-    return this.client;
+    this.stickerCatalog =
+      this.injectedStickerCatalog ??
+      new TelegramStickerCatalog({ pack: this.stickerPack, client, logger: this.logger });
+    return client;
   }
 
   private async processUpdate(
@@ -648,13 +664,10 @@ export class TelegramGateway {
       throw error;
     }
     if (signal.aborted) return;
-    const stickerIntents = extractStickerIntents(reply);
-    if (stickerIntents.length > 0) {
-      this.logger.debug({ chatId, stickerIntents }, "Telegram 回复包含贴纸意图，待接入贴纸发送");
-    }
     const segments = splitChatReply(reply, { allowMultiple: true });
-    if (segments.length === 0) return;
-    await this.sendSegments(client, chatId, segments);
+    const stickerIntents = extractStickerIntents(reply);
+    if (segments.length === 0 && stickerIntents.length === 0) return;
+    await this.sendSegments(client, chatId, segments, stickerIntents);
   }
 
   private async collectReply(
@@ -682,7 +695,7 @@ export class TelegramGateway {
   private async sendText(client: TelegramClient, chatId: string, text: string): Promise<void> {
     const now = this.now();
     for (const chunk of splitMessageText(text)) {
-      await this.enqueueOutbound(chatId, chunk, now);
+      await this.enqueueOutbound(chatId, { kind: "text", text: chunk }, now);
     }
     await this.scheduleDrain(client);
   }
@@ -691,6 +704,7 @@ export class TelegramGateway {
     client: TelegramClient,
     chatId: string,
     segments: readonly string[],
+    stickerIntents: readonly string[],
   ): Promise<void> {
     const capped =
       segments.length > MAX_CHAT_SEGMENTS
@@ -709,26 +723,73 @@ export class TelegramGateway {
     let index = 0;
     for (const segment of capped) {
       for (const chunk of splitMessageText(segment)) {
-        await this.enqueueOutbound(chatId, chunk, start + index * this.segmentDelayMs);
+        await this.enqueueOutbound(
+          chatId,
+          { kind: "text", text: chunk },
+          start + index * this.segmentDelayMs,
+        );
         index += 1;
       }
     }
+    const stickerFileIdsPromise = this.resolveStickerFileIds(chatId, stickerIntents);
     await this.scheduleDrain(client);
+    const textCount = index;
+    this.armDrainTimers(client, start, 1, textCount);
+    const stickerFileIds = await stickerFileIdsPromise;
+    for (const stickerFileId of stickerFileIds) {
+      await this.enqueueOutbound(
+        chatId,
+        { kind: "sticker", stickerFileId },
+        start + index * this.segmentDelayMs,
+      );
+      index += 1;
+    }
+    if (stickerFileIds.length === 0) return;
+    await this.scheduleDrain(client);
+    this.armDrainTimers(client, start, textCount, index);
+  }
+
+  private armDrainTimers(client: TelegramClient, start: number, from: number, to: number): void {
     if (this.segmentDelayMs <= 0) return;
-    for (let step = 1; step < index; step += 1) {
+    for (let step = Math.max(1, from); step < to; step += 1) {
+      const delay = Math.max(0, start + step * this.segmentDelayMs - this.now());
       const timer = setTimeout(() => {
         this.drainTimers.delete(timer);
         void this.scheduleDrain(client);
-      }, step * this.segmentDelayMs);
+      }, delay);
       this.drainTimers.add(timer);
     }
   }
 
-  private async enqueueOutbound(chatId: string, text: string, scheduledAt: number): Promise<void> {
+  private async resolveStickerFileIds(
+    chatId: string,
+    intents: readonly string[],
+  ): Promise<string[]> {
+    const catalog = this.stickerCatalog;
+    const fileIds: string[] = [];
+    if (catalog === null) return fileIds;
+    for (const intent of intents.slice(0, MAX_STICKERS_PER_REPLY)) {
+      const fileId = await catalog.resolve(intent);
+      if (fileId === null) {
+        this.logger.debug({ chatId, intent }, "Telegram 贴纸意图未解析到贴纸，跳过");
+        continue;
+      }
+      if (!fileIds.includes(fileId)) fileIds.push(fileId);
+    }
+    return fileIds;
+  }
+
+  private async enqueueOutbound(
+    chatId: string,
+    content: OutboundContent,
+    scheduledAt: number,
+  ): Promise<void> {
     await this.reliability.enqueueOutbound({
       id: this.ids.next(),
       chatId,
-      text,
+      kind: content.kind,
+      text: content.kind === "text" ? content.text : "",
+      stickerFileId: content.kind === "sticker" ? content.stickerFileId : null,
       replyToMessageId: null,
       status: "pending",
       attempts: 0,
@@ -774,13 +835,26 @@ export class TelegramGateway {
     message: TelegramOutboundMessage,
   ): Promise<void> {
     try {
-      await client.sendMessage({
-        chatId: message.chatId,
-        text: message.text,
-        ...(message.replyToMessageId === null
-          ? {}
-          : { replyToMessageId: Number(message.replyToMessageId) }),
-      });
+      if (message.kind === "sticker") {
+        if (message.stickerFileId === null) throw new Error("Telegram 外发贴纸缺少 file_id");
+        await client.sendSticker({ chatId: message.chatId, fileId: message.stickerFileId });
+      } else {
+        try {
+          await client.sendChatAction({ chatId: message.chatId, action: "typing" });
+        } catch (error) {
+          this.logger.debug(
+            { chatId: message.chatId, err: error },
+            "Telegram typing 指示发送失败，继续发送文本",
+          );
+        }
+        await client.sendMessage({
+          chatId: message.chatId,
+          text: message.text,
+          ...(message.replyToMessageId === null
+            ? {}
+            : { replyToMessageId: Number(message.replyToMessageId) }),
+        });
+      }
       await this.reliability.markOutboundSent(message.id, this.nowDate());
     } catch (error) {
       const attempts = message.attempts + 1;

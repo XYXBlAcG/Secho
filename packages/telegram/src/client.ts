@@ -3,6 +3,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 
 export type TelegramChatId = number | string;
 export type TelegramParseMode = "HTML" | "MarkdownV2" | "Markdown";
+export type TelegramChatAction = "typing";
 
 export interface TelegramUser {
   id: number;
@@ -46,6 +47,26 @@ export interface SendMessageInput {
   parseMode?: TelegramParseMode;
 }
 
+export interface TelegramSticker {
+  file_id: string;
+  emoji?: string;
+}
+
+export interface TelegramStickerSet {
+  name: string;
+  stickers: TelegramSticker[];
+}
+
+export interface SendStickerInput {
+  chatId: TelegramChatId;
+  fileId: string;
+}
+
+export interface SendChatActionInput {
+  chatId: TelegramChatId;
+  action: TelegramChatAction;
+}
+
 export interface SetWebhookInput {
   url: string;
   secretToken?: string;
@@ -58,10 +79,21 @@ export interface TelegramClientOptions {
   fetch?: typeof fetch;
 }
 
+interface TelegramRequestOptions {
+  method?: "GET" | "POST";
+  query?: Record<string, string>;
+  payload?: Record<string, unknown>;
+  extraTimeoutMs?: number;
+  signal?: AbortSignal;
+}
+
 export interface TelegramClient {
   getMe(): Promise<TelegramUser>;
   getUpdates(input?: GetUpdatesInput): Promise<TelegramUpdate[]>;
   sendMessage(input: SendMessageInput): Promise<TelegramMessage>;
+  getStickerSet(name: string): Promise<TelegramStickerSet>;
+  sendSticker(input: SendStickerInput): Promise<TelegramMessage>;
+  sendChatAction(input: SendChatActionInput): Promise<void>;
   setWebhook(input: SetWebhookInput): Promise<void>;
   deleteWebhook(): Promise<void>;
 }
@@ -96,19 +128,23 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const botUrl = `${baseUrl}/bot${token}`;
 
-  async function call<T>(
-    method: string,
-    payload: Record<string, unknown>,
-    extraTimeoutMs = 0,
-    signal?: AbortSignal,
-  ): Promise<T> {
+  async function request<T>(method: string, options: TelegramRequestOptions = {}): Promise<T> {
+    const url = new URL(`${botUrl}/${method}`);
+    for (const [key, value] of Object.entries(options.query ?? {})) {
+      url.searchParams.set(key, value);
+    }
+    const httpMethod = options.method ?? "POST";
     const controller = new AbortController();
     let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, timeoutMs + extraTimeoutMs);
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        controller.abort();
+      },
+      timeoutMs + (options.extraTimeoutMs ?? 0),
+    );
     const onAbort = () => controller.abort();
+    const signal = options.signal;
     if (signal !== undefined) {
       if (signal.aborted) controller.abort();
       else signal.addEventListener("abort", onAbort, { once: true });
@@ -121,10 +157,14 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
     try {
       let response: Response;
       try {
-        response = await fetchImpl(`${botUrl}/${method}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+        response = await fetchImpl(url, {
+          method: httpMethod,
+          ...(httpMethod === "GET"
+            ? {}
+            : {
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(options.payload ?? {}),
+              }),
           signal: controller.signal,
         });
       } catch {
@@ -161,37 +201,75 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
   }
 
   return {
-    getMe: () => call<TelegramUser>("getMe", {}),
+    getMe: () => request<TelegramUser>("getMe"),
     async getUpdates(input = {}) {
-      const payload = {
-        ...(input.offset === undefined ? {} : { offset: input.offset }),
-        ...(input.timeoutSeconds === undefined ? {} : { timeout: input.timeoutSeconds }),
-      };
-      return call<TelegramUpdate[]>(
-        "getUpdates",
-        payload,
-        (input.timeoutSeconds ?? 0) * 1000,
-        input.signal,
-      );
+      return request<TelegramUpdate[]>("getUpdates", {
+        payload: {
+          ...(input.offset === undefined ? {} : { offset: input.offset }),
+          ...(input.timeoutSeconds === undefined ? {} : { timeout: input.timeoutSeconds }),
+        },
+        extraTimeoutMs: (input.timeoutSeconds ?? 0) * 1000,
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
+      });
     },
     sendMessage(input) {
-      return call<TelegramMessage>("sendMessage", {
-        chat_id: input.chatId,
-        text: input.text,
-        ...(input.replyToMessageId === undefined
-          ? {}
-          : { reply_to_message_id: input.replyToMessageId }),
-        ...(input.parseMode === undefined ? {} : { parse_mode: input.parseMode }),
+      return request<TelegramMessage>("sendMessage", {
+        payload: {
+          chat_id: input.chatId,
+          text: input.text,
+          ...(input.replyToMessageId === undefined
+            ? {}
+            : { reply_to_message_id: input.replyToMessageId }),
+          ...(input.parseMode === undefined ? {} : { parse_mode: input.parseMode }),
+        },
+      });
+    },
+    async getStickerSet(name) {
+      const result = await request<unknown>("getStickerSet", {
+        method: "GET",
+        query: { name },
+      });
+      const record =
+        typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {};
+      const stickers: TelegramSticker[] = [];
+      if (Array.isArray(record.stickers)) {
+        for (const entry of record.stickers as readonly unknown[]) {
+          if (typeof entry !== "object" || entry === null) continue;
+          const sticker = entry as Record<string, unknown>;
+          const fileId = sticker.file_id;
+          if (typeof fileId !== "string" || fileId.length === 0) continue;
+          stickers.push(
+            typeof sticker.emoji === "string"
+              ? { file_id: fileId, emoji: sticker.emoji }
+              : { file_id: fileId },
+          );
+        }
+      }
+      return {
+        name: typeof record.name === "string" ? record.name : name,
+        stickers,
+      };
+    },
+    sendSticker(input) {
+      return request<TelegramMessage>("sendSticker", {
+        payload: { chat_id: input.chatId, sticker: input.fileId },
+      });
+    },
+    async sendChatAction(input) {
+      await request<boolean>("sendChatAction", {
+        payload: { chat_id: input.chatId, action: input.action },
       });
     },
     async setWebhook(input) {
-      await call<boolean>("setWebhook", {
-        url: input.url,
-        ...(input.secretToken === undefined ? {} : { secret_token: input.secretToken }),
+      await request<boolean>("setWebhook", {
+        payload: {
+          url: input.url,
+          ...(input.secretToken === undefined ? {} : { secret_token: input.secretToken }),
+        },
       });
     },
     async deleteWebhook() {
-      await call<boolean>("deleteWebhook", {});
+      await request<boolean>("deleteWebhook");
     },
   };
 }

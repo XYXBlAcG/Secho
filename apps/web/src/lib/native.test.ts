@@ -1,5 +1,40 @@
+import { CHAT_STICKER_EMOJI, CHAT_STICKER_INTENTS } from "@secho/contracts";
 import { describe, expect, it } from "vitest";
-import { appendAssistantDelta, displayAssistantText } from "./native.ts";
+import {
+  appendAssistantDelta,
+  displayAssistantText,
+  renderStickerIntentMarkers,
+} from "./native.ts";
+
+describe("renderStickerIntentMarkers", () => {
+  it("renders every known sticker intent as its emoji", () => {
+    expect(
+      CHAT_STICKER_INTENTS.map((intent) => renderStickerIntentMarkers(`<secho:sticker:${intent}>`)),
+    ).toEqual(CHAT_STICKER_INTENTS.map((intent) => CHAT_STICKER_EMOJI[intent]));
+  });
+
+  it("drops unknown sticker intents", () => {
+    expect(renderStickerIntentMarkers("给你<secho:sticker:happy>一个抱抱。")).toBe(
+      "给你一个抱抱。",
+    );
+  });
+
+  it("ignores whitespace around the intent", () => {
+    expect(renderStickerIntentMarkers("<secho:sticker: 开心 >")).toBe("😄");
+  });
+
+  it("keeps sticker order and surrounding text", () => {
+    expect(renderStickerIntentMarkers("<secho:sticker:开心>你好<secho:sticker:害羞>")).toBe(
+      "😄你好😳",
+    );
+  });
+
+  it("leaves non-sticker markers untouched", () => {
+    expect(renderStickerIntentMarkers("晚安<secho:emoji:🌙><secho:split>")).toBe(
+      "晚安<secho:emoji:🌙><secho:split>",
+    );
+  });
+});
 
 describe("displayAssistantText", () => {
   it("removes full-width and half-width action parentheticals", () => {
@@ -18,8 +53,23 @@ describe("displayAssistantText", () => {
     expect(displayAssistantText("第一句。<secho:split>第二句。")).toBe("第一句。\n第二句。");
   });
 
-  it("removes sticker markers", () => {
+  it("renders sticker intents as emoji", () => {
+    expect(displayAssistantText("给你<secho:sticker:开心>一个抱抱。")).toBe("给你😄一个抱抱。");
+  });
+
+  it("drops unknown sticker intent markers", () => {
     expect(displayAssistantText("给你<secho:sticker:happy>一个抱抱。")).toBe("给你一个抱抱。");
+  });
+
+  it("keeps sticker emoji and their order while stripping actions", () => {
+    expect(
+      displayAssistantText("（点头）<secho:sticker:开心>你好<secho:sticker:委屈>（低头）"),
+    ).toBe("😄你好🥺");
+  });
+
+  it("renders sticker-only replies as emoji", () => {
+    expect(displayAssistantText("<secho:sticker:晚安>")).toBe("🌙");
+    expect(displayAssistantText("<secho:sticker:开心><secho:sticker:委屈>")).toBe("😄🥺");
   });
 
   it("unwraps emoji markers and keeps their content", () => {

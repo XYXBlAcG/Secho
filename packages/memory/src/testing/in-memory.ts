@@ -228,6 +228,7 @@ export function createCharacterRecord(
       firstMessage: "",
       exampleDialogue: "",
     },
+    profile: null,
     attributeWeights: {},
     sourceCard: {},
     createdAt,

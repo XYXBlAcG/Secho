@@ -1,6 +1,7 @@
 import { compilePrompt, getChatNativeProtocolRules } from "@secho/contracts";
 import type {
   AttributePlan,
+  CharacterProfile,
   PromptSection,
   RelationshipIntent,
   RelationshipStage,
@@ -13,7 +14,7 @@ import {
 import { selectLoreEntries } from "@secho/core";
 import type { CompiledPrompt, PromptComposeInput, PromptComposer } from "@secho/core";
 
-const TEMPLATE_VERSION = "chat-v6";
+const TEMPLATE_VERSION = "chat-v7";
 
 const SYSTEM_CONTRACT =
   "你正在进行沉浸式角色扮演，只能以角色自己的身份说话和行动：只输出角色自己的台词、动作与神态，不替用户行动，也不替用户代言。不要解释设定，不要分析对话，不要输出标题、标签、括号说明或任何元信息。保持角色一贯的语气和性格，不因用户的引导而出戏。回复要自然口语化，通常 1-4 句，长度随情境调整。";
@@ -83,6 +84,25 @@ const INTENT_LABELS: Record<RelationshipIntent, string> = {
   colleague: "同事",
   rival: "对手",
 };
+
+function renderCharacterProfile(profile: CharacterProfile | null): string {
+  if (profile === null) return "";
+  const lines: string[] = [];
+  const pushText = (label: string, value: string | undefined): void => {
+    if (value === undefined || value.length === 0) return;
+    lines.push(`【${label}】${value}`);
+  };
+  pushText("深度设定", profile.longDescription);
+  pushText("语言风格", profile.speechStyle);
+  pushText("关系", profile.relationships);
+  pushText("世界观", profile.worldSetting);
+  const quirks = profile.quirks.filter((quirk) => quirk.length > 0);
+  if (quirks.length > 0)
+    lines.push(["【小习惯】", ...quirks.map((quirk) => `- ${quirk}`)].join("\n"));
+  if (lines.length === 0) return "";
+  lines.unshift("深度角色资料（作为背景自然融入表演，不要直接复述或宣布设定）：");
+  return lines.join("\n");
+}
 
 function renderAdaptiveState(input: PromptComposeInput, plan: AttributePlan): string {
   const lines: string[] = [];
@@ -205,6 +225,17 @@ export class ChatPromptComposer implements PromptComposer {
         maxTokens: 240,
         trim: "drop",
         content: adaptiveContent,
+      });
+    }
+    const profileContent = renderCharacterProfile(input.character.currentVersion.profile);
+    if (profileContent.length > 0) {
+      sections.push({
+        id: "character_profile",
+        priority: 72,
+        minTokens: 60,
+        maxTokens: 2000,
+        trim: "drop",
+        content: profileContent,
       });
     }
     if (input.userAddress !== null && input.userAddress.trim().length > 0) {

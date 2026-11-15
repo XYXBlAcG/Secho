@@ -23,6 +23,7 @@ const telegramGateway = config.telegramPollingEnabled
       ids: createIdGenerator(),
       logger: app.log,
       clientFactory: (token) => createTelegramClient({ token }),
+      stickerPack: config.telegramStickerPack,
     })
   : null;
 

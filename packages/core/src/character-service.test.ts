@@ -1,4 +1,4 @@
-import type { CharacterCore } from "@secho/contracts";
+import type { CharacterCore, CharacterProfile } from "@secho/contracts";
 import { describe, expect, it } from "vitest";
 import { parseCharacterCard } from "./character-card.ts";
 import { CharacterService } from "./character-service.ts";
@@ -53,6 +53,22 @@ const cardV2 = {
 const editedCore: CharacterCore = {
   ...core,
   description: "旧城区深夜书店的店员，会在打烊后留一盏灯。",
+};
+
+const profile: CharacterProfile = {
+  longDescription: "她把每本书按颜色摆回去，雨天会在门口放一把伞。",
+  speechStyle: "说话轻而慢，句尾偶尔带一个「嗯」。",
+  relationships: "与常客保持恰到好处的距离，却记得每个人喜欢的书。",
+  worldSetting: "旧城区常年下雨，书店晚上十点打烊。",
+  greetingVariants: ["欢迎光临。"],
+  quirks: ["会把客人留下的书签收进铁盒"],
+  exampleDialogues: [{ user: "今天有点累。", assistant: "那就坐一会儿吧。" }],
+  stickerPack: null,
+};
+
+const cardWithProfile = {
+  ...cardV2,
+  data: { ...cardV2.data, extensions: { source: "n4", secho: { profile } } },
 };
 
 function build(fixture: ReturnType<typeof createCoreFixture>): CharacterService {
@@ -178,5 +194,60 @@ describe("CharacterService version snapshots", () => {
     await expect(
       fixture.repositories.lore.listByCharacterVersion(updated.currentVersion.id),
     ).resolves.toEqual([]);
+  });
+});
+
+describe("CharacterService deep profile", () => {
+  it("keeps the profile in the version snapshot and inherits it into new versions", async () => {
+    const fixture = createCoreFixture();
+    const service = build(fixture);
+    const created = await service.create(OWNER_ID, { name: "小满", core, profile });
+    expect(created.currentVersion.profile).toEqual(profile);
+
+    const inherited = await service.createVersion(OWNER_ID, created.id, {
+      core: editedCore,
+      attributeWeights: {},
+    });
+    expect(inherited.currentVersion.profile).toEqual(profile);
+
+    const overridden = await service.createVersion(OWNER_ID, created.id, {
+      core: editedCore,
+      profile: { ...profile, speechStyle: "语速快，爱用感叹号。" },
+      attributeWeights: {},
+    });
+    expect(overridden.currentVersion.profile?.speechStyle).toBe("语速快，爱用感叹号。");
+
+    const cleared = await service.createVersion(OWNER_ID, created.id, {
+      core: editedCore,
+      profile: null,
+      attributeWeights: {},
+    });
+    expect(cleared.currentVersion.profile).toBeNull();
+
+    const record = await fixture.repositories.characters.findById(created.id);
+    expect(record?.currentVersion.profile).toBeNull();
+  });
+
+  it("imports and exports the profile through the secho extension", async () => {
+    const fixture = createCoreFixture();
+    const service = build(fixture);
+    const imported = await service.importCard(OWNER_ID, parseCharacterCard(cardWithProfile));
+    expect(imported.currentVersion.profile).toEqual(profile);
+
+    const exported = await service.exportCard(OWNER_ID, imported.id, "v3");
+    expect(exported.data.extensions).toEqual({ source: "n4", secho: { profile } });
+
+    const repared = parseCharacterCard(exported);
+    expect(repared.profile).toEqual(profile);
+  });
+
+  it("defaults the profile to null for characters created without one", async () => {
+    const fixture = createCoreFixture();
+    const service = build(fixture);
+    const created = await service.create(OWNER_ID, { name: "小满", core });
+    expect(created.currentVersion.profile).toBeNull();
+
+    const exported = await service.exportCard(OWNER_ID, created.id, "v2");
+    expect(exported.data.extensions).toEqual({});
   });
 });

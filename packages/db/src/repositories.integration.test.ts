@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { compilePrompt } from "@secho/contracts";
-import type { CharacterCore, PromptPlan } from "@secho/contracts";
+import type { CharacterCore, CharacterProfile, PromptPlan } from "@secho/contracts";
 import { CharacterService, parseCharacterCard } from "@secho/core";
 import type {
   CharacterRecord,
@@ -87,6 +87,7 @@ async function createUser(label: string): Promise<string> {
 async function createCharacter(
   ownerId: string,
   createdAt: Date = baseTime,
+  profile: CharacterProfile | null = null,
 ): Promise<CharacterRecord> {
   return repositories.characters.createWithVersion({
     id: newId(),
@@ -95,6 +96,7 @@ async function createCharacter(
     nickname: null,
     versionId: newId(),
     core,
+    profile,
     attributeWeights: {},
     sourceCard: {},
     loreEntries: [],
@@ -188,6 +190,7 @@ describe("character repository", () => {
       nickname: "满满",
       versionId,
       core,
+      profile: null,
       attributeWeights: {},
       sourceCard: {},
       loreEntries: [],
@@ -205,6 +208,7 @@ describe("character repository", () => {
         characterId,
         version: 1,
         core,
+        profile: null,
         attributeWeights: {},
         sourceCard: {},
         createdAt,
@@ -223,6 +227,49 @@ describe("character repository", () => {
     expect(versionRows).toHaveLength(1);
     expect(versionRows[0]?.createdBy).toBe(ownerId);
     expect(versionRows[0]?.sourceCard).toEqual({});
+    expect(versionRows[0]?.profile).toBeNull();
+  });
+
+  it("persists the deep profile per version and reads null for versions without one", async () => {
+    const ownerId = await createUser("profile-owner");
+    const profile: CharacterProfile = {
+      longDescription: "她把每本书按颜色摆回去。",
+      speechStyle: "说话轻而慢。",
+      relationships: "与常客保持距离。",
+      worldSetting: "旧城区常年下雨。",
+      greetingVariants: ["欢迎光临。"],
+      quirks: ["会把书签收进铁盒"],
+      exampleDialogues: [{ user: "今天有点累。", assistant: "坐一会儿吧。" }],
+      stickerPack: null,
+    };
+    const character = await createCharacter(ownerId, baseTime, profile);
+    await expect(repositories.characters.findById(character.id)).resolves.toEqual(character);
+    await expect(repositories.characters.findVersion(character.currentVersionId)).resolves.toEqual(
+      character.currentVersion,
+    );
+
+    const second = await repositories.characters.addVersion({
+      characterId: character.id,
+      versionId: newId(),
+      core,
+      profile: null,
+      attributeWeights: {},
+      sourceCard: {},
+      loreEntries: [],
+      createdBy: ownerId,
+      createdAt: new Date(baseTime.getTime() + 1000),
+    });
+    expect(second.currentVersion.profile).toBeNull();
+
+    const versions = await repositories.characters.listVersions(character.id);
+    expect(versions.map((version) => version.profile)).toEqual([profile, null]);
+    const rows = await db
+      .select()
+      .from(characterVersions)
+      .where(eq(characterVersions.characterId, character.id))
+      .orderBy(asc(characterVersions.version));
+    expect(rows[0]?.profile).toEqual(profile);
+    expect(rows[1]?.profile).toBeNull();
   });
 
   it("rolls back the character row when the first version insert fails", async () => {
@@ -237,6 +284,7 @@ describe("character repository", () => {
       nickname: null,
       versionId: existing.currentVersionId,
       core,
+      profile: null,
       attributeWeights: {},
       sourceCard: {},
       loreEntries: [],
@@ -655,6 +703,7 @@ describe("lore repository", () => {
       nickname: null,
       versionId,
       core,
+      profile: null,
       attributeWeights: {},
       sourceCard: {},
       loreEntries: [
@@ -1526,7 +1575,15 @@ const snapshotCard = {
     first_mes: core.firstMessage,
     mes_example: core.exampleDialogue,
     tags: ["傲娇"],
-    extensions: { source: "audit-r07" },
+    extensions: {
+      source: "audit-r07",
+      secho: {
+        profile: {
+          speechStyle: "说话轻而慢。",
+          quirks: ["会把书签收进铁盒"],
+        },
+      },
+    },
     character_book: {
       entries: [
         {
@@ -1560,6 +1617,7 @@ describe("character version snapshot", () => {
       nickname: parsed.nickname,
       versionId: firstVersionId,
       core: parsed.core,
+      profile: parsed.profile,
       attributeWeights: {},
       sourceCard: parsed.sourceCard,
       loreEntries: parsed.loreEntries.map((entry) => ({ ...entry, id: newId() })),
@@ -1575,6 +1633,7 @@ describe("character version snapshot", () => {
       characterId,
       versionId: secondVersionId,
       core: secondCore,
+      profile: character.currentVersion.profile,
       attributeWeights: { tsundere: { weight: 85, locked: false } },
       sourceCard: character.currentVersion.sourceCard,
       loreEntries: firstLore.map((entry) => ({ ...entry, id: newId() })),
@@ -1587,6 +1646,7 @@ describe("character version snapshot", () => {
       characterId,
       version: 2,
       core: secondCore,
+      profile: parsed.profile,
       attributeWeights: { tsundere: { weight: 85, locked: false } },
       sourceCard: parsed.sourceCard,
       createdAt,
@@ -1632,7 +1692,10 @@ describe("character version snapshot", () => {
 
     const exported = await charactersService.exportCard(ownerId, imported.id, "v2");
     expect(exported.data.character_book).toEqual(snapshotCard.data.character_book);
-    expect(exported.data.extensions).toEqual(snapshotCard.data.extensions);
+    expect(exported.data.extensions).toEqual({
+      source: "audit-r07",
+      secho: { profile: parsed.profile },
+    });
     expect(exported.data.description).toBe(editedCore.description);
 
     const rows = await db

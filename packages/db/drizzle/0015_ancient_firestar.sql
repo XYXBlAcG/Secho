@@ -1,0 +1,1 @@
+ALTER TABLE "character_versions" ADD COLUMN "profile" jsonb;

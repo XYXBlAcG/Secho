@@ -39,6 +39,7 @@ const character: CharacterRecord = {
       firstMessage: "",
       exampleDialogue: "",
     },
+    profile: null,
     attributeWeights: {
       tsundere: { weight: 40, locked: false },
       gentle: { weight: 50, locked: false },

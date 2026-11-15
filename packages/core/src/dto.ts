@@ -23,6 +23,7 @@ export function toCharacterVersionDto(record: CharacterVersion): CharacterVersio
     id: record.id,
     version: record.version,
     core: record.core,
+    profile: record.profile,
     attributeWeights: record.attributeWeights,
     createdAt: record.createdAt.toISOString(),
   };

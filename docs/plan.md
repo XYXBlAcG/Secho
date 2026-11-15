@@ -1454,7 +1454,9 @@ Telegram 网关（2026-11-15 交付）：[telegram-gateway.ts](../apps/server/sr
 
 ---
 
-聊天原生化 N1/N2 交付（2026-11-15）：协议工具 `packages/contracts/src/chat-native.ts`（分段/贴纸/emoji 标记、括号动作净化、渠道规则 SSOT）；composer `communication_style` 段（chat-v6，Web 单条/Telegram 1-3 句最多 4 段）；ChatService 透传 channel；Telegram 网关多段发送（净化 + 400ms 段间隔 + Outbox 顺序 + 8 段上限）；Web 聊天与 Studio 试演统一净化展示。待做 N3 贴纸/大表情投递、N4 深度角色资料、N5 真人感评测。
+聊天原生化 N1/N2 交付（2026-11-15）：协议工具 `packages/contracts/src/chat-native.ts`（分段/贴纸/emoji 标记、括号动作净化、渠道规则 SSOT）；composer `communication_style` 段（chat-v6，Web 单条/Telegram 1-3 句最多 4 段）；ChatService 透传 channel；Telegram 网关多段发送（净化 + 400ms 段间隔 + Outbox 顺序 + 8 段上限）；Web 聊天与 Studio 试演统一净化展示。待做 N3 贴纸/大表情投递、N4 深度角色资料 Web 编辑、N5 真人感评测。
+
+聊天原生化 N4 深度角色资料后端（2026-11-15 交付）：`characterProfileSchema`（长描述≤20000、语言风格≤4000、关系≤4000、世界观≤6000、开场白≤5×2000、小习惯、示例对话≤10 组、贴纸包，合计≤30000）见 [characters.ts](../packages/contracts/src/characters.ts)；`character_versions.profile`（jsonb，迁移 0015）随版本快照继承（未传继承、显式覆盖、null 清空）；导入导出 `data.extensions.secho.profile` 扩展与 CCv2/V3 往返（未知字段留在 source_card）；composer 新增 `character_profile` 段（chat-v7，priority 72、maxTokens 2000）；八奈见预设补深层资料（refresh 脚本同步）。测试：contracts/core/llm 单测、db 与 server 真实 Postgres 集成测试（创建/版本/导入导出/超限 400）。剩余：N4 Web 导入向导与 Studio 分栏编辑（后续任务）、N5 真人感评测。
 
 聊天原生化与深度角色资料（规划）：见 [计划：聊天原生化回复与更详细的角色资料](./plans/2026-11-15-chat-native-style.md)——渠道化表达（Web/Telegram 不同节奏）、多段消息、自然使用 emoji/Telegram 贴纸、去除括号动作旁白、角色短描述 + 可选深度设定集与导入扩展；分 N1–N5 阶段实施。
 

@@ -7,6 +7,55 @@ import {
 
 export const characterVisibilitySchema = z.enum(["private", "public"]);
 
+const CHARACTER_PROFILE_TOTAL_CHARS = 30_000;
+
+const characterProfileContentSchema = z.object({
+  longDescription: z.string().trim().max(20_000).optional(),
+  speechStyle: z.string().trim().max(4_000).optional(),
+  relationships: z.string().trim().max(4_000).optional(),
+  worldSetting: z.string().trim().max(6_000).optional(),
+  greetingVariants: z.array(z.string().trim().max(2_000)).max(5).default([]),
+  quirks: z.array(z.string().trim().max(200)).default([]),
+  exampleDialogues: z
+    .array(
+      z.object({
+        user: z.string().trim().max(2_000),
+        assistant: z.string().trim().max(4_000),
+      }),
+    )
+    .max(10)
+    .default([]),
+  stickerPack: z.string().trim().max(120).nullable().optional(),
+});
+
+type CharacterProfileContent = z.output<typeof characterProfileContentSchema>;
+
+function countProfileChars(profile: CharacterProfileContent): number {
+  let total = 0;
+  const add = (value: unknown): void => {
+    if (typeof value === "string") total += value.length;
+  };
+  add(profile.longDescription);
+  add(profile.speechStyle);
+  add(profile.relationships);
+  add(profile.worldSetting);
+  add(profile.stickerPack);
+  for (const item of Array.isArray(profile.greetingVariants) ? profile.greetingVariants : [])
+    add(item);
+  for (const item of Array.isArray(profile.quirks) ? profile.quirks : []) add(item);
+  for (const dialogue of Array.isArray(profile.exampleDialogues) ? profile.exampleDialogues : []) {
+    add(dialogue?.user);
+    add(dialogue?.assistant);
+  }
+  return total;
+}
+
+export const characterProfileSchema = characterProfileContentSchema.refine(
+  (profile) => countProfileChars(profile) <= CHARACTER_PROFILE_TOTAL_CHARS,
+  { message: `深度资料合计不能超过 ${CHARACTER_PROFILE_TOTAL_CHARS} 字符` },
+);
+export type CharacterProfile = z.infer<typeof characterProfileSchema>;
+
 export const characterCoreSchema = z.object({
   description: z.string().trim().min(1).max(20_000),
   personality: z.string().trim().max(12_000).default(""),
@@ -20,6 +69,7 @@ export const createCharacterInputSchema = z.object({
   name: z.string().trim().min(1).max(64),
   nickname: z.string().trim().min(1).max(64).optional(),
   core: characterCoreSchema,
+  profile: characterProfileSchema.nullable().optional(),
   attributeWeights: attributeWeightsSchema.optional(),
 });
 export type CreateCharacterInput = z.infer<typeof createCharacterInputSchema>;
@@ -28,6 +78,7 @@ export const characterVersionSchema = z.object({
   id: z.uuid(),
   version: z.number().int().positive(),
   core: characterCoreSchema,
+  profile: characterProfileSchema.nullable(),
   attributeWeights: attributeWeightsSchema,
   createdAt: z.iso.datetime(),
 });
@@ -51,6 +102,7 @@ export type CharacterListDto = z.infer<typeof characterListSchema>;
 
 export const updateCharacterVersionInputSchema = z.object({
   core: characterCoreSchema,
+  profile: characterProfileSchema.nullable().optional(),
   attributeWeights: attributeWeightsSchema,
 });
 export type UpdateCharacterVersionInput = z.infer<typeof updateCharacterVersionInputSchema>;

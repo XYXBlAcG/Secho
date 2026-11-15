@@ -20,19 +20,24 @@ import type {
 import { TelegramApiError } from "@secho/telegram";
 import type {
   GetUpdatesInput,
+  SendChatActionInput,
   SendMessageInput,
+  SendStickerInput,
   TelegramChat,
   TelegramMessage,
+  TelegramStickerSet,
   TelegramUpdate,
   TelegramUser,
 } from "@secho/telegram";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { StickerCatalog } from "./telegram-sticker-catalog.ts";
 import { TelegramGateway } from "./telegram-gateway.ts";
 import type { TelegramGatewayLogger, TelegramGatewaySleep } from "./telegram-gateway.ts";
 
 const TOKEN = "123456789:AAH4xKmZq3T9wYtExampleTokenValue";
 const CHAT_ID = 100200300;
 const OTHER_CHAT_ID = 100200301;
+const STICKER_PACK = "secho_emotions";
 const BIND_GUIDE_TEXT = "请在 Web 设置页生成绑定码后发送 /start 绑定码。";
 const BIND_SUCCESS_TEXT = "绑定成功，你们最近的对话已接上。直接发消息即可。";
 const BIND_INVALID_TEXT = "绑定码无效或已过期，请在 Web 设置页重新生成。";
@@ -82,6 +87,13 @@ class ScriptedTelegramClient {
   readonly getUpdatesCalls: GetUpdatesInput[] = [];
   readonly sent: SendMessageInput[] = [];
   readonly sendFailures: TelegramApiError[] = [];
+  readonly actions: SendChatActionInput[] = [];
+  readonly actionFailures: TelegramApiError[] = [];
+  readonly stickers: SendStickerInput[] = [];
+  readonly stickerFailures: TelegramApiError[] = [];
+  readonly stickerSets = new Map<string, TelegramStickerSet>();
+  readonly stickerSetCalls: string[] = [];
+  readonly stickerSetFailures: TelegramApiError[] = [];
 
   async getUpdates(input: GetUpdatesInput = {}): Promise<TelegramUpdate[]> {
     this.getUpdatesCalls.push(input);
@@ -109,6 +121,30 @@ class ScriptedTelegramClient {
       date: 0,
       chat: { id: Number(input.chatId), type: "private" },
     };
+  }
+
+  async sendChatAction(input: SendChatActionInput): Promise<void> {
+    this.actions.push(input);
+    const failure = this.actionFailures.shift();
+    if (failure !== undefined) throw failure;
+  }
+
+  async sendSticker(input: SendStickerInput): Promise<TelegramMessage> {
+    this.stickers.push(input);
+    const failure = this.stickerFailures.shift();
+    if (failure !== undefined) throw failure;
+    return {
+      message_id: this.stickers.length,
+      date: 0,
+      chat: { id: Number(input.chatId), type: "private" },
+    };
+  }
+
+  async getStickerSet(name: string): Promise<TelegramStickerSet> {
+    this.stickerSetCalls.push(name);
+    const failure = this.stickerSetFailures.shift();
+    if (failure !== undefined) throw failure;
+    return this.stickerSets.get(name) ?? { name, stickers: [] };
   }
 
   async getMe(): Promise<TelegramUser> {
@@ -387,6 +423,7 @@ function createCharacter(id: string, name: string, currentVersionId: string): Ch
         firstMessage: "",
         exampleDialogue: "",
       },
+      profile: null,
       attributeWeights: {},
       createdAt: "2026-01-01T00:00:00.000Z",
     },
@@ -470,6 +507,8 @@ interface FixtureOptions {
   stopWaitMs?: number;
   segmentDelayMs?: number;
   realClock?: boolean;
+  stickerPack?: string | null;
+  stickerCatalog?: StickerCatalog;
 }
 
 const runningGateways: TelegramGateway[] = [];
@@ -530,8 +569,10 @@ function createFixture(options: FixtureOptions = {}) {
     pollIntervalMs: options.pollIntervalMs ?? 1000,
     rateLimitMs: options.rateLimitMs ?? 2000,
     stopWaitMs: options.stopWaitMs ?? 200,
+    stickerPack: options.stickerPack ?? null,
     ...(options.outboundRetry === undefined ? {} : { outboundRetry: options.outboundRetry }),
     ...(options.segmentDelayMs === undefined ? {} : { segmentDelayMs: options.segmentDelayMs }),
+    ...(options.stickerCatalog === undefined ? {} : { stickerCatalog: options.stickerCatalog }),
   });
   runningGateways.push(gateway);
   return {
@@ -801,10 +842,10 @@ describe("TelegramGateway", () => {
     expect(fixture.client.sent.map((message) => message.text)).toEqual(["第一段。", "第二段。"]);
   });
 
-  it("cleans action, sticker and emoji markers out of every segment and logs sticker intents", async () => {
+  it("cleans action, sticker and emoji markers out of every segment without a sticker pack", async () => {
     const fixture = createFixture({ segmentDelayMs: 0 });
     linkChat(fixture);
-    const reply = "（歪头）给你<secho:sticker:happy>一个抱抱。<secho:split>晚安<secho:emoji:🌙>。";
+    const reply = "（歪头）给你<secho:sticker:开心>一个抱抱。<secho:split>晚安<secho:emoji:🌙>。";
     fixture.chat.events = [delta(reply), done(reply)];
     fixture.client.script.push([createUpdate(5, "晚安")]);
     fixture.gateway.start();
@@ -817,12 +858,244 @@ describe("TelegramGateway", () => {
       "给你一个抱抱。",
       "晚安🌙。",
     ]);
+    expect(fixture.reliability.enqueued.map((message) => message.kind)).toEqual(["text", "text"]);
+    expect(fixture.client.stickers).toEqual([]);
+    expect(fixture.client.stickerSetCalls).toEqual([]);
     expect(fixture.logger.entries).toContainEqual(
       expect.objectContaining({
         level: "debug",
-        context: { chatId: String(CHAT_ID), stickerIntents: ["happy"] },
+        context: { chatId: String(CHAT_ID), intent: "开心" },
       }),
     );
+  });
+
+  it("delivers sticker intents after text segments with the configured sticker pack", async () => {
+    const fixture = createFixture({ segmentDelayMs: 300, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    fixture.client.stickerSets.set(STICKER_PACK, {
+      name: STICKER_PACK,
+      stickers: [
+        { file_id: "sticker-happy", emoji: "😄" },
+        { file_id: "sticker-sad", emoji: "🥺" },
+      ],
+    });
+    const reply = "太好了。<secho:split>真的吗？<secho:sticker:开心>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "好消息")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.reliability.enqueued).toHaveLength(3));
+    const [first, second, sticker] = fixture.reliability.enqueued;
+    if (first === undefined || second === undefined || sticker === undefined)
+      throw new Error("缺少入队记录");
+    expect(fixture.reliability.enqueued.map((message) => message.kind)).toEqual([
+      "text",
+      "text",
+      "sticker",
+    ]);
+    expect(sticker.text).toBe("");
+    expect(sticker.stickerFileId).toBe("sticker-happy");
+    expect(second.createdAt.getTime() - first.createdAt.getTime()).toBe(300);
+    expect(sticker.createdAt.getTime() - second.createdAt.getTime()).toBe(300);
+    expect(sticker.nextAttemptAt.getTime()).toBe(sticker.createdAt.getTime());
+    expect(fixture.client.stickerSetCalls).toEqual([STICKER_PACK]);
+    await vi.waitFor(() =>
+      expect(fixture.client.stickers).toEqual([
+        { chatId: String(CHAT_ID), fileId: "sticker-happy" },
+      ]),
+    );
+  });
+
+  it("delivers the text before waiting for a slow sticker catalog", async () => {
+    let release: (fileId: string | null) => void = () => undefined;
+    const slowCatalog: StickerCatalog = {
+      resolve: () =>
+        new Promise<string | null>((resolve) => {
+          release = resolve;
+        }),
+    };
+    const fixture = createFixture({ stickerPack: STICKER_PACK, stickerCatalog: slowCatalog });
+    linkChat(fixture);
+    const reply = "先发文字<secho:sticker:开心>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "你好")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.client.sent[0]?.text).toBe("先发文字");
+    expect(fixture.client.stickers).toEqual([]);
+    release("sticker-happy");
+    await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(1));
+    expect(fixture.client.stickers[0]?.fileId).toBe("sticker-happy");
+  });
+
+  it("sends each duplicate intent once and caps stickers at two", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    fixture.client.stickerSets.set(STICKER_PACK, {
+      name: STICKER_PACK,
+      stickers: [
+        { file_id: "sticker-happy", emoji: "😄" },
+        { file_id: "sticker-sad", emoji: "🥺" },
+        { file_id: "sticker-proud", emoji: "😏" },
+      ],
+    });
+    const reply =
+      "好<secho:sticker:开心><secho:sticker:开心><secho:sticker:委屈><secho:sticker:得意>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "好消息")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(2));
+    expect(fixture.client.stickers.map((message) => message.fileId)).toEqual([
+      "sticker-happy",
+      "sticker-sad",
+    ]);
+    expect(
+      fixture.reliability.enqueued.filter((message) => message.kind === "sticker"),
+    ).toHaveLength(2);
+  });
+
+  it("skips sticker intents that are unknown or missing from the pack", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    fixture.client.stickerSets.set(STICKER_PACK, {
+      name: STICKER_PACK,
+      stickers: [{ file_id: "sticker-happy", emoji: "😄" }],
+    });
+    const reply = "哈哈<secho:sticker:不存在><secho:sticker:委屈>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "好笑")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.client.sent[0]?.text).toBe("哈哈");
+    expect(fixture.client.stickers).toEqual([]);
+    expect(fixture.reliability.enqueued.map((message) => message.kind)).toEqual(["text"]);
+    expect(fixture.client.stickerSetCalls).toEqual([STICKER_PACK]);
+    expect(fixture.logger.entries).toContainEqual(
+      expect.objectContaining({
+        level: "debug",
+        context: { chatId: String(CHAT_ID), intent: "不存在" },
+      }),
+    );
+    expect(fixture.logger.entries).toContainEqual(
+      expect.objectContaining({
+        level: "debug",
+        context: { chatId: String(CHAT_ID), intent: "委屈" },
+      }),
+    );
+  });
+
+  it("sends typing before text and never for stickers", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    fixture.client.stickerSets.set(STICKER_PACK, {
+      name: STICKER_PACK,
+      stickers: [{ file_id: "sticker-happy", emoji: "😄" }],
+    });
+    const reply = "好的<secho:sticker:开心>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "在吗")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.reliability.outbound).toHaveLength(2));
+    await vi.waitFor(() =>
+      expect(fixture.reliability.outbound.every((message) => message.status === "sent")).toBe(true),
+    );
+    expect(fixture.client.sent).toHaveLength(1);
+    expect(fixture.client.stickers).toHaveLength(1);
+    expect(fixture.client.actions).toEqual([{ chatId: String(CHAT_ID), action: "typing" }]);
+  });
+
+  it("ignores typing failures and still sends the text", async () => {
+    const fixture = createFixture();
+    fixture.client.actionFailures.push(new TelegramApiError(0, "网络请求失败"));
+    fixture.client.script.push([createUpdate(1, "/help")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.client.sent[0]?.text).toBe(HELP_TEXT);
+    expect(fixture.reliability.outbound[0]?.status).toBe("sent");
+    expect(
+      fixture.logger.entries.some(
+        (entry) => entry.level === "debug" && entry.message.includes("typing"),
+      ),
+    ).toBe(true);
+  });
+
+  it("retries a failed sticker through the outbox", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    fixture.client.stickerSets.set(STICKER_PACK, {
+      name: STICKER_PACK,
+      stickers: [{ file_id: "sticker-happy", emoji: "😄" }],
+    });
+    fixture.client.stickerFailures.push(new TelegramApiError(0, "网络请求失败"));
+    const reply = "给你<secho:sticker:开心>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "你好")], [], [], []);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.reliability.failures).toHaveLength(1));
+    expect(fixture.reliability.failures[0]?.lastError).toBe("网络请求失败");
+    expect(fixture.client.sent).toHaveLength(1);
+    const failed = fixture.reliability.outbound.find((message) => message.kind === "sticker");
+    expect(failed?.attempts).toBe(1);
+    await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(2));
+    await vi.waitFor(() =>
+      expect(
+        fixture.reliability.outbound.find((message) => message.kind === "sticker")?.status,
+      ).toBe("sent"),
+    );
+  });
+
+  it("reuses the cached sticker set across replies", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    fixture.client.stickerSets.set(STICKER_PACK, {
+      name: STICKER_PACK,
+      stickers: [{ file_id: "sticker-happy", emoji: "😄" }],
+    });
+    const reply = "好<secho:sticker:开心>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(1, "第一句"), createUpdate(2, "第二句")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(2));
+    expect(fixture.client.stickerSetCalls).toEqual([STICKER_PACK]);
+  });
+
+  it("retries a failed sticker set lookup on the next reply", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    fixture.client.stickerSets.set(STICKER_PACK, {
+      name: STICKER_PACK,
+      stickers: [{ file_id: "sticker-happy", emoji: "😄" }],
+    });
+    fixture.client.stickerSetFailures.push(new TelegramApiError(0, "网络请求失败"));
+    const reply = "好<secho:sticker:开心>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(1, "第一句"), createUpdate(2, "第二句")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(1));
+    expect(fixture.client.stickerSetCalls).toEqual([STICKER_PACK, STICKER_PACK]);
+    expect(
+      fixture.logger.entries.some(
+        (entry) => entry.level === "warn" && entry.context.pack === STICKER_PACK,
+      ),
+    ).toBe(true);
+  });
+
+  it("uses an injected sticker catalog", async () => {
+    const injectedCatalog: StickerCatalog = {
+      resolve: async (intent) => (intent === "开心" ? "injected-file" : null),
+    };
+    const fixture = createFixture({
+      segmentDelayMs: 0,
+      stickerPack: STICKER_PACK,
+      stickerCatalog: injectedCatalog,
+    });
+    linkChat(fixture);
+    const reply = "嗨<secho:sticker:开心>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "你好")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(1));
+    expect(fixture.client.stickers[0]?.fileId).toBe("injected-file");
+    expect(fixture.client.stickerSetCalls).toEqual([]);
   });
 
   it("sends a reply without split markers as a single outbox message", async () => {
@@ -1254,7 +1527,9 @@ describe("TelegramGateway", () => {
       fixture.reliability.outbound.push({
         id: `outbound-${String(index)}`,
         chatId: String(CHAT_ID),
+        kind: "text",
         text: `消息${String(index)}`,
+        stickerFileId: null,
         replyToMessageId: null,
         status: "pending",
         attempts: 0,

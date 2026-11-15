@@ -327,6 +327,91 @@ describe("attribute persona", () => {
     void originalVersionId;
   });
 
+  it("keeps the deep profile in snapshots and inherits it into new versions", async () => {
+    const cookie = await signUp("profile@example.com");
+    const profile = {
+      longDescription: "她把每本书按颜色摆回去，雨天会在门口放一把伞。",
+      speechStyle: "说话轻而慢，句尾偶尔带一个「嗯」。",
+      relationships: "与常客保持恰到好处的距离，却记得每个人喜欢的书。",
+      worldSetting: "旧城区常年下雨，书店晚上十点打烊。",
+      greetingVariants: ["欢迎光临。", "外面还在下雨吗？"],
+      quirks: ["会把客人留下的书签收进铁盒"],
+      exampleDialogues: [{ user: "今天有点累。", assistant: "那就坐一会儿吧。" }],
+      stickerPack: null,
+    };
+    const createdResponse = await fetch(`${baseUrl}/api/characters`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        name: "小满",
+        core: { description: "安静的女仆。" },
+        profile,
+      }),
+    });
+    expect(createdResponse.status).toBe(201);
+    const created = characterSchema.parse(await createdResponse.json());
+    expect(created.currentVersion.profile).toEqual(profile);
+
+    const inheritedResponse = await fetch(`${baseUrl}/api/characters/${created.id}/versions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        core: { description: "安静的女仆，记得用户说过的话。" },
+        attributeWeights: {},
+      }),
+    });
+    expect(inheritedResponse.status).toBe(201);
+    const inherited = characterSchema.parse(await inheritedResponse.json());
+    expect(inherited.currentVersion.version).toBe(2);
+    expect(inherited.currentVersion.profile).toEqual(profile);
+
+    const overriddenResponse = await fetch(`${baseUrl}/api/characters/${created.id}/versions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        core: { description: "安静的女仆，记得用户说过的话。" },
+        profile: { ...profile, speechStyle: "语速快，爱用感叹号。" },
+        attributeWeights: {},
+      }),
+    });
+    const overridden = characterSchema.parse(await overriddenResponse.json());
+    expect(overridden.currentVersion.profile?.speechStyle).toBe("语速快，爱用感叹号。");
+
+    const clearedResponse = await fetch(`${baseUrl}/api/characters/${created.id}/versions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        core: { description: "安静的女仆，记得用户说过的话。" },
+        profile: null,
+        attributeWeights: {},
+      }),
+    });
+    const cleared = characterSchema.parse(await clearedResponse.json());
+    expect(cleared.currentVersion.profile).toBeNull();
+  });
+
+  it("rejects profiles beyond the field and total limits", async () => {
+    const cookie = await signUp("profile-limits@example.com");
+    const create = (profile: Record<string, unknown>) =>
+      fetch(`${baseUrl}/api/characters`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({ name: "小满", core: { description: "设定。" }, profile }),
+      });
+
+    const fieldResponse = await create({ longDescription: "字".repeat(20_001) });
+    expect(fieldResponse.status).toBe(400);
+    expect(await fieldResponse.json()).toMatchObject({ code: "bad_request" });
+
+    const totalResponse = await create({
+      longDescription: "字".repeat(20_000),
+      worldSetting: "字".repeat(6_000),
+      greetingVariants: Array.from({ length: 5 }, () => "字".repeat(2_000)),
+    });
+    expect(totalResponse.status).toBe(400);
+    expect(await totalResponse.json()).toMatchObject({ code: "bad_request" });
+  });
+
   it("rolls back to a previous version", async () => {
     const cookie = await signUp("rollback@example.com");
     const character = await createCharacter(cookie, {
@@ -408,7 +493,7 @@ describe("attribute persona", () => {
     expect(snapshot.attributePlan?.selections.map((selection) => selection.attributeId)).toEqual(
       expect.arrayContaining(["tsundere", "silver_hair"]),
     );
-    expect(snapshot.templateVersion).toBe("chat-v6");
+    expect(snapshot.templateVersion).toBe("chat-v7");
     expect(snapshot.tokenCounts.prompt).toBeGreaterThan(0);
     expect(snapshot.hash).toHaveLength(16);
   });
@@ -936,6 +1021,66 @@ describe("character card import and export", () => {
     expect(v3.data.group_only_greetings).toEqual([]);
   });
 
+  it("round trips the secho.profile extension through import and export", async () => {
+    const cookie = await signUp("import-profile@example.com");
+    const profile = {
+      longDescription: "她在旧城区的深夜书店工作，习惯把每本书按颜色摆回去。",
+      speechStyle: "说话轻而慢，句尾偶尔带一个「嗯」。",
+      relationships: "与常客保持恰到好处的距离。",
+      worldSetting: "旧城区常年下雨。",
+      greetingVariants: ["欢迎光临。"],
+      quirks: ["会把客人留下的书签收进铁盒"],
+      exampleDialogues: [{ user: "今天有点累。", assistant: "那就坐一会儿吧。" }],
+      stickerPack: "secho_books",
+    };
+    const card = {
+      ...cardFixture,
+      data: {
+        ...cardFixture.data,
+        extensions: { source: "n4", secho: { profile } },
+      },
+    };
+    const imported = await fetch(`${baseUrl}/api/characters/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ kind: "json", card }),
+    });
+    expect(imported.status).toBe(201);
+    const result = characterCardImportResultSchema.parse(await imported.json());
+    expect(result.character.currentVersion.profile).toEqual(profile);
+
+    const versioned = await fetch(`${baseUrl}/api/characters/${result.character.id}/versions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        core: result.character.currentVersion.core,
+        attributeWeights: {},
+      }),
+    });
+    expect(versioned.status).toBe(201);
+
+    for (const format of ["v2", "v3"] as const) {
+      const response = await fetch(
+        `${baseUrl}/api/characters/${result.character.id}/export?format=${format}`,
+        { headers: { cookie } },
+      );
+      expect(response.status).toBe(200);
+      const exported = characterCardExportFileSchema.parse(await response.json());
+      expect(exported.data.extensions).toEqual({
+        source: "n4",
+        secho: { profile },
+      });
+      const reimported = await fetch(`${baseUrl}/api/characters/import`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({ kind: "json", card: exported }),
+      });
+      expect(reimported.status).toBe(201);
+      const reparsed = characterCardImportResultSchema.parse(await reimported.json());
+      expect(reparsed.character.currentVersion.profile).toEqual(profile);
+    }
+  });
+
   it("imports character book entries as lore entries", async () => {
     const cookie = await signUp("import-lore@example.com");
     const cardWithBook = {
@@ -1050,6 +1195,7 @@ describe("built-in character presets", () => {
     expect(character.name).toBe(banamiPreset.name);
     expect(character.nickname).toBe(banamiPreset.nickname);
     expect(character.currentVersion.core).toEqual(banamiPreset.core);
+    expect(character.currentVersion.profile).toEqual(banamiPreset.profile);
     expect(character.currentVersion.attributeWeights).toEqual(banamiPreset.attributeWeights);
     const stored = await context.database.pool.query<{ source_card: Record<string, unknown> }>(
       "select source_card from character_versions where id = $1",

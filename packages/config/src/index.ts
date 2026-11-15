@@ -44,6 +44,7 @@ const envSchema = z.object({
   WEB_DIST_DIR: optionalText,
   APP_ENCRYPTION_KEY: optionalText,
   TELEGRAM_POLLING_ENABLED: booleanText(true),
+  TELEGRAM_STICKER_PACK: optionalText,
   ADMIN_EMAILS: z.string().default(""),
   LLM_ALLOW_PRIVATE_BASE_URLS: booleanText(false),
   EMBEDDING_BASE_URL: optionalText,
@@ -80,6 +81,7 @@ export interface AppConfig {
   webDistDir: string | null;
   appEncryptionKey: string | null;
   telegramPollingEnabled: boolean;
+  telegramStickerPack: string | null;
   adminEmails: string[];
   llmAllowPrivateBaseUrls: boolean;
   embedding: {
@@ -185,6 +187,7 @@ export function parseConfig(environment: NodeJS.ProcessEnv): AppConfig {
     webDistDir: env.WEB_DIST_DIR ?? null,
     appEncryptionKey: env.APP_ENCRYPTION_KEY ?? null,
     telegramPollingEnabled: env.TELEGRAM_POLLING_ENABLED,
+    telegramStickerPack: env.TELEGRAM_STICKER_PACK ?? null,
     adminEmails,
     llmAllowPrivateBaseUrls: env.LLM_ALLOW_PRIVATE_BASE_URLS,
     embedding: embeddingConfigured

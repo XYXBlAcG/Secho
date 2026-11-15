@@ -46,6 +46,7 @@ async function createCharacter(ownerId: string): Promise<string> {
     nickname: null,
     versionId: randomUUID(),
     core,
+    profile: null,
     attributeWeights: {},
     sourceCard: {},
     loreEntries: [],

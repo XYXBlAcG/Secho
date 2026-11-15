@@ -11,7 +11,9 @@ function toOutbound(row: typeof telegramOutboundMessages.$inferSelect): Telegram
   return {
     id: row.id,
     chatId: String(row.chatId),
+    kind: row.kind,
     text: row.text,
+    stickerFileId: row.stickerFileId,
     replyToMessageId: row.replyToMessageId === null ? null : String(row.replyToMessageId),
     status: row.status,
     attempts: row.attempts,
@@ -61,7 +63,9 @@ export class PostgresTelegramGatewayRepository implements TelegramGatewayReposit
     await this.db.insert(telegramOutboundMessages).values({
       id: message.id,
       chatId: Number(message.chatId),
+      kind: message.kind,
       text: message.text,
+      stickerFileId: message.stickerFileId,
       replyToMessageId: message.replyToMessageId === null ? null : Number(message.replyToMessageId),
       nextAttemptAt: message.nextAttemptAt,
       createdAt: message.createdAt,

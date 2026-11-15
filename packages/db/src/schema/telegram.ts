@@ -63,7 +63,11 @@ export const telegramOutboundMessages = pgTable(
   {
     id: uuid("id").primaryKey(),
     chatId: bigint("chat_id", { mode: "number" }).notNull(),
+    kind: text("kind", { enum: ["text", "sticker"] })
+      .default("text")
+      .notNull(),
     text: text("text").notNull(),
+    stickerFileId: text("sticker_file_id"),
     replyToMessageId: bigint("reply_to_message_id", { mode: "number" }),
     status: text("status", { enum: ["pending", "sent", "failed"] })
       .default("pending")

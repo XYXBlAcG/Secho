@@ -132,6 +132,7 @@ function createCharacterRecord(profile: Profile): CharacterRecord {
       firstMessage: "",
       exampleDialogue: "",
     },
+    profile: null,
     attributeWeights: profile.weights,
     sourceCard: {},
     createdAt: new Date("2026-11-14T00:00:00.000Z"),

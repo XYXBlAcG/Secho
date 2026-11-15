@@ -6,6 +6,7 @@ import type {
   TraitSignalKind,
   AttributeWeights,
   CharacterCore,
+  CharacterProfile,
   MemoryKind,
   MemoryScope,
   MemorySensitivity,
@@ -21,6 +22,7 @@ export type MessageSenderType = "user" | "character" | "system";
 
 export interface CharacterVersionSnapshot {
   core: CharacterCore;
+  profile: CharacterProfile | null;
   attributeWeights: AttributeWeights;
   sourceCard: Record<string, unknown>;
   loreEntries: LoreEntryDraft[];
@@ -31,6 +33,7 @@ export interface CharacterVersion {
   characterId: string;
   version: number;
   core: CharacterCore;
+  profile: CharacterProfile | null;
   attributeWeights: AttributeWeights;
   sourceCard: Record<string, unknown>;
   createdAt: Date;
@@ -75,6 +78,7 @@ export interface CharacterPreset {
   tags: string[];
   defaultAddress: string | null;
   core: CharacterCore;
+  profile?: CharacterProfile | null;
   attributeWeights: AttributeWeights;
 }
 
@@ -341,11 +345,14 @@ export interface MemoryExtractionRun {
 }
 
 export type TelegramOutboundStatus = "pending" | "sent" | "failed";
+export type TelegramOutboundKind = "text" | "sticker";
 
 export interface TelegramOutboundMessage {
   id: string;
   chatId: string;
+  kind: TelegramOutboundKind;
   text: string;
+  stickerFileId: string | null;
   replyToMessageId: string | null;
   status: TelegramOutboundStatus;
   attempts: number;

@@ -43,6 +43,7 @@ function character(id: string, name: string): CharacterDto {
         firstMessage: "",
         exampleDialogue: "",
       },
+      profile: null,
       attributeWeights: {},
       createdAt: BASE_ISO,
     },

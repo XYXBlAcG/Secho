@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { curatedAttributes } from "@secho/attributes";
-import type { AttributeDefinition } from "@secho/contracts";
+import type { AttributeDefinition, CharacterProfile } from "@secho/contracts";
 import type { CharacterRecord, CharacterVersion, Message, MessageSenderType } from "@secho/core";
 import type { PromptComposeInput } from "@secho/core";
 import { ChatPromptComposer } from "./composer.ts";
@@ -20,6 +20,7 @@ interface CharacterOverrides {
   personality?: string;
   scenario?: string;
   exampleDialogue?: string;
+  profile?: CharacterProfile | null;
 }
 
 function createCharacter(overrides: CharacterOverrides = {}): CharacterRecord {
@@ -34,6 +35,7 @@ function createCharacter(overrides: CharacterOverrides = {}): CharacterRecord {
       firstMessage: "",
       exampleDialogue: overrides.exampleDialogue ?? EXAMPLE_DIALOGUE,
     },
+    profile: overrides.profile ?? null,
     attributeWeights: {},
     sourceCard: {},
     createdAt: CREATED_AT,
@@ -86,8 +88,8 @@ describe("ChatPromptComposer", () => {
     const composer = new ChatPromptComposer();
     const result = composer.compose(createInput());
 
-    expect(composer.templateVersion).toBe("chat-v6");
-    expect(result.templateVersion).toBe("chat-v6");
+    expect(composer.templateVersion).toBe("chat-v7");
+    expect(result.templateVersion).toBe("chat-v7");
     expect(result.plan).toMatchObject({
       model: "test-model",
       contextWindow: 32768,
@@ -411,6 +413,138 @@ describe("ChatPromptComposer", () => {
   it("omits the lore section when nothing matches", () => {
     const result = new ChatPromptComposer().compose(createInput());
     expect(result.plan.sections.map((section) => section.id)).not.toContain("lore");
+  });
+
+  it("renders a deep profile section with fixed budget and field order", () => {
+    const profile: CharacterProfile = {
+      longDescription: "她在旧城区的深夜书店工作，习惯把每本书按颜色摆回去。",
+      speechStyle: "说话轻而慢，句尾偶尔带一个「嗯」。",
+      relationships: "对常客保持距离，却记得每个人喜欢的书。",
+      worldSetting: "旧城区常年下雨，书店晚上十点打烊。",
+      greetingVariants: ["开场白一", "开场白二"],
+      quirks: ["会把客人留下的书签收进铁盒", "下雨天在门口放一把伞"],
+      exampleDialogues: [{ user: "示例用户台词", assistant: "示例助手台词" }],
+      stickerPack: "secho_books",
+    };
+    const result = new ChatPromptComposer().compose(
+      createInput({ character: createCharacter({ profile }) }),
+    );
+    const section = result.plan.sections.find((item) => item.id === "character_profile");
+
+    expect(section).toMatchObject({
+      priority: 72,
+      minTokens: 60,
+      maxTokens: 2000,
+      trim: "drop",
+      included: true,
+    });
+    expect(section?.content).toBe(
+      [
+        "深度角色资料（作为背景自然融入表演，不要直接复述或宣布设定）：",
+        "【深度设定】她在旧城区的深夜书店工作，习惯把每本书按颜色摆回去。",
+        "【语言风格】说话轻而慢，句尾偶尔带一个「嗯」。",
+        "【关系】对常客保持距离，却记得每个人喜欢的书。",
+        "【世界观】旧城区常年下雨，书店晚上十点打烊。",
+        "【小习惯】",
+        "- 会把客人留下的书签收进铁盒",
+        "- 下雨天在门口放一把伞",
+      ].join("\n"),
+    );
+    expect(result.system).toContain("【世界观】旧城区常年下雨");
+    expect(result.system).not.toContain("开场白一");
+    expect(result.system).not.toContain("示例用户台词");
+  });
+
+  it("orders the deep profile below adaptive state and above memories and lore", () => {
+    const profile: CharacterProfile = {
+      speechStyle: "说话轻而慢。",
+      greetingVariants: [],
+      quirks: [],
+      exampleDialogues: [],
+    };
+    const loreEntries = [
+      {
+        id: "lore-bookstore",
+        characterVersionId: "version-1",
+        keys: ["书店"],
+        secondaryKeys: [],
+        content: "书店在旧城区，晚上十点打烊。",
+        enabled: true,
+        constant: false,
+        selective: false,
+        insertionOrder: 0,
+        position: "before_char" as const,
+        caseSensitive: false,
+        name: "书店",
+      },
+    ];
+    const memory = {
+      id: "memory-1",
+      userId: "owner-1",
+      characterId: "character-1",
+      conversationId: null,
+      scope: "character_user" as const,
+      kind: "preference" as const,
+      content: "对方喜欢在晚上喝热牛奶。",
+      importance: 7,
+      confidence: 0.8,
+      sensitivity: "normal" as const,
+      status: "active" as const,
+      sourceMessageIds: [],
+      extractorVersion: "test",
+      dedupeKey: "key",
+      embedding: null,
+      createdAt: CREATED_AT,
+      updatedAt: CREATED_AT,
+      lastAccessedAt: null,
+    };
+    const result = new ChatPromptComposer().compose(
+      createInput({
+        character: createCharacter({ profile }),
+        relationship: {
+          userId: "owner-1",
+          characterId: "character-1",
+          familiarity: 10,
+          trust: 10,
+          affection: 10,
+          tension: 0,
+          stage: "familiar",
+          intent: "friend",
+          interactionCount: 12,
+          lastInteractionAt: CREATED_AT,
+          createdAt: CREATED_AT,
+          updatedAt: CREATED_AT,
+        },
+        attributeAdaptations: { tsundere: 5 },
+        memories: [memory],
+        loreEntries,
+        currentMessage: createMessage("user", "今晚去书店坐坐吧。"),
+      }),
+    );
+    const priorities = Object.fromEntries(
+      result.plan.sections.map((section) => [section.id, section.priority]),
+    );
+
+    expect(priorities["character_profile"]).toBe(72);
+    expect(priorities["adaptive_state"]).toBeGreaterThan(priorities["character_profile"] ?? 0);
+    expect(priorities["character_profile"]).toBeGreaterThan(priorities["memories"] ?? 0);
+    expect(priorities["character_profile"]).toBeGreaterThan(priorities["lore"] ?? 0);
+    expect(result.system).toContain("【语言风格】说话轻而慢。");
+  });
+
+  it("omits the profile section for characters without deep data", () => {
+    expect(
+      new ChatPromptComposer().compose(createInput()).plan.sections.map((section) => section.id),
+    ).not.toContain("character_profile");
+    const emptyProfile: CharacterProfile = {
+      greetingVariants: ["不应渲染"],
+      quirks: [],
+      exampleDialogues: [],
+    };
+    const result = new ChatPromptComposer().compose(
+      createInput({ character: createCharacter({ profile: emptyProfile }) }),
+    );
+    expect(result.plan.sections.map((section) => section.id)).not.toContain("character_profile");
   });
 
   it("renders the configured user address in a dedicated section", () => {

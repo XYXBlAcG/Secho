@@ -18,6 +18,7 @@ describe("parseConfig", () => {
       llm: { provider: "fake", model: "deepseek-chat", contextWindow: 32768 },
       webDistDir: null,
       telegramPollingEnabled: true,
+      telegramStickerPack: null,
       adminEmails: [],
       llmAllowPrivateBaseUrls: false,
     });
@@ -34,6 +35,14 @@ describe("parseConfig", () => {
       true,
     );
     expect(() => parseConfig({ ...baseEnv, TELEGRAM_POLLING_ENABLED: "yes" })).toThrow(ConfigError);
+  });
+
+  it("parses the optional Telegram sticker pack", () => {
+    expect(
+      parseConfig({ ...baseEnv, TELEGRAM_STICKER_PACK: "secho_emotions" }).telegramStickerPack,
+    ).toBe("secho_emotions");
+    expect(parseConfig({ ...baseEnv, TELEGRAM_STICKER_PACK: "  " }).telegramStickerPack).toBeNull();
+    expect(parseConfig({ ...baseEnv }).telegramStickerPack).toBeNull();
   });
 
   it("parses comma separated origins and numeric overrides", () => {

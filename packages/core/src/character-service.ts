@@ -5,6 +5,7 @@ import type {
   CharacterCardExportFormat,
   CharacterCore,
   CharacterDto,
+  CharacterProfile,
   CharacterVersionDto,
   CreateCharacterInput,
   SaveCharacterAddressInput,
@@ -44,6 +45,7 @@ export class CharacterService {
       name: string;
       nickname: string | null;
       core: CharacterCore;
+      profile: CharacterProfile | null;
       attributeWeights: AttributeWeights;
       sourceCard: Record<string, unknown>;
       loreEntries: ParsedLoreEntry[];
@@ -56,6 +58,7 @@ export class CharacterService {
       nickname: input.nickname,
       versionId: this.deps.ids.next(),
       core: input.core,
+      profile: input.profile,
       attributeWeights: input.attributeWeights,
       sourceCard: input.sourceCard,
       loreEntries: input.loreEntries.map((entry) => ({ ...entry, id: this.deps.ids.next() })),
@@ -69,6 +72,7 @@ export class CharacterService {
       name: input.name,
       nickname: input.nickname ?? null,
       core: input.core,
+      profile: input.profile ?? null,
       attributeWeights: input.attributeWeights ?? {},
       sourceCard: {},
       loreEntries: [],
@@ -80,6 +84,7 @@ export class CharacterService {
       name: preset.name,
       nickname: preset.nickname,
       core: preset.core,
+      profile: preset.profile ?? null,
       attributeWeights: preset.attributeWeights,
       sourceCard: { preset: preset.id },
       loreEntries: [],
@@ -108,6 +113,7 @@ export class CharacterService {
       characterId,
       versionId: this.deps.ids.next(),
       core: input.core,
+      profile: input.profile === undefined ? sourceVersion.profile : structuredClone(input.profile),
       attributeWeights: input.attributeWeights,
       sourceCard: structuredClone(sourceVersion.sourceCard),
       loreEntries: structuredClone(sourceLore).map((entry) => ({
@@ -160,6 +166,7 @@ export class CharacterService {
       name: card.name,
       nickname: card.nickname,
       core: card.core,
+      profile: card.profile,
       attributeWeights: {},
       sourceCard: card.sourceCard,
       loreEntries: card.loreEntries,

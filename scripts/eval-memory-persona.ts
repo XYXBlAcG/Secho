@@ -141,6 +141,7 @@ async function main(): Promise<void> {
         nickname: null,
         versionId: ids.next(),
         core,
+        profile: null,
         attributeWeights,
         sourceCard: {},
         loreEntries: [],

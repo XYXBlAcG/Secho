@@ -323,26 +323,38 @@ describe("extractCharacterCardJsonFromPng", () => {
   });
 });
 
-describe("exportCharacterCard", () => {
-  const character: CharacterRecord = {
-    id: "character-1",
-    ownerId: "owner-1",
-    name: "沈见微",
-    nickname: "小满",
-    visibility: "private",
-    currentVersionId: "version-2",
-    currentVersion: {
-      id: "version-2",
-      characterId: "character-1",
-      version: 2,
-      core,
-      attributeWeights: {},
-      sourceCard: { data: { extensions: { custom: true }, creator: "tester" } },
-      createdAt: new Date("2026-11-14T00:00:00.000Z"),
-    },
+const character: CharacterRecord = {
+  id: "character-1",
+  ownerId: "owner-1",
+  name: "沈见微",
+  nickname: "小满",
+  visibility: "private",
+  currentVersionId: "version-2",
+  currentVersion: {
+    id: "version-2",
+    characterId: "character-1",
+    version: 2,
+    core,
+    profile: null,
+    attributeWeights: {},
+    sourceCard: { data: { extensions: { custom: true }, creator: "tester" } },
     createdAt: new Date("2026-11-14T00:00:00.000Z"),
-  };
+  },
+  createdAt: new Date("2026-11-14T00:00:00.000Z"),
+};
 
+const PROFILE = {
+  longDescription: "她在旧城区的深夜书店工作，习惯把每本书按颜色摆回去。",
+  speechStyle: "说话轻而慢，句尾偶尔带一个「嗯」。",
+  relationships: "对常客保持恰到好处的距离，却记得每个人喜欢的书。",
+  worldSetting: "旧城区常年下雨，书店晚上十点打烊。",
+  greetingVariants: ["欢迎光临。", "外面还在下雨吗？"],
+  quirks: ["会把客人留下的书签收进铁盒"],
+  exampleDialogues: [{ user: "今天有点累。", assistant: "那就坐一会儿吧，水在那边。" }],
+  stickerPack: null,
+};
+
+describe("exportCharacterCard", () => {
   it("exports a V2 card for the current version", () => {
     const exported = exportCharacterCard({
       character,
@@ -385,6 +397,91 @@ describe("exportCharacterCard", () => {
     const parsed = parseCharacterCard(exported);
     expect(parsed.name).toBe("沈见微");
     expect(parsed.core).toEqual(core);
+  });
+});
+
+describe("secho.profile extension", () => {
+  it("imports a profile from data.extensions.secho.profile", () => {
+    const parsed = parseCharacterCard({
+      spec: "chara_card_v3",
+      data: {
+        ...cardV3.data,
+        extensions: { custom: true, secho: { profile: PROFILE } },
+      },
+    });
+    expect(parsed.profile).toEqual(PROFILE);
+    expect(parsed.warnings.join("")).not.toContain("profile");
+  });
+
+  it("imports a profile from data.secho.profile", () => {
+    const parsed = parseCharacterCard({
+      spec: "chara_card_v2",
+      data: { ...cardV2.data, secho: { profile: PROFILE } },
+    });
+    expect(parsed.profile).toEqual(PROFILE);
+  });
+
+  it("ignores an invalid profile with a warning", () => {
+    const parsed = parseCharacterCard({
+      spec: "chara_card_v3",
+      data: {
+        ...cardV3.data,
+        extensions: { secho: { profile: { longDescription: "字".repeat(20_001) } } },
+      },
+    });
+    expect(parsed.profile).toBeNull();
+    expect(parsed.warnings.join("")).toContain("secho.profile");
+  });
+
+  it("normalizes an empty profile to null", () => {
+    const parsed = parseCharacterCard({
+      spec: "chara_card_v3",
+      data: { ...cardV3.data, extensions: { secho: { profile: {} } } },
+    });
+    expect(parsed.profile).toBeNull();
+  });
+
+  it("exports the profile in data.extensions.secho.profile", () => {
+    const versioned = {
+      ...character,
+      currentVersion: { ...character.currentVersion, profile: PROFILE },
+    };
+    const exported = exportCharacterCard({
+      character: versioned,
+      version: versioned.currentVersion,
+      format: "v3",
+    });
+    expect(exported.data.extensions).toEqual({
+      custom: true,
+      secho: { profile: PROFILE },
+    });
+    const parsed = parseCharacterCard(exported);
+    expect(parsed.profile).toEqual(PROFILE);
+  });
+
+  it("keeps unrelated extensions and drops a stale profile when the version has none", () => {
+    const versioned = {
+      ...character,
+      currentVersion: {
+        ...character.currentVersion,
+        profile: null,
+        sourceCard: {
+          data: {
+            extensions: { custom: true, secho: { profile: PROFILE, stickers: ["开心"] } },
+            creator: "tester",
+          },
+        },
+      },
+    };
+    const exported = exportCharacterCard({
+      character: versioned,
+      version: versioned.currentVersion,
+      format: "v2",
+    });
+    expect(exported.data.extensions).toEqual({
+      custom: true,
+      secho: { stickers: ["开心"] },
+    });
   });
 });
 
