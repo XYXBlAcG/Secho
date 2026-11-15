@@ -22,6 +22,10 @@ import {
 } from "./relationship-state.ts";
 import type { CompiledPrompt, ServiceDependencies } from "./ports.ts";
 
+export type ChatChannel = "web" | "telegram";
+
+const TURN_LOCK_TTL_MS = 120_000;
+
 interface GenerateReplyInput {
   ownerId: string;
   conversation: Conversation;
@@ -42,43 +46,50 @@ export class ChatService {
     ownerId: string;
     conversationId: string;
     content: string;
+    channel?: ChatChannel;
     signal?: AbortSignal;
   }): AsyncIterable<ChatStreamEvent> {
     const { conversation, character } = await this.requireConversation(
       input.ownerId,
       input.conversationId,
     );
-    const history = await this.deps.repositories.messages.listPathTo(
-      conversation.activeLeafMessageId,
-    );
-    const userMessage: Message = {
-      id: this.deps.ids.next(),
-      conversationId: conversation.id,
-      parentId: conversation.activeLeafMessageId,
-      senderType: "user",
-      senderId: input.ownerId,
-      content: input.content,
-      promptSnapshotId: null,
-      createdAt: this.deps.clock.now(),
-    };
-    await this.deps.unitOfWork.run(async (repositories) => {
-      await repositories.messages.insert(userMessage);
-      await repositories.conversations.setActiveLeaf(conversation.id, userMessage.id);
-    });
-    yield* this.generateReply({
-      ownerId: input.ownerId,
-      conversation,
-      character,
-      history,
-      currentMessage: userMessage,
-      signal: input.signal,
-    });
+    const lockToken = await this.acquireTurn(conversation.id, input.channel);
+    try {
+      const history = await this.deps.repositories.messages.listPathTo(
+        conversation.activeLeafMessageId,
+      );
+      const userMessage: Message = {
+        id: this.deps.ids.next(),
+        conversationId: conversation.id,
+        parentId: conversation.activeLeafMessageId,
+        senderType: "user",
+        senderId: input.ownerId,
+        content: input.content,
+        promptSnapshotId: null,
+        createdAt: this.deps.clock.now(),
+      };
+      await this.deps.unitOfWork.run(async (repositories) => {
+        await repositories.messages.insert(userMessage);
+        await repositories.conversations.setActiveLeaf(conversation.id, userMessage.id);
+      });
+      yield* this.generateReply({
+        ownerId: input.ownerId,
+        conversation,
+        character,
+        history,
+        currentMessage: userMessage,
+        signal: input.signal,
+      });
+    } finally {
+      await this.deps.turnLock.release(conversation.id, lockToken);
+    }
   }
 
   async *regenerate(input: {
     ownerId: string;
     conversationId: string;
     messageId: string;
+    channel?: ChatChannel;
     signal?: AbortSignal;
   }): AsyncIterable<ChatStreamEvent> {
     const { conversation, character } = await this.requireConversation(
@@ -96,14 +107,33 @@ export class ChatService {
     if (!userMessage || userMessage.senderType !== "user")
       throw new ChatServiceError("regenerate_target_invalid", "目标消息缺少用户输入");
     const history = await this.deps.repositories.messages.listPathTo(userMessage.parentId);
-    yield* this.generateReply({
-      ownerId: input.ownerId,
-      conversation,
-      character,
-      history,
-      currentMessage: userMessage,
-      signal: input.signal,
+    const lockToken = await this.acquireTurn(conversation.id, input.channel);
+    try {
+      yield* this.generateReply({
+        ownerId: input.ownerId,
+        conversation,
+        character,
+        history,
+        currentMessage: userMessage,
+        signal: input.signal,
+      });
+    } finally {
+      await this.deps.turnLock.release(conversation.id, lockToken);
+    }
+  }
+
+  private async acquireTurn(
+    conversationId: string,
+    channel: ChatChannel | undefined,
+  ): Promise<string> {
+    const token = await this.deps.turnLock.acquire({
+      conversationId,
+      holder: channel ?? "web",
+      now: this.deps.clock.now(),
+      ttlMs: TURN_LOCK_TTL_MS,
     });
+    if (token === null) throw new ChatServiceError("conversation_busy", "对方正在回复，请稍候");
+    return token;
   }
 
   private async requireConversation(

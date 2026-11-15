@@ -1,6 +1,7 @@
 export type ChatServiceErrorCode =
   | "character_not_found"
   | "conversation_not_found"
+  | "conversation_busy"
   | "regenerate_target_invalid"
   | "version_not_found"
   | "snapshot_not_found"

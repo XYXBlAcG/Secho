@@ -20,8 +20,8 @@ export class HttpError extends Error {
   }
 }
 
-function chatServiceErrorStatus(code: ChatServiceError["code"]): number {
-  switch (code) {
+function toChatServiceApiError(error: ChatServiceError): { status: number; body: ApiError } {
+  switch (error.code) {
     case "character_not_found":
     case "conversation_not_found":
     case "version_not_found":
@@ -30,26 +30,21 @@ function chatServiceErrorStatus(code: ChatServiceError["code"]): number {
     case "memory_not_found":
     case "invalid_bind_code":
     case "link_not_found":
-      return 404;
+      return { status: 404, body: { code: "not_found", message: error.message } };
+    case "conversation_busy":
+      return { status: 409, body: { code: "conversation_busy", message: error.message } };
     case "regenerate_target_invalid":
     case "context_budget_exceeded":
     case "telegram_not_configured":
     case "chat_already_linked":
-      return 400;
+      return { status: 400, body: { code: "bad_request", message: error.message } };
   }
 }
 
 export function toApiError(error: unknown): { status: number; body: ApiError } {
   if (error instanceof HttpError)
     return { status: error.status, body: { code: error.code, message: error.message } };
-  if (error instanceof ChatServiceError)
-    return {
-      status: chatServiceErrorStatus(error.code),
-      body: {
-        code: chatServiceErrorStatus(error.code) === 404 ? "not_found" : "bad_request",
-        message: error.message,
-      },
-    };
+  if (error instanceof ChatServiceError) return toChatServiceApiError(error);
   if (error instanceof LlmSettingsError) {
     const status = error.code === "settings_unavailable" ? 409 : 400;
     return {

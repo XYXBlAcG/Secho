@@ -1,10 +1,14 @@
-import type { ChatStreamEvent } from "@secho/contracts";
+import type { CharacterDto, ChatStreamEvent } from "@secho/contracts";
 import { ChatServiceError } from "@secho/core";
 import type {
+  CharacterService,
   ChatService,
   ConversationRepository,
+  ConversationService,
+  ConversationWithLastMessage,
   IdGenerator,
   TelegramGatewayRepository,
+  TelegramLink,
   TelegramLinkService,
   TelegramOutboundMessage,
 } from "@secho/core";
@@ -27,14 +31,57 @@ const MAX_CHAT_QUEUE_PENDING = 5;
 const DEFAULT_STOP_WAIT_MS = 5000;
 const UNKNOWN_CHAT_ID = "0";
 const DEFAULT_OUTBOUND_RETRY_DELAYS_MS = [4000, 8000, 16_000, 32_000, 60_000];
+const PREVIEW_CODE_UNITS = 20;
 
 const BIND_GUIDE_TEXT = "请在 Web 设置页生成绑定码后发送 /start 绑定码。";
 const BIND_SUCCESS_TEXT = "绑定成功，你们最近的对话已接上。直接发消息即可。";
 const BIND_INVALID_TEXT = "绑定码无效或已过期，请在 Web 设置页重新生成。";
-const HELP_TEXT = "发送文字即可和角色聊天；/unbind 解除绑定。";
+const HELP_TEXT = [
+  "发送文字即可和当前角色聊天。",
+  "/characters 查看角色列表",
+  "/chat 查看最近会话，/chat <序号> 切换会话",
+  "/new <序号> 和指定角色开始新对话",
+  "/who 查看当前聊天的角色",
+  "/unbind 解除绑定",
+].join("\n");
 const UNBIND_SUCCESS_TEXT = "已解除绑定。";
-const NO_CONVERSATION_TEXT = "先在 Web 创建角色并开始对话。";
+const NO_CHARACTERS_TEXT = "还没有角色，先到 Web 角色页创建角色。";
+const NO_CONVERSATION_TEXT = "还没有会话，先用 /new <角色序号> 开始新对话。";
+const NO_ACTIVE_CONVERSATION_TEXT = "当前没有选中的会话，发送 /chat 查看最近会话。";
+const UNKNOWN_COMMAND_TEXT = "未知命令，发送 /help 查看可用命令。";
+const CHAT_USAGE_TEXT = "用法：/chat 查看最近会话，/chat <序号> 切换会话。";
+const CHAT_RANGE_TEXT = "会话序号超出范围，发送 /chat 查看最近会话。";
+const NEW_USAGE_TEXT = "用法：/new <角色序号>，发送 /characters 查看角色列表。";
+const NEW_RANGE_TEXT = "角色序号超出范围，发送 /characters 查看角色列表。";
+const CHARACTERS_TITLE = "角色列表：";
+const CHAT_TITLE = "最近会话：";
+const ACTIVE_CONVERSATION_MARKER = " ← 当前会话";
+const EMPTY_PREVIEW_TEXT = "还没有消息";
+const UNKNOWN_CHARACTER_NAME = "未知角色";
 const BACKLOG_TEXT = "消息有点多，我慢慢来，你先等我一下";
+const BUSY_TEXT = "对方正在回复，请稍候";
+
+function parseSequence(value: string | undefined): number | null {
+  if (value === undefined || !/^\d+$/.test(value)) return null;
+  const sequence = Number(value);
+  return sequence > 0 ? sequence : null;
+}
+
+function conversationPreview(conversation: ConversationWithLastMessage): string {
+  const preview = conversation.lastMessage?.preview.trim() ?? "";
+  if (preview.length === 0) return EMPTY_PREVIEW_TEXT;
+  const truncated = preview.slice(0, PREVIEW_CODE_UNITS);
+  return preview.length > PREVIEW_CODE_UNITS ? `${truncated}…` : truncated;
+}
+
+function characterName(
+  characters: readonly CharacterDto[],
+  characterId: string,
+  fallback: string | null,
+): string {
+  const character = characters.find((entry) => entry.id === characterId);
+  return character?.name ?? fallback ?? UNKNOWN_CHARACTER_NAME;
+}
 
 export interface TelegramGatewayLogger {
   debug(context: Record<string, unknown>, message: string): void;
@@ -46,7 +93,12 @@ export type TelegramGatewaySleep = (milliseconds: number, signal: AbortSignal) =
 
 export interface TelegramGatewayOptions {
   getToken: () => Promise<string | null>;
-  linkService: Pick<TelegramLinkService, "redeem" | "findByChatId" | "revoke">;
+  linkService: Pick<
+    TelegramLinkService,
+    "redeem" | "findByChatId" | "revoke" | "setActiveConversation"
+  >;
+  characterService: Pick<CharacterService, "list">;
+  conversationService: Pick<ConversationService, "create">;
   chat: Pick<ChatService, "send">;
   conversations: Pick<ConversationRepository, "listByOwnerWithPreview">;
   reliability: TelegramGatewayRepository;
@@ -85,7 +137,12 @@ function abortableSleep(milliseconds: number, signal: AbortSignal): Promise<void
 
 export class TelegramGateway {
   private readonly getToken: () => Promise<string | null>;
-  private readonly linkService: Pick<TelegramLinkService, "redeem" | "findByChatId" | "revoke">;
+  private readonly linkService: Pick<
+    TelegramLinkService,
+    "redeem" | "findByChatId" | "revoke" | "setActiveConversation"
+  >;
+  private readonly characterService: Pick<CharacterService, "list">;
+  private readonly conversationService: Pick<ConversationService, "create">;
   private readonly chat: Pick<ChatService, "send">;
   private readonly conversations: Pick<ConversationRepository, "listByOwnerWithPreview">;
   private readonly reliability: TelegramGatewayRepository;
@@ -114,6 +171,8 @@ export class TelegramGateway {
   constructor(options: TelegramGatewayOptions) {
     this.getToken = options.getToken;
     this.linkService = options.linkService;
+    this.characterService = options.characterService;
+    this.conversationService = options.conversationService;
     this.chat = options.chat;
     this.conversations = options.conversations;
     this.reliability = options.reliability;
@@ -346,7 +405,20 @@ export class TelegramGateway {
       case "unbind":
         await this.handleUnbind(client, message);
         return;
+      case "characters":
+        await this.handleCharacters(client, message);
+        return;
+      case "chat":
+        await this.handleChatCommand(client, message, args);
+        return;
+      case "new":
+        await this.handleNewConversation(client, message, args);
+        return;
+      case "who":
+        await this.handleWho(client, message);
+        return;
       default:
+        await this.sendText(client, chatId, UNKNOWN_COMMAND_TEXT);
         return;
     }
   }
@@ -374,13 +446,159 @@ export class TelegramGateway {
 
   private async handleUnbind(client: TelegramClient, message: TelegramMessage): Promise<void> {
     const chatId = String(message.chat.id);
+    const link = await this.requireLink(client, chatId);
+    if (link === null) return;
+    await this.linkService.revoke(link.userId, link.id);
+    await this.sendText(client, chatId, UNBIND_SUCCESS_TEXT);
+  }
+
+  private async requireLink(client: TelegramClient, chatId: string): Promise<TelegramLink | null> {
     const link = await this.linkService.findByChatId(chatId);
     if (link === null || link.status !== "active") {
       await this.sendText(client, chatId, BIND_GUIDE_TEXT);
+      return null;
+    }
+    return link;
+  }
+
+  private async handleCharacters(client: TelegramClient, message: TelegramMessage): Promise<void> {
+    const chatId = String(message.chat.id);
+    const link = await this.requireLink(client, chatId);
+    if (link === null) return;
+    const characters = await this.characterService.list(link.userId);
+    if (characters.length === 0) {
+      await this.sendText(client, chatId, NO_CHARACTERS_TEXT);
       return;
     }
-    await this.linkService.revoke(link.userId, link.id);
-    await this.sendText(client, chatId, UNBIND_SUCCESS_TEXT);
+    const active = await this.findActiveConversation(link);
+    const lines = characters.map((character, index) => {
+      const marker = character.id === active?.characterId ? ACTIVE_CONVERSATION_MARKER : "";
+      return `${index + 1}. ${character.name}${marker}`;
+    });
+    await this.sendText(client, chatId, `${CHARACTERS_TITLE}\n${lines.join("\n")}`);
+  }
+
+  private async handleChatCommand(
+    client: TelegramClient,
+    message: TelegramMessage,
+    args: string[],
+  ): Promise<void> {
+    const chatId = String(message.chat.id);
+    const link = await this.requireLink(client, chatId);
+    if (link === null) return;
+    const raw = args[0];
+    if (raw !== undefined) {
+      const sequence = parseSequence(raw);
+      if (sequence === null) {
+        await this.sendText(client, chatId, CHAT_USAGE_TEXT);
+        return;
+      }
+      const conversations = await this.conversations.listByOwnerWithPreview(link.userId);
+      if (conversations.length === 0) {
+        await this.sendText(client, chatId, NO_CONVERSATION_TEXT);
+        return;
+      }
+      const target = conversations[sequence - 1];
+      if (target === undefined) {
+        await this.sendText(client, chatId, CHAT_RANGE_TEXT);
+        return;
+      }
+      const characters = await this.characterService.list(link.userId);
+      await this.linkService.setActiveConversation(link.userId, link.id, target.id);
+      await this.sendText(
+        client,
+        chatId,
+        `现在和「${characterName(characters, target.characterId, target.title)}」聊天`,
+      );
+      return;
+    }
+    const conversations = await this.conversations.listByOwnerWithPreview(link.userId);
+    if (conversations.length === 0) {
+      await this.sendText(client, chatId, NO_CONVERSATION_TEXT);
+      return;
+    }
+    const characters = await this.characterService.list(link.userId);
+    const lines = conversations.map(
+      (conversation, index) =>
+        `${index + 1}. ${characterName(characters, conversation.characterId, conversation.title)} — ${conversationPreview(conversation)}`,
+    );
+    await this.sendText(client, chatId, `${CHAT_TITLE}\n${lines.join("\n")}`);
+  }
+
+  private async handleNewConversation(
+    client: TelegramClient,
+    message: TelegramMessage,
+    args: string[],
+  ): Promise<void> {
+    const chatId = String(message.chat.id);
+    const link = await this.requireLink(client, chatId);
+    if (link === null) return;
+    const sequence = parseSequence(args[0]);
+    if (sequence === null) {
+      await this.sendText(client, chatId, NEW_USAGE_TEXT);
+      return;
+    }
+    const characters = await this.characterService.list(link.userId);
+    if (characters.length === 0) {
+      await this.sendText(client, chatId, NO_CHARACTERS_TEXT);
+      return;
+    }
+    const target = characters[sequence - 1];
+    if (target === undefined) {
+      await this.sendText(client, chatId, NEW_RANGE_TEXT);
+      return;
+    }
+    const conversation = await this.conversationService.create(link.userId, {
+      characterId: target.id,
+    });
+    await this.linkService.setActiveConversation(link.userId, link.id, conversation.id);
+    await this.sendText(client, chatId, `已开始和「${target.name}」的新对话`);
+  }
+
+  private async handleWho(client: TelegramClient, message: TelegramMessage): Promise<void> {
+    const chatId = String(message.chat.id);
+    const link = await this.requireLink(client, chatId);
+    if (link === null) return;
+    const active = await this.findActiveConversation(link);
+    if (active === null) {
+      if (link.activeConversationId !== null) {
+        await this.linkService.setActiveConversation(link.userId, link.id, null);
+      }
+      await this.sendText(client, chatId, NO_ACTIVE_CONVERSATION_TEXT);
+      return;
+    }
+    const characters = await this.characterService.list(link.userId);
+    await this.sendText(
+      client,
+      chatId,
+      `当前和「${characterName(characters, active.characterId, active.title)}」聊天`,
+    );
+  }
+
+  private async findActiveConversation(
+    link: TelegramLink,
+  ): Promise<ConversationWithLastMessage | null> {
+    const activeId = link.activeConversationId;
+    if (activeId === null) return null;
+    const conversations = await this.conversations.listByOwnerWithPreview(link.userId);
+    return conversations.find((conversation) => conversation.id === activeId) ?? null;
+  }
+
+  private async resolveActiveConversation(
+    link: TelegramLink,
+  ): Promise<ConversationWithLastMessage | null> {
+    const conversations = await this.conversations.listByOwnerWithPreview(link.userId);
+    const activeId = link.activeConversationId;
+    if (activeId !== null) {
+      const active = conversations.find((conversation) => conversation.id === activeId);
+      if (active !== undefined) return active;
+      await this.linkService.setActiveConversation(link.userId, link.id, null);
+      this.logger.info(
+        { chatId: link.chatId, conversationId: activeId },
+        "Telegram 活跃会话已失效，清空后回退最近会话",
+      );
+    }
+    return conversations[0] ?? null;
   }
 
   private async handleChatMessage(
@@ -390,17 +608,23 @@ export class TelegramGateway {
     signal: AbortSignal,
   ): Promise<void> {
     const chatId = String(message.chat.id);
-    const link = await this.linkService.findByChatId(chatId);
-    if (link === null || link.status !== "active") {
-      await this.sendText(client, chatId, BIND_GUIDE_TEXT);
-      return;
-    }
-    const [conversation] = await this.conversations.listByOwnerWithPreview(link.userId);
-    if (conversation === undefined) {
+    const link = await this.requireLink(client, chatId);
+    if (link === null) return;
+    const conversation = await this.resolveActiveConversation(link);
+    if (conversation === null) {
       await this.sendText(client, chatId, NO_CONVERSATION_TEXT);
       return;
     }
-    const reply = await this.collectReply(link.userId, conversation.id, text, signal);
+    let reply: string;
+    try {
+      reply = await this.collectReply(link.userId, conversation.id, text, signal);
+    } catch (error) {
+      if (error instanceof ChatServiceError && error.code === "conversation_busy") {
+        await this.sendText(client, chatId, BUSY_TEXT);
+        return;
+      }
+      throw error;
+    }
     if (signal.aborted || reply.trim().length === 0) return;
     await this.sendText(client, chatId, reply);
   }
@@ -417,6 +641,7 @@ export class TelegramGateway {
       conversationId,
       content,
       signal,
+      channel: "telegram",
     });
     for await (const event of events) {
       if (event.type === "message.delta") reply += event.text;

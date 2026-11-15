@@ -74,6 +74,19 @@ export class TelegramLinkService {
     return this.deps.telegram.findLinkByChatId(chatId);
   }
 
+  async setActiveConversation(
+    userId: string,
+    linkId: string,
+    conversationId: string | null,
+  ): Promise<TelegramLink> {
+    const links = await this.deps.telegram.listLinksByUser(userId);
+    const target = links.find((link) => link.id === linkId && link.status === "active");
+    if (!target) throw new ChatServiceError("link_not_found", "Telegram 绑定不存在");
+    const updated = await this.deps.telegram.setActiveConversation(linkId, conversationId);
+    if (!updated) throw new ChatServiceError("link_not_found", "Telegram 绑定不存在");
+    return updated;
+  }
+
   async revoke(userId: string, linkId: string): Promise<void> {
     const revoked = await this.deps.telegram.revokeLink(userId, linkId, this.deps.clock.now());
     if (revoked === null) throw new ChatServiceError("link_not_found", "Telegram 绑定不存在");
@@ -100,6 +113,7 @@ export class TelegramLinkService {
       chatId,
       username,
       status: "active",
+      activeConversationId: null,
       linkedAt: now,
       revokedAt: null,
     };

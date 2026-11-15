@@ -193,6 +193,16 @@ export interface MemoryRetrievalInput {
   relationshipFit?: number;
 }
 
+export interface ConversationTurnLock {
+  acquire(input: {
+    conversationId: string;
+    holder: string;
+    now: Date;
+    ttlMs: number;
+  }): Promise<string | null>;
+  release(conversationId: string, token: string): Promise<void>;
+}
+
 export interface MemoryRetriever {
   retrieve(input: MemoryRetrievalInput): Promise<Memory[]>;
 }
@@ -214,6 +224,10 @@ export interface TelegramRepository {
   upsertSettings(record: TelegramBotSettingsRecord): Promise<TelegramBotSettingsRecord>;
   deleteSettings(): Promise<void>;
   findLinkByChatId(chatId: string): Promise<TelegramLink | null>;
+  setActiveConversation(
+    linkId: string,
+    conversationId: string | null,
+  ): Promise<TelegramLink | null>;
   listLinksByUser(userId: string): Promise<TelegramLink[]>;
   findActiveBindCode(userId: string, now: Date): Promise<TelegramBindCode | null>;
   findBindCode(code: string): Promise<TelegramBindCode | null>;
@@ -323,4 +337,5 @@ export interface ServiceDependencies {
   attributeDefinitions: AttributeDefinition[];
   memoryRetriever: MemoryRetriever;
   traitAdaptations: TraitAdaptationProjector;
+  turnLock: ConversationTurnLock;
 }

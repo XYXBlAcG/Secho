@@ -305,6 +305,7 @@ export interface TelegramLink {
   chatId: string;
   username: string | null;
   status: TelegramLinkStatus;
+  activeConversationId: string | null;
   linkedAt: Date;
   revokedAt: Date | null;
 }

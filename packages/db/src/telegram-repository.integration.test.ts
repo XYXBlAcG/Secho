@@ -60,6 +60,7 @@ function link(userId: string, chatId: string, overrides: Partial<TelegramLink> =
     chatId,
     username: "alice",
     status: "active",
+    activeConversationId: null,
     linkedAt: baseTime,
     revokedAt: null,
     ...overrides,

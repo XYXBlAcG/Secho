@@ -1,9 +1,16 @@
 import { randomUUID } from "node:crypto";
-import type { ChatStreamEvent } from "@secho/contracts";
+import type {
+  CharacterDto,
+  ChatStreamEvent,
+  ConversationDto,
+  CreateConversationInput,
+} from "@secho/contracts";
 import { ChatServiceError } from "@secho/core";
 import type {
+  CharacterService,
   ChatService,
   ConversationRepository,
+  ConversationService,
   ConversationWithLastMessage,
   IdGenerator,
   TelegramGatewayRepository,
@@ -29,11 +36,32 @@ const OTHER_CHAT_ID = 100200301;
 const BIND_GUIDE_TEXT = "请在 Web 设置页生成绑定码后发送 /start 绑定码。";
 const BIND_SUCCESS_TEXT = "绑定成功，你们最近的对话已接上。直接发消息即可。";
 const BIND_INVALID_TEXT = "绑定码无效或已过期，请在 Web 设置页重新生成。";
-const HELP_TEXT = "发送文字即可和角色聊天；/unbind 解除绑定。";
+const HELP_TEXT = [
+  "发送文字即可和当前角色聊天。",
+  "/characters 查看角色列表",
+  "/chat 查看最近会话，/chat <序号> 切换会话",
+  "/new <序号> 和指定角色开始新对话",
+  "/who 查看当前聊天的角色",
+  "/unbind 解除绑定",
+].join("\n");
 const UNBIND_SUCCESS_TEXT = "已解除绑定。";
-const NO_CONVERSATION_TEXT = "先在 Web 创建角色并开始对话。";
+const NO_CHARACTERS_TEXT = "还没有角色，先到 Web 角色页创建角色。";
+const NO_CONVERSATION_TEXT = "还没有会话，先用 /new <角色序号> 开始新对话。";
+const NO_ACTIVE_CONVERSATION_TEXT = "当前没有选中的会话，发送 /chat 查看最近会话。";
+const UNKNOWN_COMMAND_TEXT = "未知命令，发送 /help 查看可用命令。";
+const CHAT_USAGE_TEXT = "用法：/chat 查看最近会话，/chat <序号> 切换会话。";
+const CHAT_RANGE_TEXT = "会话序号超出范围，发送 /chat 查看最近会话。";
+const NEW_USAGE_TEXT = "用法：/new <角色序号>，发送 /characters 查看角色列表。";
+const NEW_RANGE_TEXT = "角色序号超出范围，发送 /characters 查看角色列表。";
 const BACKLOG_TEXT = "消息有点多，我慢慢来，你先等我一下";
+
 const CONVERSATION_ID = "00000000-0000-4000-8000-000000000001";
+const NEWER_CONVERSATION_ID = "00000000-0000-4000-8000-000000000002";
+const CREATED_CONVERSATION_ID = "00000000-0000-4000-8000-000000000004";
+const CHARACTER_A_ID = "00000000-0000-4000-8000-000000000101";
+const CHARACTER_A_VERSION_ID = "00000000-0000-4000-8000-000000000102";
+const CHARACTER_B_ID = "00000000-0000-4000-8000-000000000201";
+const CHARACTER_B_VERSION_ID = "00000000-0000-4000-8000-000000000202";
 
 interface Deferred {
   promise: Promise<void>;
@@ -101,10 +129,17 @@ interface RedeemCall {
   username: string | null;
 }
 
+interface SetActiveConversationCall {
+  userId: string;
+  linkId: string;
+  conversationId: string | null;
+}
+
 class FakeLinkService {
   readonly links = new Map<string, TelegramLink>();
   readonly redeemCalls: RedeemCall[] = [];
   readonly revoked: Array<{ userId: string; linkId: string }> = [];
+  readonly activeConversationCalls: SetActiveConversationCall[] = [];
   redeemFailure: Error | null = null;
 
   async redeem(code: string, chatId: string, username: string | null): Promise<TelegramLink> {
@@ -116,6 +151,7 @@ class FakeLinkService {
       chatId,
       username,
       status: "active",
+      activeConversationId: null,
       linkedAt: new Date("2026-01-01T00:00:00.000Z"),
       revokedAt: null,
     };
@@ -125,8 +161,54 @@ class FakeLinkService {
     return this.links.get(chatId) ?? null;
   }
 
+  async setActiveConversation(
+    userId: string,
+    linkId: string,
+    conversationId: string | null,
+  ): Promise<TelegramLink> {
+    this.activeConversationCalls.push({ userId, linkId, conversationId });
+    const link = [...this.links.values()].find((entry) => entry.id === linkId);
+    if (link === undefined) throw new ChatServiceError("link_not_found", "Telegram 绑定不存在");
+    link.activeConversationId = conversationId;
+    return link;
+  }
+
   async revoke(userId: string, linkId: string): Promise<void> {
     this.revoked.push({ userId, linkId });
+  }
+}
+
+class FakeCharacterService implements Pick<CharacterService, "list"> {
+  readonly calls: string[] = [];
+  records: CharacterDto[] = [];
+
+  async list(ownerId: string): Promise<CharacterDto[]> {
+    this.calls.push(ownerId);
+    return this.records;
+  }
+}
+
+interface ConversationCreateCall {
+  ownerId: string;
+  input: CreateConversationInput;
+}
+
+class FakeConversationService implements Pick<ConversationService, "create"> {
+  readonly calls: ConversationCreateCall[] = [];
+
+  async create(ownerId: string, input: CreateConversationInput): Promise<ConversationDto> {
+    this.calls.push({ ownerId, input });
+    return {
+      id: CREATED_CONVERSATION_ID,
+      characterId: input.characterId,
+      characterVersionId: CHARACTER_B_VERSION_ID,
+      mode: "companion",
+      title: null,
+      activeLeafMessageId: null,
+      lastMessageAt: null,
+      lastMessagePreview: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
   }
 }
 
@@ -138,7 +220,7 @@ class FakeChat {
   readonly gates: Deferred[] = [];
   events: ChatStreamEvent[] = [];
 
-  async *send(input: ChatSendInput): AsyncIterable<ChatStreamEvent> {
+  async *send(input: ChatSendInput): AsyncGenerator<ChatStreamEvent> {
     this.calls.push(input);
     const gate = this.gates.shift();
     if (gate !== undefined) await gate.promise;
@@ -267,18 +349,44 @@ class FakeTelegramGatewayRepository implements TelegramGatewayRepository {
   }
 }
 
-function createConversation(): ConversationWithLastMessage {
+function createConversation(
+  overrides: Partial<ConversationWithLastMessage> = {},
+): ConversationWithLastMessage {
   return {
     id: CONVERSATION_ID,
     ownerId: "user-1",
-    characterId: "00000000-0000-4000-8000-000000000002",
-    characterVersionId: "00000000-0000-4000-8000-000000000003",
+    characterId: CHARACTER_A_ID,
+    characterVersionId: CHARACTER_A_VERSION_ID,
     mode: "companion",
     title: "测试角色",
     activeLeafMessageId: null,
     memoryCursorMessageId: null,
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     lastMessage: null,
+    ...overrides,
+  };
+}
+
+function createCharacter(id: string, name: string, currentVersionId: string): CharacterDto {
+  return {
+    id,
+    name,
+    nickname: null,
+    visibility: "private",
+    currentVersion: {
+      id: currentVersionId,
+      version: 1,
+      core: {
+        description: "设定",
+        personality: "",
+        scenario: "",
+        firstMessage: "",
+        exampleDialogue: "",
+      },
+      attributeWeights: {},
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+    createdAt: "2026-01-01T00:00:00.000Z",
   };
 }
 
@@ -289,6 +397,7 @@ function createLink(chatId = String(CHAT_ID)): TelegramLink {
     chatId,
     username: "alice",
     status: "active",
+    activeConversationId: null,
     linkedAt: new Date("2026-01-01T00:00:00.000Z"),
     revokedAt: null,
   };
@@ -362,6 +471,8 @@ const runningGateways: TelegramGateway[] = [];
 function createFixture(options: FixtureOptions = {}) {
   const client = new ScriptedTelegramClient();
   const linkService = new FakeLinkService();
+  const characterService = new FakeCharacterService();
+  const conversationService = new FakeConversationService();
   const chat = new FakeChat();
   const conversations = new FakeConversations();
   const reliability = new FakeTelegramGatewayRepository(options.storedOffset ?? null);
@@ -397,6 +508,8 @@ function createFixture(options: FixtureOptions = {}) {
   const gateway = new TelegramGateway({
     getToken: () => settings.getToken(),
     linkService,
+    characterService,
+    conversationService,
     chat,
     conversations,
     reliability,
@@ -418,6 +531,8 @@ function createFixture(options: FixtureOptions = {}) {
     gateway,
     client,
     linkService,
+    characterService,
+    conversationService,
     chat,
     conversations,
     reliability,
@@ -534,20 +649,18 @@ describe("TelegramGateway", () => {
     );
   });
 
-  it("claims and ignores groups, bots, empty texts, unknown commands and message-less updates", async () => {
+  it("claims and ignores groups, bots, empty texts and message-less updates", async () => {
     const fixture = createFixture();
     fixture.client.script.push([
       createUpdate(1, "群里说话", { chatId: -100, chatType: "group" }),
       createUpdate(2, "bot 消息", { isBot: true }),
       createUpdate(3, undefined),
-      createUpdate(4, "/unknown"),
       { update_id: 9 },
     ]);
     fixture.gateway.start();
-    await vi.waitFor(() => expect(fixture.reliability.claims).toHaveLength(5));
+    await vi.waitFor(() => expect(fixture.reliability.claims).toHaveLength(4));
     expect(fixture.reliability.claims.map((claim) => claim.chatId)).toEqual([
       "-100",
-      String(CHAT_ID),
       String(CHAT_ID),
       String(CHAT_ID),
       "0",
@@ -555,6 +668,15 @@ describe("TelegramGateway", () => {
     expect(fixture.client.sent).toEqual([]);
     expect(fixture.chat.calls).toEqual([]);
     expect(fixture.linkService.redeemCalls).toEqual([]);
+  });
+
+  it("replies with a hint for unknown commands", async () => {
+    const fixture = createFixture();
+    fixture.client.script.push([createUpdate(1, "/unknown")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.client.sent[0]?.text).toBe(UNKNOWN_COMMAND_TEXT);
+    expect(fixture.reliability.enqueued[0]?.text).toBe(UNKNOWN_COMMAND_TEXT);
   });
 
   it("guides unbound chats to generate a bind code", async () => {
@@ -644,6 +766,250 @@ describe("TelegramGateway", () => {
     await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
     expect(fixture.client.sent[0]?.text).toBe(NO_CONVERSATION_TEXT);
     expect(fixture.chat.calls).toEqual([]);
+  });
+
+  it("guides unbound chats to bind before routing commands", async () => {
+    const fixture = createFixture();
+    fixture.client.script.push([createUpdate(1, "/who"), createUpdate(2, "/characters")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(2));
+    expect(fixture.client.sent.map((message) => message.text)).toEqual([
+      BIND_GUIDE_TEXT,
+      BIND_GUIDE_TEXT,
+    ]);
+    expect(fixture.characterService.calls).toEqual([]);
+  });
+
+  it("lists characters and marks the character of the active conversation", async () => {
+    const fixture = createFixture();
+    const link = linkChat(fixture);
+    link.activeConversationId = CONVERSATION_ID;
+    fixture.characterService.records = [
+      createCharacter(CHARACTER_A_ID, "八奈见杏菜", CHARACTER_A_VERSION_ID),
+      createCharacter(CHARACTER_B_ID, "小满", CHARACTER_B_VERSION_ID),
+    ];
+    fixture.client.script.push([createUpdate(1, "/characters")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    const text = "角色列表：\n1. 八奈见杏菜 ← 当前会话\n2. 小满";
+    expect(fixture.client.sent[0]?.text).toBe(text);
+    expect(fixture.reliability.enqueued[0]?.text).toBe(text);
+    expect(fixture.characterService.calls).toEqual(["user-1"]);
+  });
+
+  it("tells the user to create a character on /characters when none exists", async () => {
+    const fixture = createFixture();
+    linkChat(fixture);
+    fixture.characterService.records = [];
+    fixture.client.script.push([createUpdate(1, "/characters")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.client.sent[0]?.text).toBe(NO_CHARACTERS_TEXT);
+  });
+
+  it("lists recent conversations with character names and truncated previews", async () => {
+    const fixture = createFixture();
+    linkChat(fixture);
+    fixture.conversations.previews = [
+      createConversation({
+        id: NEWER_CONVERSATION_ID,
+        characterId: CHARACTER_B_ID,
+        title: "小满",
+        lastMessage: {
+          createdAt: new Date("2026-01-02T00:00:00.000Z"),
+          preview: "预览".repeat(15),
+        },
+      }),
+      createConversation({ id: CONVERSATION_ID, characterId: CHARACTER_A_ID }),
+    ];
+    fixture.characterService.records = [
+      createCharacter(CHARACTER_A_ID, "八奈见杏菜", CHARACTER_A_VERSION_ID),
+      createCharacter(CHARACTER_B_ID, "小满", CHARACTER_B_VERSION_ID),
+    ];
+    fixture.client.script.push([createUpdate(1, "/chat")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.client.sent[0]?.text).toBe(
+      `最近会话：\n1. 小满 — ${"预览".repeat(10)}…\n2. 八奈见杏菜 — 还没有消息`,
+    );
+  });
+
+  it("switches to the selected conversation on /chat and sends later text there", async () => {
+    const fixture = createFixture();
+    const link = linkChat(fixture);
+    fixture.conversations.previews = [
+      createConversation({ id: NEWER_CONVERSATION_ID, characterId: CHARACTER_A_ID }),
+      createConversation({ id: CONVERSATION_ID, characterId: CHARACTER_B_ID, title: "小满" }),
+    ];
+    fixture.characterService.records = [
+      createCharacter(CHARACTER_A_ID, "八奈见杏菜", CHARACTER_A_VERSION_ID),
+      createCharacter(CHARACTER_B_ID, "小满", CHARACTER_B_VERSION_ID),
+    ];
+    fixture.chat.events = [delta("在的"), done("在的")];
+    fixture.client.script.push([createUpdate(1, "/chat 2"), createUpdate(2, "在吗")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(2));
+    expect(fixture.linkService.activeConversationCalls).toEqual([
+      { userId: "user-1", linkId: link.id, conversationId: CONVERSATION_ID },
+    ]);
+    expect(fixture.client.sent[0]?.text).toBe("现在和「小满」聊天");
+    expect(fixture.chat.calls[0]?.conversationId).toBe(CONVERSATION_ID);
+    expect(fixture.client.sent[1]?.text).toBe("在的");
+  });
+
+  it("rejects /chat indexes that are invalid or out of range", async () => {
+    const fixture = createFixture();
+    linkChat(fixture);
+    fixture.characterService.records = [
+      createCharacter(CHARACTER_A_ID, "八奈见杏菜", CHARACTER_A_VERSION_ID),
+    ];
+    fixture.client.script.push([createUpdate(1, "/chat 5"), createUpdate(2, "/chat x")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(2));
+    expect(fixture.client.sent.map((message) => message.text)).toEqual([
+      CHAT_RANGE_TEXT,
+      CHAT_USAGE_TEXT,
+    ]);
+    expect(fixture.linkService.activeConversationCalls).toEqual([]);
+  });
+
+  it("guides /chat to start a conversation when none exists", async () => {
+    const fixture = createFixture();
+    fixture.linkService.links.set(String(CHAT_ID), createLink());
+    fixture.conversations.previews = [];
+    fixture.client.script.push([createUpdate(1, "/chat")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.client.sent[0]?.text).toBe(NO_CONVERSATION_TEXT);
+  });
+
+  it("creates a conversation for the selected character on /new and routes later text there", async () => {
+    const fixture = createFixture();
+    const link = linkChat(fixture);
+    fixture.conversations.previews = [
+      createConversation({
+        id: CREATED_CONVERSATION_ID,
+        characterId: CHARACTER_B_ID,
+        title: "小满",
+      }),
+    ];
+    fixture.characterService.records = [
+      createCharacter(CHARACTER_A_ID, "八奈见杏菜", CHARACTER_A_VERSION_ID),
+      createCharacter(CHARACTER_B_ID, "小满", CHARACTER_B_VERSION_ID),
+    ];
+    fixture.chat.events = [delta("欢迎回来"), done("欢迎回来")];
+    fixture.client.script.push([createUpdate(1, "/new 2"), createUpdate(2, "你好")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(2));
+    expect(fixture.conversationService.calls).toEqual([
+      { ownerId: "user-1", input: { characterId: CHARACTER_B_ID } },
+    ]);
+    expect(fixture.linkService.activeConversationCalls).toEqual([
+      { userId: "user-1", linkId: link.id, conversationId: CREATED_CONVERSATION_ID },
+    ]);
+    expect(fixture.client.sent[0]?.text).toBe("已开始和「小满」的新对话");
+    expect(fixture.chat.calls[0]?.conversationId).toBe(CREATED_CONVERSATION_ID);
+    expect(fixture.client.sent[1]?.text).toBe("欢迎回来");
+  });
+
+  it("guides /new to the character list for missing or out-of-range indexes", async () => {
+    const fixture = createFixture();
+    linkChat(fixture);
+    fixture.characterService.records = [
+      createCharacter(CHARACTER_A_ID, "八奈见杏菜", CHARACTER_A_VERSION_ID),
+    ];
+    fixture.client.script.push([createUpdate(1, "/new 3"), createUpdate(2, "/new")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(2));
+    expect(fixture.client.sent.map((message) => message.text)).toEqual([
+      NEW_RANGE_TEXT,
+      NEW_USAGE_TEXT,
+    ]);
+    expect(fixture.conversationService.calls).toEqual([]);
+  });
+
+  it("tells the user to create a character on /new when none exists", async () => {
+    const fixture = createFixture();
+    linkChat(fixture);
+    fixture.characterService.records = [];
+    fixture.client.script.push([createUpdate(1, "/new 1")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.client.sent[0]?.text).toBe(NO_CHARACTERS_TEXT);
+    expect(fixture.conversationService.calls).toEqual([]);
+  });
+
+  it("reports the character of the active conversation on /who", async () => {
+    const fixture = createFixture();
+    const link = linkChat(fixture);
+    link.activeConversationId = CONVERSATION_ID;
+    fixture.characterService.records = [
+      createCharacter(CHARACTER_A_ID, "八奈见杏菜", CHARACTER_A_VERSION_ID),
+    ];
+    fixture.client.script.push([createUpdate(1, "/who")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.client.sent[0]?.text).toBe("当前和「八奈见杏菜」聊天");
+  });
+
+  it("prompts on /who when no active conversation is selected", async () => {
+    const fixture = createFixture();
+    linkChat(fixture);
+    fixture.client.script.push([createUpdate(1, "/who")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.client.sent[0]?.text).toBe(NO_ACTIVE_CONVERSATION_TEXT);
+    expect(fixture.characterService.calls).toEqual([]);
+  });
+
+  it("clears a stale active conversation on /who", async () => {
+    const fixture = createFixture();
+    const link = linkChat(fixture);
+    link.activeConversationId = NEWER_CONVERSATION_ID;
+    fixture.client.script.push([createUpdate(1, "/who")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.client.sent[0]?.text).toBe(NO_ACTIVE_CONVERSATION_TEXT);
+    expect(fixture.linkService.activeConversationCalls).toEqual([
+      { userId: "user-1", linkId: link.id, conversationId: null },
+    ]);
+  });
+
+  it("keeps using the active conversation when a newer conversation exists", async () => {
+    const fixture = createFixture();
+    const link = linkChat(fixture);
+    fixture.conversations.previews = [
+      createConversation({ id: NEWER_CONVERSATION_ID }),
+      createConversation({ id: CONVERSATION_ID }),
+    ];
+    link.activeConversationId = CONVERSATION_ID;
+    fixture.chat.events = [delta("好的"), done("好的")];
+    fixture.client.script.push([createUpdate(1, "你好")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.chat.calls[0]?.conversationId).toBe(CONVERSATION_ID);
+    expect(fixture.linkService.activeConversationCalls).toEqual([]);
+  });
+
+  it("clears an active conversation that is not owned by the user and falls back to the latest", async () => {
+    const fixture = createFixture();
+    const link = linkChat(fixture);
+    link.activeConversationId = CREATED_CONVERSATION_ID;
+    fixture.chat.events = [delta("你好呀"), done("你好呀")];
+    fixture.client.script.push([createUpdate(1, "在吗")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.linkService.activeConversationCalls).toEqual([
+      { userId: "user-1", linkId: link.id, conversationId: null },
+    ]);
+    expect(fixture.chat.calls[0]?.conversationId).toBe(CONVERSATION_ID);
+    expect(fixture.client.sent[0]?.text).toBe("你好呀");
+    expect(
+      fixture.logger.entries.some(
+        (entry) =>
+          entry.level === "info" && entry.context.conversationId === CREATED_CONVERSATION_ID,
+      ),
+    ).toBe(true);
   });
 
   it("runs messages of the same chat serially in arrival order", async () => {

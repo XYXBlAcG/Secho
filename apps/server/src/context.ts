@@ -23,7 +23,12 @@ import {
   curatedAttributes,
   validateAttributeDefinitions,
 } from "@secho/attributes";
-import { createDatabase, createRepositories, createUnitOfWork } from "@secho/db";
+import {
+  PostgresConversationTurnLock,
+  createDatabase,
+  createRepositories,
+  createUnitOfWork,
+} from "@secho/db";
 import type { DatabaseHandle } from "@secho/db";
 import {
   ChatPromptComposer,
@@ -125,6 +130,7 @@ export function createAppContext(config: AppConfig): AppContext {
     clock,
   });
   const composer = new ChatPromptComposer();
+  const turnLock = new PostgresConversationTurnLock(database.db);
   const memoryRetriever = createMemoryRetriever({
     repository: repositories.memory,
     embeddingProvider,
@@ -152,6 +158,7 @@ export function createAppContext(config: AppConfig): AppContext {
     model,
     attributeDefinitions: curatedAttributes,
     memoryRetriever,
+    turnLock,
     traitAdaptations,
   });
   const preview = new PersonaPreviewService({

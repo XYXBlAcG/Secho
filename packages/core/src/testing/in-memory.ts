@@ -38,6 +38,7 @@ import type {
   ChatModelConfig,
   Clock,
   CompiledPrompt,
+  ConversationTurnLock,
   ConversationRepository,
   AddCharacterVersionRecord,
   CreateCharacterRecord,
@@ -616,6 +617,13 @@ export class InMemoryTraitRepository implements TraitRepository {
   }
 }
 
+export function createNoopTurnLock(): ConversationTurnLock {
+  return {
+    acquire: async () => "test-lock-token",
+    release: async () => undefined,
+  };
+}
+
 export function createTraitAdaptationProjector(
   offsets: Record<string, number> = {},
 ): TraitAdaptationProjector {
@@ -679,6 +687,16 @@ export class InMemoryTelegramRepository implements TelegramRepository {
 
   async deleteSettings(): Promise<void> {
     this.settings = null;
+  }
+
+  async setActiveConversation(
+    linkId: string,
+    conversationId: string | null,
+  ): Promise<TelegramLink | null> {
+    const link = this.links.find((item) => item.id === linkId);
+    if (!link) return null;
+    link.activeConversationId = conversationId;
+    return link;
   }
 
   async findLinkByChatId(chatId: string): Promise<TelegramLink | null> {
@@ -923,6 +941,7 @@ export interface CoreFixture {
   llmResolver: LlmProviderResolver;
   memoryRetriever: MemoryRetriever;
   traitAdaptations: TraitAdaptationProjector;
+  turnLock: ConversationTurnLock;
   composer: PromptComposer;
   model: ChatModelConfig;
   attributeDefinitions: AttributeDefinition[];
@@ -944,6 +963,7 @@ export function createCoreFixture(
     llmResolver: createStaticLlmResolver(llm),
     memoryRetriever: createMemoryRetrieverStub(),
     traitAdaptations: createTraitAdaptationProjector(),
+    turnLock: createNoopTurnLock(),
     composer: overrides.composer ?? new StubPromptComposer(),
     model: {
       model: "test-model",

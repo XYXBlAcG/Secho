@@ -19,6 +19,7 @@ export const telegramLinkSchema = z.object({
   id: z.uuid(),
   chatId: z.string(),
   username: z.string().nullable(),
+  activeConversationId: z.uuid().nullable().optional(),
   status: telegramLinkStatusSchema,
   linkedAt: z.iso.datetime(),
   revokedAt: z.iso.datetime().nullable(),

@@ -10,6 +10,7 @@ export type ChatStreamUsage = z.infer<typeof chatStreamUsageSchema>;
 
 export const chatStreamErrorCodeSchema = z.enum([
   "conversation_not_found",
+  "conversation_busy",
   "regenerate_target_invalid",
   "context_budget_exceeded",
   "llm_failed",

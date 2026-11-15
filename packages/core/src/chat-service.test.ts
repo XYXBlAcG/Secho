@@ -9,10 +9,46 @@ import { ChatService } from "./chat-service.ts";
 import { CharacterService } from "./character-service.ts";
 import { ConversationService } from "./conversation-service.ts";
 import { ChatServiceError } from "./errors.ts";
+import type { ConversationTurnLock } from "./ports.ts";
 import { StubLlmProvider, createCoreFixture } from "./testing/in-memory.ts";
 import type { CoreFixture, StubPromptComposer } from "./testing/in-memory.ts";
 
 const OWNER_ID = "owner-1";
+const LOCK_TTL_MS = 120_000;
+
+interface LockAcquireInput {
+  conversationId: string;
+  holder: string;
+  now: Date;
+  ttlMs: number;
+}
+
+class ControlledTurnLock implements ConversationTurnLock {
+  readonly acquireCalls: LockAcquireInput[] = [];
+  readonly releases: Array<{ conversationId: string; token: string }> = [];
+  readonly heldByOthers = new Set<string>();
+  private readonly tokens = new Map<string, string>();
+  private granted = 0;
+
+  async acquire(input: LockAcquireInput): Promise<string | null> {
+    this.acquireCalls.push(input);
+    if (this.heldByOthers.has(input.conversationId) || this.tokens.has(input.conversationId))
+      return null;
+    this.granted += 1;
+    const token = `lock-token-${this.granted}`;
+    this.tokens.set(input.conversationId, token);
+    return token;
+  }
+
+  async release(conversationId: string, token: string): Promise<void> {
+    this.releases.push({ conversationId, token });
+    if (this.tokens.get(conversationId) === token) this.tokens.delete(conversationId);
+  }
+
+  isHeld(conversationId: string): boolean {
+    return this.tokens.has(conversationId);
+  }
+}
 
 interface Seed {
   chat: ChatService;
@@ -49,6 +85,7 @@ async function seed(fixture: CoreFixture): Promise<Seed> {
     attributeDefinitions: fixture.attributeDefinitions,
     memoryRetriever: fixture.memoryRetriever,
     traitAdaptations: fixture.traitAdaptations,
+    turnLock: fixture.turnLock,
   });
   const character = await characters.create(OWNER_ID, {
     name: "小满",
@@ -314,5 +351,183 @@ describe("ChatService memory retrieval", () => {
     expect(composer.inputs[0]?.memories.map((item) => item.id)).toEqual(["memory-1"]);
     expect(fixture.repositories.snapshots.items[0]?.memoryIds).toEqual(["memory-1"]);
     expect(fixture.repositories.outbox.items[0]?.type).toBe("memory.extract.requested");
+  });
+});
+
+describe("ChatService turn locking", () => {
+  it("acquires with the channel identity and releases after a completed turn", async () => {
+    const fixture = createCoreFixture();
+    const lock = new ControlledTurnLock();
+    fixture.turnLock = lock;
+    const { chat, conversationId } = await seed(fixture);
+
+    await collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "你好" }));
+
+    expect(lock.acquireCalls).toEqual([
+      { conversationId, holder: "web", now: fixture.clock.now(), ttlMs: LOCK_TTL_MS },
+    ]);
+    expect(lock.releases).toEqual([{ conversationId, token: "lock-token-1" }]);
+    expect(lock.isHeld(conversationId)).toBe(false);
+  });
+
+  it("passes the telegram channel as the lock holder", async () => {
+    const fixture = createCoreFixture();
+    const lock = new ControlledTurnLock();
+    fixture.turnLock = lock;
+    const { chat, conversationId } = await seed(fixture);
+
+    await collect(
+      chat.send({ ownerId: OWNER_ID, conversationId, channel: "telegram", content: "你好" }),
+    );
+
+    expect(lock.acquireCalls[0]?.holder).toBe("telegram");
+    expect(lock.releases).toHaveLength(1);
+  });
+
+  it("rejects a turn while another holder owns the conversation", async () => {
+    const fixture = createCoreFixture();
+    const lock = new ControlledTurnLock();
+    fixture.turnLock = lock;
+    const { chat, conversationId } = await seed(fixture);
+    lock.heldByOthers.add(conversationId);
+
+    await expect(
+      collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "你好" })),
+    ).rejects.toMatchObject({ code: "conversation_busy", message: "对方正在回复，请稍候" });
+    expect(fixture.repositories.messages.items).toHaveLength(0);
+    expect(lock.releases).toHaveLength(0);
+  });
+
+  it("shares one mutex across channels so the second turn reports busy", async () => {
+    const fixture = createCoreFixture();
+    const lock = new ControlledTurnLock();
+    fixture.turnLock = lock;
+    const { chat, conversationId } = await seed(fixture);
+
+    const iterable = chat.send({ ownerId: OWNER_ID, conversationId, content: "你好" });
+    const iterator = iterable[Symbol.asyncIterator]();
+    const started = await iterator.next();
+    expect(started.done).toBe(false);
+    expect(started.value).toMatchObject({ type: "message.start" });
+
+    await expect(
+      collect(
+        chat.send({ ownerId: OWNER_ID, conversationId, channel: "telegram", content: "在吗" }),
+      ),
+    ).rejects.toMatchObject({ code: "conversation_busy" });
+
+    await iterator.return?.(undefined);
+
+    const events = await collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "再来" }));
+    expect(events.at(-1)?.type).toBe("message.done");
+    expect(lock.releases.map((release) => release.token)).toEqual(["lock-token-1", "lock-token-2"]);
+    expect(lock.isHeld(conversationId)).toBe(false);
+  });
+
+  it("releases the lock when the consumer stops early", async () => {
+    const fixture = createCoreFixture();
+    const lock = new ControlledTurnLock();
+    fixture.turnLock = lock;
+    const { chat, conversationId } = await seed(fixture);
+
+    const iterable = chat.send({ ownerId: OWNER_ID, conversationId, content: "你好" });
+    const iterator = iterable[Symbol.asyncIterator]();
+    await iterator.next();
+    expect(lock.isHeld(conversationId)).toBe(true);
+
+    await iterator.return?.(undefined);
+
+    expect(lock.releases).toEqual([{ conversationId, token: "lock-token-1" }]);
+    expect(lock.isHeld(conversationId)).toBe(false);
+  });
+
+  it("releases the lock when generation throws", async () => {
+    const fixture = createCoreFixture({ llm: new StubLlmProvider({ error: new Error("boom") }) });
+    const lock = new ControlledTurnLock();
+    fixture.turnLock = lock;
+    const { chat, conversationId } = await seed(fixture);
+
+    await expect(
+      collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "你好" })),
+    ).rejects.toThrow("boom");
+
+    expect(lock.releases).toEqual([{ conversationId, token: "lock-token-1" }]);
+    expect(lock.isHeld(conversationId)).toBe(false);
+  });
+
+  it("releases the lock when the request is aborted mid stream", async () => {
+    const controller = new AbortController();
+    const llm = new StubLlmProvider();
+    llm.streamText = async () => ({
+      textStream: (async function* () {
+        yield "开头";
+        controller.abort();
+        yield "结尾";
+      })(),
+      usage: Promise.resolve({ inputTokens: 1, outputTokens: 1, totalTokens: 2, latencyMs: 10 }),
+    });
+    const fixture = createCoreFixture({ llm });
+    const lock = new ControlledTurnLock();
+    fixture.turnLock = lock;
+    const { chat, conversationId } = await seed(fixture);
+
+    const events = await collect(
+      chat.send({ ownerId: OWNER_ID, conversationId, content: "你好", signal: controller.signal }),
+    );
+
+    expect(events.map((event) => event.type)).toEqual(["message.start", "message.delta"]);
+    expect(lock.releases).toEqual([{ conversationId, token: "lock-token-1" }]);
+    expect(lock.isHeld(conversationId)).toBe(false);
+  });
+
+  it("holds separate locks for different conversations", async () => {
+    const fixture = createCoreFixture();
+    const lock = new ControlledTurnLock();
+    fixture.turnLock = lock;
+    const { chat, conversations, characterId, conversationId } = await seed(fixture);
+    const other = await conversations.create(OWNER_ID, { characterId });
+
+    const iterable = chat.send({ ownerId: OWNER_ID, conversationId, content: "你好" });
+    const first = iterable[Symbol.asyncIterator]();
+    await first.next();
+    const otherEvents = await collect(
+      chat.send({ ownerId: OWNER_ID, conversationId: other.id, content: "你好" }),
+    );
+    await first.return?.(undefined);
+
+    expect(otherEvents.at(-1)?.type).toBe("message.done");
+    expect(lock.acquireCalls.map((call) => call.conversationId)).toEqual([
+      conversationId,
+      other.id,
+    ]);
+    expect(lock.releases.map((release) => release.conversationId)).toEqual([
+      other.id,
+      conversationId,
+    ]);
+  });
+
+  it("locks regenerate turns and reports busy while held", async () => {
+    const fixture = createCoreFixture();
+    const lock = new ControlledTurnLock();
+    fixture.turnLock = lock;
+    const { chat, conversationId } = await seed(fixture);
+    await collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "第一句" }));
+    const reply = fixture.repositories.messages.items.at(-1);
+    if (!reply) throw new Error("seed 失败");
+
+    lock.heldByOthers.add(conversationId);
+    await expect(
+      collect(chat.regenerate({ ownerId: OWNER_ID, conversationId, messageId: reply.id })),
+    ).rejects.toMatchObject({ code: "conversation_busy" });
+    expect(lock.releases).toHaveLength(1);
+
+    lock.heldByOthers.delete(conversationId);
+    const events = await collect(
+      chat.regenerate({ ownerId: OWNER_ID, conversationId, messageId: reply.id }),
+    );
+    expect(events.at(-1)?.type).toBe("message.done");
+    expect(lock.acquireCalls).toHaveLength(3);
+    expect(lock.releases.map((release) => release.token)).toEqual(["lock-token-1", "lock-token-2"]);
+    expect(lock.isHeld(conversationId)).toBe(false);
   });
 });

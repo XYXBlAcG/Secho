@@ -14,3 +14,4 @@
 - [记忆与人格评测（2026-11-15）](./eval/2026-11-15-memory-persona-eval.md)：30 条种子事实召回 100%、跨角色泄漏 0、人格有界/锁/回滚/衰减、真实模型信号 E2E。
 - [项目审核（2026-11-15）](./reviews/2026-11-15-project-audit.md)：问题证据、风险优先级与改进建议。
 - [审核问题修复跟踪（2026-11-15）](./reviews/2026-11-15-fix-tracking.md) 与 [记忆派生控制设计](./reviews/2026-11-15-memory-derivation-design.md)。
+- [计划：聊天原生化回复与更详细的角色资料](./plans/2026-11-15-chat-native-style.md)。

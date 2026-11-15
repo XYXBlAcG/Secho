@@ -1,5 +1,6 @@
 import { bigint, index, pgTable, smallint, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { users } from "./auth.ts";
+import { conversations } from "./conversations.ts";
 
 export const telegramBotSettings = pgTable("telegram_bot_settings", {
   id: text("id").primaryKey(),
@@ -21,6 +22,9 @@ export const telegramLinks = pgTable(
     status: text("status", { enum: ["active", "revoked"] })
       .default("active")
       .notNull(),
+    activeConversationId: uuid("active_conversation_id").references(() => conversations.id, {
+      onDelete: "set null",
+    }),
     linkedAt: timestamp("linked_at", { withTimezone: true }).defaultNow().notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
   },
@@ -79,3 +83,13 @@ export const telegramOutboundMessages = pgTable(
     index("idx_telegram_outbound_chat").on(table.chatId, table.createdAt),
   ],
 );
+
+export const conversationTurns = pgTable("conversation_turns", {
+  conversationId: uuid("conversation_id")
+    .primaryKey()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  token: text("token").notNull(),
+  holder: text("holder").notNull(),
+  acquiredAt: timestamp("acquired_at", { withTimezone: true }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});

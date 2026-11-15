@@ -9,7 +9,6 @@ import type { ChatServiceErrorCode } from "@secho/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context.ts";
-import { releaseConversationStream, tryAcquireConversationStream } from "../idle-streams.ts";
 import { parseBody, parseParams } from "../parsers.ts";
 import { authenticate } from "../session.ts";
 
@@ -23,6 +22,8 @@ function toStreamErrorCode(code: ChatServiceErrorCode): ChatStreamErrorCode {
     case "character_not_found":
     case "conversation_not_found":
       return "conversation_not_found";
+    case "conversation_busy":
+      return "conversation_busy";
     case "regenerate_target_invalid":
       return "regenerate_target_invalid";
     case "context_budget_exceeded":
@@ -104,20 +105,14 @@ export function registerChatRoutes(app: FastifyInstance, context: AppContext): v
     if (!user) return reply;
     const { id } = parseParams(request, conversationParamsSchema);
     const input = parseBody(request, sendMessageInputSchema);
-    if (!tryAcquireConversationStream(id))
-      return reply.code(409).send({ code: "conflict", message: "上一条回复仍在生成中" });
-    try {
-      await streamReply(request, reply, (signal) =>
-        context.services.chat.send({
-          ownerId: user.id,
-          conversationId: id,
-          content: input.content,
-          signal,
-        }),
-      );
-    } finally {
-      releaseConversationStream(id);
-    }
+    await streamReply(request, reply, (signal) =>
+      context.services.chat.send({
+        ownerId: user.id,
+        conversationId: id,
+        content: input.content,
+        signal,
+      }),
+    );
     return reply;
   });
 
@@ -126,20 +121,14 @@ export function registerChatRoutes(app: FastifyInstance, context: AppContext): v
     if (!user) return reply;
     const { id } = parseParams(request, conversationParamsSchema);
     const input = parseBody(request, regenerateMessageInputSchema);
-    if (!tryAcquireConversationStream(id))
-      return reply.code(409).send({ code: "conflict", message: "上一条回复仍在生成中" });
-    try {
-      await streamReply(request, reply, (signal) =>
-        context.services.chat.regenerate({
-          ownerId: user.id,
-          conversationId: id,
-          messageId: input.messageId,
-          signal,
-        }),
-      );
-    } finally {
-      releaseConversationStream(id);
-    }
+    await streamReply(request, reply, (signal) =>
+      context.services.chat.regenerate({
+        ownerId: user.id,
+        conversationId: id,
+        messageId: input.messageId,
+        signal,
+      }),
+    );
     return reply;
   });
 }

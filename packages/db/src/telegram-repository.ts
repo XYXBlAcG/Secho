@@ -26,6 +26,7 @@ function toLink(row: typeof telegramLinks.$inferSelect): TelegramLink {
     chatId: row.chatId.toString(),
     username: row.username,
     status: row.status,
+    activeConversationId: row.activeConversationId,
     linkedAt: row.linkedAt,
     revokedAt: row.revokedAt,
   };
@@ -93,6 +94,19 @@ export class PostgresTelegramRepository implements TelegramRepository {
       .from(telegramLinks)
       .where(eq(telegramLinks.chatId, BigInt(chatId)))
       .limit(1);
+    const row = rows[0];
+    return row === undefined ? null : toLink(row);
+  }
+
+  async setActiveConversation(
+    linkId: string,
+    conversationId: string | null,
+  ): Promise<TelegramLink | null> {
+    const rows = await this.db
+      .update(telegramLinks)
+      .set({ activeConversationId: conversationId })
+      .where(eq(telegramLinks.id, linkId))
+      .returning();
     const row = rows[0];
     return row === undefined ? null : toLink(row);
   }

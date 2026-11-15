@@ -6,6 +6,7 @@ export const apiErrorCodeSchema = z.enum([
   "forbidden",
   "not_found",
   "conflict",
+  "conversation_busy",
   "rate_limited",
   "bad_gateway",
   "internal",

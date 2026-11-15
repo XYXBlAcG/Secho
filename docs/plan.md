@@ -1454,6 +1454,10 @@ Telegram 网关（2026-11-15 交付）：[telegram-gateway.ts](../apps/server/sr
 
 ---
 
+聊天原生化与深度角色资料（规划）：见 [计划：聊天原生化回复与更详细的角色资料](./plans/2026-11-15-chat-native-style.md)——渠道化表达（Web/Telegram 不同节奏）、多段消息、自然使用 emoji/Telegram 贴纸、去除括号动作旁白、角色短描述 + 可选深度设定集与导入扩展；分 N1–N5 阶段实施。
+
+Telegram 可靠性第二批（2026-11-15）：入站 update_id 回执与 offset 持久化、外发 Outbox（分片/重试/429）、每 chat 串行队列与积压提示（第一批已完成）；显式路由 `/characters`、`/chat`、`/new`、`/who` 与 `telegram_links.active_conversation_id` 活跃会话；Web/Telegram 共用 ChatService 会话生成锁（`conversation_turns`，`conversation_busy`），HTTP 进程内锁移除。剩余：严格入站处理作业/租约、外发死信、多实例网关租约。
+
 审核修复（2026-11-15）：按 [项目审核](./reviews/2026-11-15-project-audit.md) 修复 R01–R15；R06 抽取处理单元、R09 派生敏感度传播与 R11 派生失效已实施，设计与实现索引见 [记忆派生控制设计](./reviews/2026-11-15-memory-derivation-design.md)；状态与回归索引见 [修复跟踪](./reviews/2026-11-15-fix-tracking.md)。
 
 M3 实现记录（2026-11-15）：Telegram 基础与网关已交付——加密 Bot Token 设置（用户本人在 Web 填写，仅回显末四位）、绑定码与 Telegram 账号绑定/解绑、Bot API 客户端、long polling 网关（/start /help /unbind、私聊文本路由到最近会话、4096 分片、每 chat 限流、429/401 退避、日志脱敏）、Web 设置页 Telegram 区；`TELEGRAM_POLLING_ENABLED` 开关。未做：Webhook、多 Bot、令牌桶限流、审计、主动消息（M3 后续）。OpenCode Go Provider：新增 `opencode-go` 类型（OpenAI 兼容 Go 端点，自动注入每会话 `x-opencode-session`，Web 设置页一键预置 `deepseek-v4.1-flash`，Key 由用户填写）。

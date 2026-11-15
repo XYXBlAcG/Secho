@@ -6,6 +6,7 @@ export * from "./lore-repository.ts";
 export * from "./extraction-run-repository.ts";
 export * from "./memory-derivation-repository.ts";
 export * from "./memory-repository.ts";
+export * from "./conversation-turn-lock.ts";
 export * from "./migrate.ts";
 export * from "./profile-review-repository.ts";
 export * from "./outbox-repository.ts";

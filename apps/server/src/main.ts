@@ -15,6 +15,8 @@ const telegramGateway = config.telegramPollingEnabled
   ? new TelegramGateway({
       getToken: () => context.services.telegramSettings.getToken(),
       linkService: context.services.telegramLinks,
+      characterService: context.services.characters,
+      conversationService: context.services.conversations,
       chat: context.services.chat,
       conversations: context.repositories.conversations,
       reliability: context.repositories.telegramGateway,
