@@ -20,6 +20,7 @@ import type {
   TelegramBindCode,
   TelegramBotSettingsRecord,
   TelegramLink,
+  TelegramOutboundMessage,
   TraitEvidence,
   TraitUpdate,
   UsageEvent,
@@ -221,6 +222,21 @@ export interface TelegramRepository {
   revokeLink(userId: string, linkId: string, revokedAt: Date): Promise<TelegramLink | null>;
 }
 
+export interface TelegramGatewayRepository {
+  claimUpdate(updateId: number, chatId: string): Promise<boolean>;
+  getOffset(): Promise<number | null>;
+  saveOffset(offset: number): Promise<void>;
+  enqueueOutbound(message: TelegramOutboundMessage): Promise<void>;
+  listPendingOutbound(limit: number, now: Date): Promise<TelegramOutboundMessage[]>;
+  markOutboundSent(id: string, sentAt: Date): Promise<void>;
+  markOutboundFailed(
+    id: string,
+    attempts: number,
+    nextAttemptAt: Date,
+    lastError: string,
+  ): Promise<void>;
+}
+
 export interface Repositories {
   characters: CharacterRepository;
   conversations: ConversationRepository;
@@ -238,6 +254,7 @@ export interface Repositories {
   traits: TraitRepository;
   profileReviews: ProfileReviewRepository;
   telegram: TelegramRepository;
+  telegramGateway: TelegramGatewayRepository;
 }
 
 export interface UnitOfWork {

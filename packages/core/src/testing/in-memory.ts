@@ -29,6 +29,7 @@ import type {
   TelegramBindCode,
   TelegramBotSettingsRecord,
   TelegramLink,
+  TelegramOutboundMessage,
   UsageEvent,
   UserCharacterAddress,
 } from "../entities.ts";
@@ -63,6 +64,7 @@ import type {
   PromptSnapshotRepository,
   RedeemBindCodeInput,
   Repositories,
+  TelegramGatewayRepository,
   TelegramRepository,
   UnitOfWork,
   UsageRepository,
@@ -735,6 +737,58 @@ export class InMemoryTelegramRepository implements TelegramRepository {
   }
 }
 
+export class InMemoryTelegramGatewayRepository implements TelegramGatewayRepository {
+  readonly receipts = new Set<number>();
+  readonly outbound: TelegramOutboundMessage[] = [];
+  offset: number | null = null;
+
+  async claimUpdate(updateId: number, _chatId: string): Promise<boolean> {
+    if (this.receipts.has(updateId)) return false;
+    this.receipts.add(updateId);
+    return true;
+  }
+
+  async getOffset(): Promise<number | null> {
+    return this.offset;
+  }
+
+  async saveOffset(offset: number): Promise<void> {
+    this.offset = offset;
+  }
+
+  async enqueueOutbound(message: TelegramOutboundMessage): Promise<void> {
+    this.outbound.push(message);
+  }
+
+  async listPendingOutbound(limit: number, now: Date): Promise<TelegramOutboundMessage[]> {
+    return this.outbound
+      .filter((item) => item.status === "pending" && item.nextAttemptAt <= now)
+      .slice(0, limit);
+  }
+
+  async markOutboundSent(id: string, sentAt: Date): Promise<void> {
+    const item = this.outbound.find((entry) => entry.id === id);
+    if (item) {
+      item.status = "sent";
+      item.sentAt = sentAt;
+    }
+  }
+
+  async markOutboundFailed(
+    id: string,
+    attempts: number,
+    nextAttemptAt: Date,
+    lastError: string,
+  ): Promise<void> {
+    const item = this.outbound.find((entry) => entry.id === id);
+    if (item) {
+      item.attempts = attempts;
+      item.nextAttemptAt = nextAttemptAt;
+      item.lastError = lastError;
+    }
+  }
+}
+
 export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly lore = new InMemoryLoreEntryRepository();
   readonly characters = new InMemoryCharacterRepository(this.lore.items);
@@ -752,6 +806,7 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly traits = new InMemoryTraitRepository();
   readonly profileReviews = new InMemoryProfileReviewRepository();
   readonly telegram = new InMemoryTelegramRepository();
+  readonly telegramGateway = new InMemoryTelegramGatewayRepository();
 
   async run<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
     return work(this);

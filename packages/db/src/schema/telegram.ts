@@ -1,4 +1,4 @@
-import { bigint, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, index, pgTable, smallint, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { users } from "./auth.ts";
 
 export const telegramBotSettings = pgTable("telegram_bot_settings", {
@@ -36,3 +36,46 @@ export const telegramBindCodes = pgTable("telegram_bind_codes", {
   usedAt: timestamp("used_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const telegramUpdateReceipts = pgTable(
+  "telegram_update_receipts",
+  {
+    updateId: bigint("update_id", { mode: "number" }).primaryKey(),
+    chatId: bigint("chat_id", { mode: "number" }).notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).defaultNow().notNull(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+  },
+  (table) => [index("idx_telegram_update_receipts_chat").on(table.chatId, table.receivedAt)],
+);
+
+export const telegramGatewayState = pgTable("telegram_gateway_state", {
+  id: text("id").primaryKey(),
+  offset: bigint("offset", { mode: "number" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const telegramOutboundMessages = pgTable(
+  "telegram_outbound_messages",
+  {
+    id: uuid("id").primaryKey(),
+    chatId: bigint("chat_id", { mode: "number" }).notNull(),
+    text: text("text").notNull(),
+    replyToMessageId: bigint("reply_to_message_id", { mode: "number" }),
+    status: text("status", { enum: ["pending", "sent", "failed"] })
+      .default("pending")
+      .notNull(),
+    attempts: smallint("attempts").default(0).notNull(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).defaultNow().notNull(),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("idx_telegram_outbound_status_next").on(
+      table.status,
+      table.nextAttemptAt,
+      table.createdAt,
+    ),
+    index("idx_telegram_outbound_chat").on(table.chatId, table.createdAt),
+  ],
+);

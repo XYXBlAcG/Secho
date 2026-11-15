@@ -338,3 +338,18 @@ export interface MemoryExtractionRun {
   createdAt: Date;
   appliedAt: Date | null;
 }
+
+export type TelegramOutboundStatus = "pending" | "sent" | "failed";
+
+export interface TelegramOutboundMessage {
+  id: string;
+  chatId: string;
+  text: string;
+  replyToMessageId: string | null;
+  status: TelegramOutboundStatus;
+  attempts: number;
+  nextAttemptAt: Date;
+  lastError: string | null;
+  createdAt: Date;
+  sentAt: Date | null;
+}
