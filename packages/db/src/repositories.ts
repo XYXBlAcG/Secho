@@ -4,6 +4,7 @@ import type {
   CharacterVersion,
   Conversation,
   ConversationRepository,
+  ConversationWithLastMessage,
   AddCharacterVersionRecord,
   CreateCharacterRecord,
   CreateConversationRecord,
@@ -15,7 +16,7 @@ import type {
   UsageEvent,
   UsageRepository,
 } from "@secho/core";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
 import { PostgresUserCharacterAddressRepository } from "./address-repository.ts";
 import { PostgresLlmProviderSettingsRepository } from "./llm-settings-repository.ts";
@@ -55,6 +56,33 @@ type MessageColumns = Pick<
 
 type MessagePathRow = Omit<MessageColumns, "createdAt"> & { createdAtMs: number };
 
+type ConversationFields = Pick<
+  ConversationRow,
+  | "id"
+  | "ownerId"
+  | "characterId"
+  | "characterVersionId"
+  | "mode"
+  | "title"
+  | "activeLeafMessageId"
+  | "memoryCursorMessageId"
+  | "createdAt"
+>;
+
+interface ConversationWithPreviewRow extends Record<string, unknown> {
+  id: string;
+  ownerId: string;
+  characterId: string;
+  characterVersionId: string;
+  mode: Conversation["mode"];
+  title: string | null;
+  activeLeafMessageId: string | null;
+  memoryCursorMessageId: string | null;
+  createdAtMs: number;
+  lastMessageAtMs: number | null;
+  lastMessagePreview: string | null;
+}
+
 function toCharacterVersion(row: CharacterVersionRow): CharacterVersion {
   return {
     id: row.id,
@@ -80,7 +108,7 @@ function toCharacterRecord(character: CharacterRow, version: CharacterVersionRow
   };
 }
 
-function toConversation(row: ConversationRow): Conversation {
+function toConversation(row: ConversationFields): Conversation {
   return {
     id: row.id,
     ownerId: row.ownerId,
@@ -327,13 +355,38 @@ class PostgresConversationRepository implements ConversationRepository {
     return row ? toConversation(row) : null;
   }
 
-  async listByOwner(ownerId: string): Promise<Conversation[]> {
-    const rows = await this.db
-      .select()
-      .from(conversations)
-      .where(eq(conversations.ownerId, ownerId))
-      .orderBy(desc(conversations.createdAt));
-    return rows.map(toConversation);
+  async listByOwnerWithPreview(ownerId: string): Promise<ConversationWithLastMessage[]> {
+    const result = await this.db.execute<ConversationWithPreviewRow>(sql`
+      select
+        c.id,
+        c.owner_id as "ownerId",
+        c.character_id as "characterId",
+        c.character_version_id as "characterVersionId",
+        c.mode,
+        c.title,
+        c.active_leaf_message_id as "activeLeafMessageId",
+        c.memory_cursor_message_id as "memoryCursorMessageId",
+        round(extract(epoch from c.created_at) * 1000)::double precision as "createdAtMs",
+        round(extract(epoch from latest.created_at) * 1000)::double precision as "lastMessageAtMs",
+        latest.preview as "lastMessagePreview"
+      from conversations c
+      left join lateral (
+        select created_at, left(content, 80) as preview
+        from messages
+        where conversation_id = c.id
+        order by created_at desc, id desc
+        limit 1
+      ) latest on true
+      where c.owner_id = ${ownerId}
+      order by coalesce(latest.created_at, c.created_at) desc, c.created_at desc, c.id
+    `);
+    return result.rows.map(({ createdAtMs, lastMessageAtMs, lastMessagePreview, ...row }) => ({
+      ...toConversation({ ...row, createdAt: new Date(createdAtMs) }),
+      lastMessage:
+        lastMessageAtMs === null
+          ? null
+          : { createdAt: new Date(lastMessageAtMs), preview: lastMessagePreview ?? "" },
+    }));
   }
 
   async setActiveLeaf(conversationId: string, messageId: string): Promise<void> {

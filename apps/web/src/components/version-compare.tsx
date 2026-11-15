@@ -50,7 +50,7 @@ export function VersionCompare({
               </span>
               <span
                 className={`w-9 text-right text-xs tabular-nums ${
-                  diff.delta > 0 ? "text-accent/80" : "text-muted"
+                  diff.delta > 0 ? "text-accent" : "text-muted"
                 }`}
               >
                 {diff.delta > 0 ? `+${diff.delta}` : diff.delta}

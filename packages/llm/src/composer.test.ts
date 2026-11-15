@@ -102,7 +102,7 @@ describe("ChatPromptComposer", () => {
       })),
     ).toEqual([
       { id: "system", priority: 100, minTokens: 120, maxTokens: 320, trim: "drop" },
-      { id: "character", priority: 90, minTokens: 100, maxTokens: 1800, trim: "drop" },
+      { id: "character", priority: 90, minTokens: 100, maxTokens: 3600, trim: "drop" },
       { id: "history", priority: 60, minTokens: 60, maxTokens: 6000, trim: "oldest-first" },
       {
         id: "post_history",

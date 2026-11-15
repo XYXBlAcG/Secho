@@ -15,6 +15,8 @@ export const conversationSchema = z.object({
   mode: conversationModeSchema,
   title: z.string().nullable(),
   activeLeafMessageId: z.uuid().nullable(),
+  lastMessageAt: z.iso.datetime().nullable(),
+  lastMessagePreview: z.string().nullable(),
   createdAt: z.iso.datetime(),
 });
 export type ConversationDto = z.infer<typeof conversationSchema>;

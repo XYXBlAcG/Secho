@@ -57,6 +57,15 @@ export function validateAttributeDefinitions(definitions: AttributeDefinition[])
     definitionsById.set(definition.id, definition);
   }
   for (const definition of definitions) {
+    if (definition.parent !== undefined) {
+      const parent = definitionsById.get(definition.parent);
+      if (parent === undefined) {
+        throw new Error(`属性 ${definition.id} 的父属性 ${definition.parent} 不存在`);
+      }
+      if (parent.category !== definition.category) {
+        throw new Error(`属性 ${definition.id} 的父属性 ${definition.parent} 类别不一致`);
+      }
+    }
     for (const conflict of definition.conflicts) {
       const target = definitionsById.get(conflict.target);
       if (target === undefined) {
@@ -74,6 +83,17 @@ export function validateAttributeDefinitions(definitions: AttributeDefinition[])
       if (!definitionsById.has(targetId)) {
         throw new Error(`属性 ${definition.id} 的协同目标 ${targetId} 不存在`);
       }
+    }
+  }
+  for (const definition of definitions) {
+    const visited = new Set<string>();
+    let current: AttributeDefinition | undefined = definition;
+    while (current !== undefined) {
+      if (visited.has(current.id)) {
+        throw new Error(`属性 ${definition.id} 的父属性链出现循环`);
+      }
+      visited.add(current.id);
+      current = current.parent === undefined ? undefined : definitionsById.get(current.parent);
     }
   }
 }
@@ -169,6 +189,17 @@ export function compilePersona(input: PersonaCompileInput): AttributePlan {
       }
       dropped.push({ attributeId: candidate.definition.id, reason: "category-budget" });
     }
+  }
+
+  const subsumedParents = new Set<string>();
+  for (const candidate of selectedCandidates.values()) {
+    const parentId = candidate.definition.parent;
+    if (parentId === undefined) continue;
+    if (selectedCandidates.has(parentId)) subsumedParents.add(parentId);
+  }
+  for (const attributeId of [...subsumedParents].sort(compareIds)) {
+    selectedCandidates.delete(attributeId);
+    dropped.push({ attributeId, reason: "subsumed-by-child" });
   }
 
   const selectedEntries = [...selectedCandidates.entries()].sort(([leftId], [rightId]) =>

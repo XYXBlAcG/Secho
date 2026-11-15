@@ -11,6 +11,7 @@ import type {
   CharacterVersion,
   Conversation,
   ConversationMode,
+  ConversationWithLastMessage,
   LlmProviderSettingsRecord,
   LoreEntry,
   LoreEntryDraft,
@@ -72,7 +73,7 @@ export interface CreateConversationRecord {
 export interface ConversationRepository {
   create(input: CreateConversationRecord): Promise<Conversation>;
   findById(id: string): Promise<Conversation | null>;
-  listByOwner(ownerId: string): Promise<Conversation[]>;
+  listByOwnerWithPreview(ownerId: string): Promise<ConversationWithLastMessage[]>;
   setActiveLeaf(conversationId: string, messageId: string): Promise<void>;
   setMemoryCursor(conversationId: string, messageId: string | null): Promise<void>;
 }

@@ -13,8 +13,10 @@ import {
   useMessages,
   useSwitchActiveLeaf,
 } from "../lib/queries.ts";
+import { ThemeToggle } from "../components/theme-toggle.tsx";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
+import { ConversationSwitcher } from "../components/conversation-switcher.tsx";
 import { MessageBranchNav } from "../components/message-branch-nav.tsx";
 import { MessageSnapshotDrawer } from "../components/message-snapshot-drawer.tsx";
 
@@ -129,6 +131,7 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
       setStreaming(false);
       setTyping(false);
       await queryClient.invalidateQueries({ queryKey: messagesKey });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.conversationList });
     }
   };
 
@@ -224,6 +227,9 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
         </Link>
         <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink/90">{characterName}</p>
         {characterId.length > 0 && (
+          <ConversationSwitcher characterId={characterId} conversationId={conversationId} />
+        )}
+        {characterId.length > 0 && (
           <Link
             to={`/memory/${characterId}`}
             className="shrink-0 rounded-full px-3 py-1.5 text-xs text-muted transition-colors hover:bg-panel hover:text-ink"
@@ -231,6 +237,7 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
             记忆
           </Link>
         )}
+        <ThemeToggle />
       </header>
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">

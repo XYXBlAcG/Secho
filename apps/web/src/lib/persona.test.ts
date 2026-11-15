@@ -4,6 +4,7 @@ import {
   applyPersonaPatches,
   buildCategoryViews,
   diffAttributeWeights,
+  groupAttributeDefinitions,
   groupSelectionsByCategory,
   isDirty,
   readWeight,
@@ -304,5 +305,44 @@ describe("版本权重差异", () => {
     ).toEqual([
       { attributeId: "gentle", name: "温柔", beforeWeight: 0, afterWeight: 25, delta: 25 },
     ]);
+  });
+});
+
+describe("属性父子分组", () => {
+  it("按父属性分组并保留定义顺序", () => {
+    const groups = groupAttributeDefinitions([
+      { id: "animal_ears" },
+      { id: "rabbit_ears", parent: "animal_ears" },
+      { id: "gentle" },
+      { id: "cat_ears", parent: "animal_ears" },
+    ]);
+    expect(
+      groups.map((group) => [group.parent.id, group.children.map((child) => child.id)]),
+    ).toEqual([
+      ["animal_ears", ["rabbit_ears", "cat_ears"]],
+      ["gentle", []],
+    ]);
+  });
+
+  it("父属性缺失或自引用时按根属性展示", () => {
+    const groups = groupAttributeDefinitions([
+      { id: "orphan", parent: "missing" },
+      { id: "self", parent: "self" },
+    ]);
+    expect(groups.map((group) => group.parent.id)).toEqual(["orphan", "self"]);
+    expect(groups.every((group) => group.children.length === 0)).toBe(true);
+  });
+
+  it("子属性计入所属分类的启用计数", () => {
+    const parent = definition("animal_ears", "appearance");
+    const child = {
+      ...definition("rabbit_ears", "appearance"),
+      parent: "animal_ears",
+    } as AttributeDefinition;
+    const views = buildCategoryViews([parent, child], labels, budgets, {
+      animal_ears: { weight: 0, locked: false },
+      rabbit_ears: { weight: 60, locked: false },
+    });
+    expect(views.find((view) => view.category === "appearance")?.activeCount).toBe(1);
   });
 });

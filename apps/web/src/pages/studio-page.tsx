@@ -5,6 +5,7 @@ import { CharacterAddressField } from "../components/character-address-field.tsx
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
 import { PersonaEditPanel } from "../components/persona-edit-panel.tsx";
+import { StudioAttributeList } from "../components/studio-attribute-list.tsx";
 import { VersionCompare } from "../components/version-compare.tsx";
 import { isUnauthorizedError } from "../lib/api-error.ts";
 import {
@@ -29,7 +30,7 @@ import {
 import { formatDateTime } from "../lib/time.ts";
 
 const SCENARIOS = [
-  { id: "first_meet", label: "初见", text: "你好，初次见面。我叫林夕，今天刚搬到你隔壁。" },
+  { id: "first_meet", label: "初见", text: "你好，初次见面。" },
   { id: "compliment", label: "被夸", text: "你今天看起来状态很好，刚才说话的样子也很温柔。" },
   { id: "cold_shoulder", label: "被冷落", text: "……算了，你好像不太想理我，我先走了。" },
 ] as const;
@@ -304,59 +305,12 @@ function StudioPage({ characterId }: { characterId: string }) {
                 })}
               </nav>
 
-              <ul className="min-w-0 flex-1">
-                {definitions.map((definition) => {
-                  const setting = readWeight(weights, definition.id);
-                  return (
-                    <li key={definition.id} className="py-3">
-                      <div className="flex items-baseline gap-3">
-                        <div className="min-w-0 flex-1">
-                          <p
-                            className={`text-sm ${setting.weight > 0 ? "text-ink" : "text-muted"}`}
-                          >
-                            {definition.names.zh}
-                          </p>
-                          <p className="mt-0.5 truncate text-xs text-muted/80">
-                            {definition.description}
-                          </p>
-                        </div>
-                        <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">
-                          {setting.weight}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleLock(definition.id)}
-                          aria-pressed={setting.locked}
-                          aria-label={
-                            setting.locked
-                              ? `解锁${definition.names.zh}`
-                              : `锁定${definition.names.zh}`
-                          }
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] transition-colors ${
-                            setting.locked
-                              ? "bg-accent/15 text-accent"
-                              : "text-muted/60 hover:bg-panel hover:text-muted"
-                          }`}
-                        >
-                          锁
-                        </button>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        step={5}
-                        value={setting.weight}
-                        onChange={(event) =>
-                          changeWeight(definition.id, Number(event.target.value))
-                        }
-                        aria-label={`${definition.names.zh}权重`}
-                        className="mt-2 h-1 w-full cursor-pointer accent-accent"
-                      />
-                    </li>
-                  );
-                })}
-              </ul>
+              <StudioAttributeList
+                definitions={definitions}
+                weights={weights}
+                onChangeWeight={changeWeight}
+                onToggleLock={toggleLock}
+              />
             </div>
           </section>
 
@@ -428,7 +382,7 @@ function StudioPage({ characterId }: { characterId: string }) {
                           {softConflicts.map((conflict) => (
                             <li
                               key={conflict.attributes.join("-")}
-                              className="text-[11px] leading-snug text-accent/80"
+                              className="text-[11px] leading-snug text-accent"
                             >
                               {conflict.note}
                             </li>

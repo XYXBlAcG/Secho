@@ -88,7 +88,7 @@ export function CharacterAddressField({ characterId }: { characterId: string }) 
         className="w-28 min-w-0 rounded-lg bg-panel/70 px-2.5 py-1.5 text-sm text-ink placeholder:text-muted/60 focus:outline-none focus:ring-2 focus:ring-accent/30 disabled:opacity-50"
       />
       {save.isPending && <LoadingDots className="text-muted" />}
-      {savedAt !== null && <span className="text-[11px] text-accent/80">已保存</span>}
+      {savedAt !== null && <span className="text-[11px] text-accent">已保存</span>}
       {validation !== null && (
         <span role="alert" className="text-[11px] text-danger">
           {validation}

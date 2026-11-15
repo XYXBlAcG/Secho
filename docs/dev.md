@@ -95,11 +95,21 @@ docker compose up -d
 - Web 配置远程 Base URL 必须 HTTPS；本地 Ollama（`http://127.0.0.1:11434/v1`）允许 http。
 - 服务端默认值（可选）：`LLM_PROVIDER`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，未配置 Provider 的用户会使用它；变量与校验规则见 [.env.example](../.env.example) 与 [packages/config](../packages/config)。
 
-## 角色卡与世界书
+## 角色卡支持格式
 
-- 支持 CCv2/CCv3 JSON 与带 `chara`/`ccv3` 数据块的 PNG 导入（tEXt/zTXt/iTXt），导出 V2/V3 JSON；入口在 Web 角色页。
-- 导入会保留原始卡到 `character_versions.source_card`，并生成属性权重**建议**（不自动覆盖，可在 Studio 确认后保存新版本）。
-- 角色书 `character_book` 子集导入为 `lore_entries`（keys/secondary_keys/constant/selective/order/position/enabled），聊天时按最近对话关键词匹配后注入 Prompt；正则关键词与 V3 decorator 目前忽略并给出警告。实现见 [character-card.ts](../packages/core/src/character-card.ts) 与 [lorebook.ts](../packages/core/src/lorebook.ts)。
+支持 JSON（CCv2 / CCv3）与 PNG（`chara` / `ccv3` 文本块，tEXt / zTXt / iTXt，块内容为 base64 编码的 JSON，也兼容未编码 JSON）导入，导出 CCv2 / CCv3 JSON；入口在 Web 角色页。解析、字段映射与导出骨架的唯一实现见 [character-card.ts](../packages/core/src/character-card.ts)。
+
+| 角色卡字段                                                           | 落库位置                                                                                              |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `name`、`nickname`                                                   | `characters.name`、`characters.nickname`                                                              |
+| `description`、`personality`、`scenario`、`first_mes`、`mes_example` | `character_versions.core` 对应字段                                                                    |
+| `tags`                                                               | 仅参与导入时的属性权重建议，不单独落库                                                                |
+| `character_book`                                                     | `lore_entries`（keys / secondary_keys / constant / selective / insertion_order / position / enabled） |
+| 其余字段（`extensions`、`assets` 等）                                | `character_versions.source_card` 原样保留                                                             |
+
+导入流程：`POST /api/characters/import` 解析并创建角色（不套用建议权重）→ 响应返回属性权重建议 `suggestedAttributeWeights` 与 `attributePlan` → Web 展示 → Studio 确认后保存为新版本。世界书按最近对话关键词匹配后注入 Prompt；正则关键词与 V3 decorator 忽略并给出警告，见 [lorebook.ts](../packages/core/src/lorebook.ts)。
+
+示例模板：`GET /api/character-cards/template?v=2|3`（需登录）返回可下载的 JSON 附件，字段与导出格式一致、数组为空，填写后可从 Web 角色页导入。
 
 ## 属性内容维护
 
@@ -125,6 +135,13 @@ pnpm test -- --project unit packages/attributes
 - 检索默认关键词（中文 2-gram）+ 重要性 + 时间衰减 + 关系亲和；配置 `EMBEDDING_BASE_URL/API_KEY/MODEL`（OpenAI 兼容 embeddings，维度固定 1536）后启用向量混合检索。
 - 聊天详情抽屉可查看每条回复实际使用的记忆（PromptSnapshot.memoryIds）。
 - 敏感（sensitive/secret）记忆不会被自动注入；边界（boundary）记忆会以「必须遵守」分组注入。
+
+## Web 入口速览
+
+- 角色页：角色卡（继续聊天/新对话）、「对话」历史、内置角色（八奈见杏菜一键添加）、导入格式说明与示例模板下载。
+- `/conversations`：全部对话按最近活动倒序，可切换/新建。
+- 页头主题按钮：跟随系统 / 浅色 / 深色（localStorage 记忆）。
+- `/studio/:characterId` 人设工坊；`/memory/:characterId` 记忆与每周审阅；`/persona/:characterId` 关系与人格时间线；`/settings` 模型与密钥。
 
 ## 关系与人格（M2-B）
 

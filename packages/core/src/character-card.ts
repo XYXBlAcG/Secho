@@ -1,5 +1,9 @@
 import { inflateSync } from "node:zlib";
-import type { CharacterCore } from "@secho/contracts";
+import type {
+  CharacterCardExportFile,
+  CharacterCardExportFormat,
+  CharacterCore,
+} from "@secho/contracts";
 import type {
   CharacterRecord,
   CharacterVersion,
@@ -318,21 +322,62 @@ export function parseLoreEntries(characterBook: unknown): {
 export function exportCharacterCard(input: {
   character: CharacterRecord;
   version: CharacterVersion;
-  format: "v2" | "v3";
-}): {
-  spec: "chara_card_v2" | "chara_card_v3";
-  spec_version: string;
-  data: Record<string, unknown>;
-} {
+  format: CharacterCardExportFormat;
+}): CharacterCardExportFile {
   const { character, version, format } = input;
   const original: Record<string, unknown> = {};
   const sourceCard = version.sourceCard;
   if (isRecord(sourceCard.data)) Object.assign(original, sourceCard.data);
   else if (isRecord(sourceCard.original)) Object.assign(original, sourceCard.original);
-  const core = version.core;
+  return {
+    ...characterCardSpec(format),
+    data: buildCharacterCardData(
+      { name: character.name, nickname: character.nickname, core: version.core, original },
+      format,
+    ),
+  };
+}
+
+const TEMPLATE_CORE: CharacterCore = {
+  description: "在这里写角色的身份、外貌、经历与关系。",
+  personality: "在这里写角色稳定的性格与说话方式。",
+  scenario: "在这里写对话发生的场景与前提。",
+  firstMessage: "在这里写角色的开场白。",
+  exampleDialogue: "用户：示例用户消息\n角色：示例角色回复",
+};
+
+export function characterCardTemplate(format: CharacterCardExportFormat): CharacterCardExportFile {
+  return {
+    ...characterCardSpec(format),
+    data: buildCharacterCardData(
+      { name: "示例角色", nickname: "小名", core: TEMPLATE_CORE, original: {} },
+      format,
+    ),
+  };
+}
+
+function characterCardSpec(format: CharacterCardExportFormat): {
+  spec: CharacterCardExportFile["spec"];
+  spec_version: string;
+} {
+  return format === "v2"
+    ? { spec: "chara_card_v2", spec_version: "2.0" }
+    : { spec: "chara_card_v3", spec_version: "3.0" };
+}
+
+function buildCharacterCardData(
+  input: {
+    name: string;
+    nickname: string | null;
+    core: CharacterCore;
+    original: Record<string, unknown>;
+  },
+  format: CharacterCardExportFormat,
+): Record<string, unknown> {
+  const { name, nickname, core, original } = input;
   const data: Record<string, unknown> = {
     ...original,
-    name: character.name,
+    name,
     description: core.description,
     personality: core.personality,
     scenario: core.scenario,
@@ -340,42 +385,34 @@ export function exportCharacterCard(input: {
     mes_example: core.exampleDialogue,
     tags: Array.isArray(original.tags) ? original.tags : [],
   };
-  if (character.nickname !== null) data.nickname = character.nickname;
+  if (nickname !== null) data.nickname = nickname;
   if (format === "v2") {
     return {
-      spec: "chara_card_v2",
-      spec_version: "2.0",
-      data: {
-        creator_notes: "",
-        system_prompt: "",
-        post_history_instructions: "",
-        alternate_greetings: [],
-        character_book: null,
-        extensions: {},
-        creator: "",
-        character_version: "",
-        ...data,
-      },
-    };
-  }
-  return {
-    spec: "chara_card_v3",
-    spec_version: "3.0",
-    data: {
-      nickname: character.nickname ?? "",
       creator_notes: "",
       system_prompt: "",
       post_history_instructions: "",
       alternate_greetings: [],
-      group_only_greetings: [],
       character_book: null,
       extensions: {},
       creator: "",
       character_version: "",
-      creation_date: 0,
-      modification_date: 0,
-      assets: [],
       ...data,
-    },
+    };
+  }
+  return {
+    nickname: nickname ?? "",
+    creator_notes: "",
+    system_prompt: "",
+    post_history_instructions: "",
+    alternate_greetings: [],
+    group_only_greetings: [],
+    character_book: null,
+    extensions: {},
+    creator: "",
+    character_version: "",
+    creation_date: 0,
+    modification_date: 0,
+    assets: [],
+    ...data,
   };
 }

@@ -13,6 +13,7 @@ import { compilePersona, validateAttributeDefinitions } from "./persona-compiler
 interface DefinitionInput {
   id: string;
   category?: AttributeCategory;
+  parent?: string;
   conflicts?: AttributeDefinition["conflicts"];
   synergies?: string[];
 }
@@ -21,6 +22,7 @@ function createDefinition(input: DefinitionInput): AttributeDefinition {
   return {
     id: input.id,
     category: input.category ?? "personality",
+    ...(input.parent === undefined ? {} : { parent: input.parent }),
     names: { zh: `名${input.id}` },
     description: `描述${input.id}`,
     fragments: { behavior: `行为${input.id}` },
@@ -377,6 +379,177 @@ describe("compilePersona category budgets", () => {
   });
 });
 
+describe("compilePersona parent refinement", () => {
+  function createFamily(): AttributeDefinition[] {
+    return [
+      createDefinition({ id: "shape" }),
+      createDefinition({ id: "shape_round", parent: "shape" }),
+    ];
+  }
+
+  it("subsumes the parent when parent and child are both selected", () => {
+    const plan = compilePersona({
+      weights: createWeights([
+        ["shape", 70],
+        ["shape_round", 62],
+      ]),
+      definitions: createFamily(),
+    });
+    expect(selectIds(plan)).toEqual(["shape_round"]);
+    expect(plan.dropped).toEqual([{ attributeId: "shape", reason: "subsumed-by-child" }]);
+    expect(plan.conflicts).toEqual([]);
+  });
+
+  it("keeps the parent when only the parent is selected", () => {
+    const plan = compilePersona({
+      weights: createWeights([
+        ["shape", 70],
+        ["shape_round", 0],
+      ]),
+      definitions: createFamily(),
+    });
+    expect(selectIds(plan)).toEqual(["shape"]);
+    expect(plan.dropped).toEqual([]);
+  });
+
+  it("keeps the child when only the child is selected", () => {
+    const plan = compilePersona({
+      weights: createWeights([
+        ["shape", 0],
+        ["shape_round", 62],
+      ]),
+      definitions: createFamily(),
+    });
+    expect(selectIds(plan)).toEqual(["shape_round"]);
+    expect(plan.dropped).toEqual([]);
+  });
+
+  it("keeps the parent when the child is trimmed by the category budget", () => {
+    const plan = compilePersona({
+      weights: createWeights([
+        ["shape", 80],
+        ["shape_round", 50],
+      ]),
+      definitions: createFamily(),
+      categoryBudgets: { ...DEFAULT_CATEGORY_BUDGETS, personality: 10 },
+      maxAttributes: 10,
+    });
+    expect(selectIds(plan)).toEqual(["shape"]);
+    expect(plan.dropped).toEqual([{ attributeId: "shape_round", reason: "category-budget" }]);
+  });
+
+  it("does not reallocate the slot that a subsumed parent frees", () => {
+    const plan = compilePersona({
+      weights: createWeights([
+        ["shape", 90],
+        ["shape_round", 80],
+        ["shape_other", 70],
+      ]),
+      definitions: [...createFamily(), createDefinition({ id: "shape_other" })],
+      categoryBudgets: { ...DEFAULT_CATEGORY_BUDGETS, personality: 20 },
+      maxAttributes: 10,
+    });
+    expect(selectIds(plan)).toEqual(["shape_round"]);
+    expect(plan.dropped).toEqual([
+      { attributeId: "shape", reason: "subsumed-by-child" },
+      { attributeId: "shape_other", reason: "category-budget" },
+    ]);
+  });
+
+  it("keeps the parent when the child loses a hard conflict", () => {
+    const definitions = [
+      createDefinition({ id: "shape" }),
+      createDefinition({
+        id: "shape_round",
+        parent: "shape",
+        conflicts: [{ target: "shape_rival", kind: "hard", note: "互斥" }],
+      }),
+      createDefinition({
+        id: "shape_rival",
+        category: "ability",
+        conflicts: [{ target: "shape_round", kind: "hard", note: "互斥" }],
+      }),
+    ];
+    const plan = compilePersona({
+      weights: createWeights([
+        ["shape", 40],
+        ["shape_round", 60],
+        ["shape_rival", 90],
+      ]),
+      definitions,
+    });
+    expect(selectIds(plan)).toEqual(["shape", "shape_rival"]);
+    expect(plan.dropped).toContainEqual({ attributeId: "shape_round", reason: "hard-conflict" });
+    expect(plan.dropped.some((entry) => entry.reason === "subsumed-by-child")).toBe(false);
+  });
+
+  it("does not let a subsumed parent keep lowering bands through soft conflicts", () => {
+    const definitions = [
+      createDefinition({
+        id: "shape",
+        conflicts: [{ target: "shape_texture", kind: "soft", note: "粗粝与圆润难以兼得" }],
+      }),
+      createDefinition({ id: "shape_round", parent: "shape" }),
+      createDefinition({ id: "shape_texture" }),
+    ];
+    const plan = compilePersona({
+      weights: createWeights([
+        ["shape", 70],
+        ["shape_round", 65],
+        ["shape_texture", 50],
+      ]),
+      definitions,
+    });
+    expect(selectIds(plan)).toEqual(["shape_round", "shape_texture"]);
+    expect(plan.selections).toEqual([
+      expect.objectContaining({ attributeId: "shape_round", band: 3 }),
+      expect.objectContaining({ attributeId: "shape_texture", band: 2 }),
+    ]);
+    expect(plan.conflicts).toEqual([]);
+  });
+
+  it("subsumes every selected ancestor along a refinement chain", () => {
+    const definitions = [
+      createDefinition({ id: "shape" }),
+      createDefinition({ id: "shape_braid", parent: "shape" }),
+      createDefinition({ id: "shape_braid_neat", parent: "shape_braid" }),
+    ];
+    const plan = compilePersona({
+      weights: createWeights([
+        ["shape", 70],
+        ["shape_braid", 60],
+        ["shape_braid_neat", 50],
+      ]),
+      definitions,
+    });
+    expect(selectIds(plan)).toEqual(["shape_braid_neat"]);
+    expect(plan.dropped).toEqual([
+      { attributeId: "shape", reason: "subsumed-by-child" },
+      { attributeId: "shape_braid", reason: "subsumed-by-child" },
+    ]);
+  });
+
+  it("keeps the plan and hash stable for reordered parent-aware definitions", () => {
+    const definitions = [...createFamily(), createDefinition({ id: "shape_other" })];
+    const weights = createWeights([
+      ["shape", 70],
+      ["shape_round", 62],
+      ["shape_other", 50],
+    ]);
+    const plan = compilePersona({ weights, definitions });
+    const reordered = compilePersona({ weights, definitions: [...definitions].reverse() });
+
+    expect(reordered).toEqual(plan);
+    expect(plan.hash).toBe(
+      computeAttributePlanHash({
+        weights,
+        categoryBudgets: DEFAULT_CATEGORY_BUDGETS,
+        definitionsVersion: 1,
+      }),
+    );
+  });
+});
+
 describe("compilePersona ordering", () => {
   it("renders selections in the stable category order", () => {
     const definitions = ATTRIBUTE_RENDER_ORDER.map((category, index) =>
@@ -556,5 +729,32 @@ describe("validateAttributeDefinitions", () => {
     ];
     expect(() => validateAttributeDefinitions(definitions)).toThrow(/val_a/);
     expect(() => validateAttributeDefinitions(definitions)).toThrow(/双向/);
+  });
+
+  it("rejects dangling parent ids", () => {
+    expect(() =>
+      validateAttributeDefinitions([createDefinition({ id: "val_child", parent: "val_ghost" })]),
+    ).toThrow(/val_child/);
+  });
+
+  it("rejects parents in a different category", () => {
+    expect(() =>
+      validateAttributeDefinitions([
+        createDefinition({ id: "val_parent", category: "personality" }),
+        createDefinition({ id: "val_child", category: "speech", parent: "val_parent" }),
+      ]),
+    ).toThrow(/val_child/);
+  });
+
+  it("rejects parent cycles", () => {
+    expect(() =>
+      validateAttributeDefinitions([createDefinition({ id: "val_self", parent: "val_self" })]),
+    ).toThrow(/循环/);
+    expect(() =>
+      validateAttributeDefinitions([
+        createDefinition({ id: "val_a", parent: "val_b" }),
+        createDefinition({ id: "val_b", parent: "val_a" }),
+      ]),
+    ).toThrow(/循环/);
   });
 });

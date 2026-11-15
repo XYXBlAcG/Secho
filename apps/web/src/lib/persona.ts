@@ -106,6 +106,30 @@ export function groupSelectionsByCategory(
   return groups;
 }
 
+export interface AttributeDefinitionGroup<T> {
+  parent: T;
+  children: T[];
+}
+
+export function groupAttributeDefinitions<T extends { id: string; parent?: string | undefined }>(
+  definitions: readonly T[],
+): AttributeDefinitionGroup<T>[] {
+  const ids = new Set(definitions.map((definition) => definition.id));
+  const childrenByParent = new Map<string, T[]>();
+  for (const definition of definitions) {
+    const parentId = definition.parent;
+    if (parentId === undefined || parentId === definition.id || !ids.has(parentId)) continue;
+    const children = childrenByParent.get(parentId);
+    if (children === undefined) childrenByParent.set(parentId, [definition]);
+    else children.push(definition);
+  }
+  return definitions.flatMap((definition) => {
+    const parentId = definition.parent;
+    if (parentId !== undefined && parentId !== definition.id && ids.has(parentId)) return [];
+    return [{ parent: definition, children: childrenByParent.get(definition.id) ?? [] }];
+  });
+}
+
 export interface AttributeWeightDiff {
   attributeId: string;
   name: string;

@@ -7,6 +7,7 @@ import type { FastifyInstance } from "fastify";
 import type { AppContext } from "./context.ts";
 import { toApiError } from "./http-errors.ts";
 import { registerAttributeRoutes } from "./routes/attributes.ts";
+import { registerCharacterPresetRoutes } from "./routes/character-presets.ts";
 import { registerCharacterRoutes } from "./routes/characters.ts";
 import { registerChatRoutes } from "./routes/chat.ts";
 import { registerConversationRoutes } from "./routes/conversations.ts";
@@ -62,6 +63,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerHealthRoutes(app, context);
   registerAttributeRoutes(app, context);
   registerCharacterRoutes(app, context);
+  registerCharacterPresetRoutes(app, context);
   registerConversationRoutes(app, context);
   registerChatRoutes(app, context);
   registerSettingsRoutes(app, context);

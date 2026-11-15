@@ -2,6 +2,7 @@ import type { RelationshipIntent } from "@secho/contracts";
 import { Link, Navigate, useParams } from "react-router";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
+import { ThemeToggle } from "../components/theme-toggle.tsx";
 import { PersonaAdaptations } from "../components/persona-adaptations.tsx";
 import { PersonaTimeline } from "../components/persona-timeline.tsx";
 import { RelationshipCard } from "../components/relationship-card.tsx";
@@ -64,6 +65,7 @@ function PersonaPage({ characterId }: { characterId: string }) {
           >
             人设
           </Link>
+          <ThemeToggle />
         </div>
       </header>
 

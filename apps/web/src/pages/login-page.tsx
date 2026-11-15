@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router";
 import { authClient, formatAuthError } from "../lib/auth-client.ts";
 import { LoadingDots } from "../components/loading-dots.tsx";
+import { ThemeToggle } from "../components/theme-toggle.tsx";
 
 type AuthMode = "signIn" | "signUp";
 
@@ -67,7 +68,10 @@ export function LoginPage() {
   };
 
   return (
-    <main className="flex min-h-dvh items-center justify-center px-6">
+    <main className="relative flex min-h-dvh items-center justify-center px-6">
+      <div className="absolute right-4 top-4">
+        <ThemeToggle />
+      </div>
       <div className="w-full max-w-sm">
         <div className="mb-8 flex items-center gap-2">
           <span className="size-2.5 rounded-full bg-accent" />

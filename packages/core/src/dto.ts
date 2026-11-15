@@ -11,6 +11,7 @@ import type {
   CharacterRecord,
   CharacterVersion,
   Conversation,
+  ConversationLastMessage,
   Memory,
   Message,
   ProfileReview,
@@ -38,7 +39,10 @@ export function toCharacterDto(record: CharacterRecord): CharacterDto {
   };
 }
 
-export function toConversationDto(record: Conversation): ConversationDto {
+export function toConversationDto(
+  record: Conversation,
+  lastMessage: ConversationLastMessage | null = null,
+): ConversationDto {
   return {
     id: record.id,
     characterId: record.characterId,
@@ -46,6 +50,8 @@ export function toConversationDto(record: Conversation): ConversationDto {
     mode: record.mode,
     title: record.title,
     activeLeafMessageId: record.activeLeafMessageId,
+    lastMessageAt: lastMessage === null ? null : lastMessage.createdAt.toISOString(),
+    lastMessagePreview: lastMessage === null ? null : lastMessage.preview,
     createdAt: record.createdAt.toISOString(),
   };
 }

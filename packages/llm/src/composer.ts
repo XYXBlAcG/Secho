@@ -181,7 +181,7 @@ export class ChatPromptComposer implements PromptComposer {
         id: "character",
         priority: 90,
         minTokens: 100,
-        maxTokens: 1800,
+        maxTokens: 3600,
         trim: "drop",
         content: renderCharacterContent(input),
       },

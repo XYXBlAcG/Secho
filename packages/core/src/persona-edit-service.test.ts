@@ -38,13 +38,15 @@ const definitions: AttributeDefinition[] = [
 
 const OWNER = "owner-1";
 
-function build(behavior: { text?: string; error?: Error } = {}) {
-  const fixture: CoreFixture = createCoreFixture({
-    llm: new StubLlmProvider({
-      text: behavior.text ?? "",
-      ...(behavior.error === undefined ? {} : { error: behavior.error }),
-    }),
+function build(
+  behavior: { text?: string; error?: Error } = {},
+  attributeDefinitions: AttributeDefinition[] = definitions,
+) {
+  const llm = new StubLlmProvider({
+    text: behavior.text ?? "",
+    ...(behavior.error === undefined ? {} : { error: behavior.error }),
   });
+  const fixture: CoreFixture = createCoreFixture({ llm });
   const characters = new CharacterService({
     characters: fixture.repositories.characters,
     addresses: fixture.repositories.addresses,
@@ -54,9 +56,9 @@ function build(behavior: { text?: string; error?: Error } = {}) {
   const service = new PersonaEditService({
     characters: fixture.repositories.characters,
     llmResolver: createStaticLlmResolver(fixture.llm),
-    attributeDefinitions: definitions,
+    attributeDefinitions,
   });
-  return { fixture, characters, service };
+  return { fixture, llm, characters, service };
 }
 
 async function seedCharacter(
@@ -158,6 +160,53 @@ describe("PersonaEditService", () => {
       result.attributePlan.selections.find((item) => item.attributeId === "tsundere")?.weight,
     ).toBe(55);
     expect(result.patches[0]?.beforeWeight).toBe(40);
+  });
+
+  it("enables an attribute that is not active yet", async () => {
+    const { characters, service } = build({
+      text: '{"patches":[{"attributeId":"tsundere","weight":60,"reason":"希望更明显"}]}',
+    });
+    const character = await seedCharacter(characters, {});
+    const result = await service.suggest(OWNER, character.id, { instruction: "多表现一点傲娇" });
+    expect(result.patches).toEqual([
+      {
+        attributeId: "tsundere",
+        name: "傲娇",
+        beforeWeight: 0,
+        afterWeight: 60,
+        reason: "希望更明显",
+      },
+    ]);
+    expect(result.attributePlan.selections.map((selection) => selection.attributeId)).toContain(
+      "tsundere",
+    );
+  });
+
+  it("caps the model patches at 16", async () => {
+    const manyDefinitions: AttributeDefinition[] = Array.from({ length: 20 }, (_, index) => ({
+      id: `trait_${index}`,
+      category: "personality",
+      names: { zh: `属性${index}` },
+      description: "测试属性",
+      fragments: { behavior: "行为片段" },
+      bands: ["一", "二", "三", "四", "五"],
+      conflicts: [],
+      synergies: [],
+      source: "test",
+      version: 1,
+    }));
+    const raw = Array.from(
+      { length: 20 },
+      (_, index) => `{"attributeId":"trait_${index}","weight":${50 + index},"reason":"批量调整"}`,
+    ).join(",");
+    const { llm, characters, service } = build({ text: `{"patches":[${raw}]}` }, manyDefinitions);
+    const character = await seedCharacter(characters, {});
+    const result = await service.suggest(OWNER, character.id, { instruction: "整体调整一下" });
+    expect(result.patches).toHaveLength(16);
+    expect(result.patches.map((patch) => patch.attributeId).sort()).toEqual(
+      Array.from({ length: 16 }, (_, index) => `trait_${index}`).sort(),
+    );
+    expect(llm.requests.at(-1)?.maxOutputTokens).toBe(1600);
   });
 });
 

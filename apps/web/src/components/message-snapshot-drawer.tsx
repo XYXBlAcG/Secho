@@ -169,7 +169,7 @@ function SnapshotPanel({
                 {softConflicts.map((conflict) => (
                   <li
                     key={conflict.attributes.join("-")}
-                    className="text-[11px] leading-snug text-accent/80"
+                    className="text-[11px] leading-snug text-accent"
                   >
                     {conflict.note}
                   </li>

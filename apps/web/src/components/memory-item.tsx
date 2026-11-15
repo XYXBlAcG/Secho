@@ -154,7 +154,7 @@ export function MemoryItem({ memory, saving, deleting, onSave, onDelete }: Memor
         {isSensitiveMemory(memory.sensitivity) && (
           <span
             className={`shrink-0 text-[11px] ${
-              memory.sensitivity === "secret" ? "text-danger/70" : "text-accent/70"
+              memory.sensitivity === "secret" ? "text-danger/70" : "text-accent"
             }`}
           >
             {memory.sensitivity === "secret" ? "私密" : "敏感"}

@@ -6,6 +6,7 @@ import type {
   Clock,
   Conversation,
   ConversationRepository,
+  ConversationWithLastMessage,
   CreateConversationRecord,
   IdGenerator,
   Memory,
@@ -48,8 +49,10 @@ export class InMemoryConversationRepository implements ConversationRepository {
     return this.items.find((conversation) => conversation.id === id) ?? null;
   }
 
-  async listByOwner(ownerId: string): Promise<Conversation[]> {
-    return this.items.filter((conversation) => conversation.ownerId === ownerId);
+  async listByOwnerWithPreview(ownerId: string): Promise<ConversationWithLastMessage[]> {
+    return this.items
+      .filter((conversation) => conversation.ownerId === ownerId)
+      .map((conversation) => ({ ...conversation, lastMessage: null }));
   }
 
   async setActiveLeaf(conversationId: string, messageId: string): Promise<void> {

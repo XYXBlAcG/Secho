@@ -4,8 +4,10 @@ import {
   characterCardExportFileSchema,
   characterCardImportResultSchema,
   characterListSchema,
+  characterPresetListSchema,
   characterSchema,
   characterVersionListSchema,
+  conversationListSchema,
   conversationSchema,
   llmSettingsSchema,
   llmSettingsTestResultSchema,
@@ -27,8 +29,10 @@ import {
   type CharacterCardImportResult,
   type CharacterDto,
   type CharacterListDto,
+  type CharacterPresetListDto,
   type CharacterVersionListDto,
   type ConversationDto,
+  type ConversationListDto,
   type CreateCharacterInput,
   type CreateConversationInput,
   type LlmSettingsDto,
@@ -96,6 +100,18 @@ async function requestNoContent(path: string, options: RequestOptions = {}): Pro
 
 export function fetchCharacters(): Promise<CharacterListDto> {
   return requestJson("/api/characters", characterListSchema);
+}
+
+export function fetchCharacterPresets(): Promise<CharacterPresetListDto> {
+  return requestJson("/api/character-presets", characterPresetListSchema);
+}
+
+export function instantiateCharacterPreset(presetId: string): Promise<CharacterDto> {
+  return requestJson(
+    `/api/character-presets/${encodeURIComponent(presetId)}/instantiate`,
+    characterSchema,
+    { method: "POST" },
+  );
 }
 
 export function fetchCharacter(characterId: string): Promise<CharacterDto> {
@@ -220,6 +236,15 @@ export async function fetchCharacterCardExport(
   const payload: unknown = JSON.parse(text);
   characterCardExportFileSchema.parse(payload);
   return new Blob([text], { type: "application/json" });
+}
+
+export async function fetchCharacterCardTemplate(format: CharacterCardExportFormat): Promise<Blob> {
+  const response = await request(`/api/character-cards/template?v=${format.slice(1)}`);
+  return response.blob();
+}
+
+export function fetchConversations(): Promise<ConversationListDto> {
+  return requestJson("/api/conversations", conversationListSchema);
 }
 
 export function fetchConversation(conversationId: string): Promise<ConversationDto> {

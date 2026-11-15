@@ -34,6 +34,9 @@ interface RawPatch {
   reason: string;
 }
 
+const MAX_PATCHES = 16;
+const MAX_PATCH_OUTPUT_TOKENS = 1600;
+
 function extractPatches(text: string): RawPatch[] | null {
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
@@ -60,6 +63,7 @@ function extractPatches(text: string): RawPatch[] | null {
       weight: Math.min(100, Math.max(0, weight)),
       reason: typeof record.reason === "string" ? record.reason.trim().slice(0, 120) : "",
     });
+    if (patches.length >= MAX_PATCHES) break;
   }
   return patches;
 }
@@ -68,7 +72,7 @@ function buildSystemPrompt(): string {
   return [
     "你是角色人格编辑助手。用户会用自然语言要求调整角色属性权重。",
     '输出要求：只输出一个 JSON 对象，不要输出 markdown 或解释；格式为 {"patches":[{"attributeId":"...","weight":0,"reason":"..."}]}。',
-    "规则：只修改用户要求涉及的属性，未提及的属性保持不变；weight 是 0-100 的整数（0 表示停用该属性）；只能使用给定列表里的 attributeId，禁止编造；最多返回 8 条；reason 用一句中文说明原因。",
+    `规则：只修改用户要求涉及的属性，未提及的属性保持不变；可以同时调整多个类别或多个属性，最多返回 ${MAX_PATCHES} 条；当前未启用的属性（权重 0）也可以调整为正数来启用；weight 是 0-100 的整数（0 表示停用该属性）；只能使用给定列表里的 attributeId，禁止编造；reason 用一句中文说明原因。`,
     '如果用户的要求与现有属性都对不上，返回 {"patches":[]}。',
   ].join("\n");
 }
@@ -108,7 +112,7 @@ export class PersonaEditService {
           },
         ],
         temperature: 0.2,
-        maxOutputTokens: 800,
+        maxOutputTokens: MAX_PATCH_OUTPUT_TOKENS,
       });
       text = result.text;
     } catch {

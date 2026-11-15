@@ -12,6 +12,7 @@ import type {
   CharacterRecord,
   CharacterVersion,
   Conversation,
+  ConversationWithLastMessage,
   LlmProviderSettingsRecord,
   LoreEntry,
   RelationshipState,
@@ -167,6 +168,11 @@ export class InMemoryCharacterRepository implements CharacterRepository {
 
 export class InMemoryConversationRepository implements ConversationRepository {
   readonly items: Conversation[] = [];
+  private readonly messages: InMemoryMessageRepository | null;
+
+  constructor(messages: InMemoryMessageRepository | null = null) {
+    this.messages = messages;
+  }
 
   async create(input: CreateConversationRecord): Promise<Conversation> {
     const conversation: Conversation = {
@@ -188,8 +194,34 @@ export class InMemoryConversationRepository implements ConversationRepository {
     return this.items.find((conversation) => conversation.id === id) ?? null;
   }
 
-  async listByOwner(ownerId: string): Promise<Conversation[]> {
-    return this.items.filter((conversation) => conversation.ownerId === ownerId);
+  async listByOwnerWithPreview(ownerId: string): Promise<ConversationWithLastMessage[]> {
+    const messages = this.messages?.items ?? [];
+    return this.items
+      .filter((conversation) => conversation.ownerId === ownerId)
+      .map((conversation) => {
+        const latest = messages
+          .filter((message) => message.conversationId === conversation.id)
+          .reduce<Message | null>(
+            (latest, message) =>
+              latest === null || message.createdAt > latest.createdAt ? message : latest,
+            null,
+          );
+        return {
+          ...conversation,
+          lastMessage:
+            latest === null
+              ? null
+              : {
+                  createdAt: latest.createdAt,
+                  preview: Array.from(latest.content).slice(0, 80).join(""),
+                },
+        };
+      })
+      .sort((left, right) => {
+        const leftTime = (left.lastMessage?.createdAt ?? left.createdAt).getTime();
+        const rightTime = (right.lastMessage?.createdAt ?? right.createdAt).getTime();
+        return rightTime - leftTime;
+      });
   }
 
   async setMemoryCursor(conversationId: string, messageId: string | null): Promise<void> {
@@ -520,8 +552,8 @@ export class InMemoryProfileReviewRepository implements ProfileReviewRepository 
 export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly lore = new InMemoryLoreEntryRepository();
   readonly characters = new InMemoryCharacterRepository(this.lore.items);
-  readonly conversations = new InMemoryConversationRepository();
   readonly messages = new InMemoryMessageRepository();
+  readonly conversations = new InMemoryConversationRepository(this.messages);
   readonly snapshots = new InMemoryPromptSnapshotRepository();
   readonly usage = new InMemoryUsageRepository();
   readonly llmSettings = new InMemoryLlmSettingsRepository();

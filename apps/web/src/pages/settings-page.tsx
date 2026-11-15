@@ -1,6 +1,7 @@
 import { Link, Navigate } from "react-router";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LlmSettingsForm } from "../components/llm-settings-form.tsx";
+import { ThemeToggle } from "../components/theme-toggle.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
 import { isUnauthorizedError } from "../lib/api-error.ts";
 import { useLlmSettings } from "../lib/queries.ts";
@@ -22,6 +23,9 @@ export function SettingsPage() {
             ←
           </Link>
           <p className="text-sm font-medium text-ink">设置</p>
+          <div className="ml-auto">
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 

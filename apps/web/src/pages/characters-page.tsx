@@ -5,12 +5,17 @@ import { Link, Navigate, useNavigate } from "react-router";
 import { isUnauthorizedError } from "../lib/api-error.ts";
 import { authClient } from "../lib/auth-client.ts";
 import { readCharacterCardFile, toCharacterImportNavigationState } from "../lib/character-card.ts";
+import { latestConversationByCharacter } from "../lib/conversations.ts";
 import {
   useCharacters,
+  useConversations,
   useCreateConversation,
+  useDownloadCharacterCardTemplate,
   useExportCharacterCard,
   useImportCharacterCard,
 } from "../lib/queries.ts";
+import { CharacterPresets } from "../components/character-presets.tsx";
+import { ThemeToggle } from "../components/theme-toggle.tsx";
 import { CharacterForm } from "../components/character-form.tsx";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
@@ -22,9 +27,11 @@ export function CharactersPage() {
   const queryClient = useQueryClient();
   const session = authClient.useSession();
   const characters = useCharacters();
+  const conversations = useConversations();
   const createConversation = useCreateConversation();
   const importCharacter = useImportCharacterCard();
   const exportCharacter = useExportCharacterCard();
+  const downloadTemplate = useDownloadCharacterCardTemplate();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [creating, setCreating] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
@@ -72,12 +79,14 @@ export function CharactersPage() {
   const startingCharacterId = createConversation.isPending
     ? createConversation.variables?.characterId
     : undefined;
+  const latestConversations = latestConversationByCharacter(conversations.data ?? []);
 
   const renderCharacter = (character: CharacterDto) => {
     const exportingFormat =
       exportCharacter.isPending && exportCharacter.variables?.character.id === character.id
         ? exportCharacter.variables.format
         : null;
+    const latestConversation = latestConversations.get(character.id);
     return (
       <li key={character.id} className="rounded-2xl bg-panel/70 p-4">
         <div className="flex items-start justify-between gap-3">
@@ -87,14 +96,33 @@ export function CharactersPage() {
               {character.currentVersion.core.description}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => startChat(character.id)}
-            disabled={createConversation.isPending}
-            className="shrink-0 rounded-full bg-accent/10 px-3.5 py-1.5 text-sm text-accent transition-colors hover:bg-accent/20 disabled:opacity-40"
-          >
-            {startingCharacterId === character.id ? "创建中" : "开始聊天"}
-          </button>
+          <div className="flex shrink-0 flex-col items-end gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (latestConversation === undefined) startChat(character.id);
+                else void navigate(`/chat/${latestConversation.id}`);
+              }}
+              disabled={createConversation.isPending}
+              className="rounded-full bg-accent/10 px-3.5 py-1.5 text-sm text-accent transition-colors hover:bg-accent/20 disabled:opacity-40"
+            >
+              {startingCharacterId === character.id
+                ? "创建中"
+                : latestConversation === undefined
+                  ? "开始聊天"
+                  : "继续聊天"}
+            </button>
+            {latestConversation !== undefined && (
+              <button
+                type="button"
+                onClick={() => startChat(character.id)}
+                disabled={createConversation.isPending}
+                className="px-1 text-xs text-muted transition-colors hover:text-ink disabled:opacity-40"
+              >
+                新对话
+              </button>
+            )}
+          </div>
         </div>
         <div className="mt-3 flex items-center gap-4 text-xs text-muted">
           <Link to={`/studio/${character.id}`} className="transition-colors hover:text-ink">
@@ -138,6 +166,9 @@ export function CharactersPage() {
         <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3">
           <span className="text-xs font-semibold tracking-[0.3em] text-ink/70">SECHO</span>
           <div className="flex min-w-0 items-center gap-3 text-sm text-muted">
+            <Link to="/conversations" className="shrink-0 transition-colors hover:text-ink">
+              对话
+            </Link>
             <Link to="/settings" className="shrink-0 transition-colors hover:text-ink">
               设置
             </Link>
@@ -151,6 +182,7 @@ export function CharactersPage() {
             >
               退出
             </button>
+            <ThemeToggle />
           </div>
         </div>
       </header>
@@ -179,9 +211,37 @@ export function CharactersPage() {
           </div>
         </div>
 
+        <details className="pb-3">
+          <summary className="w-fit cursor-pointer select-none text-xs text-muted/70 transition-colors hover:text-muted">
+            导入格式
+          </summary>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-3.5 text-xs leading-relaxed text-muted">
+            <p>CCv2 / CCv3 JSON，或带 chara / ccv3 数据块的 PNG。字段映射见 docs/dev.md。</p>
+            <button
+              type="button"
+              onClick={() => downloadTemplate.mutate("v3")}
+              disabled={downloadTemplate.isPending}
+              className="shrink-0 text-accent transition-colors hover:text-accent disabled:opacity-40"
+            >
+              {downloadTemplate.isPending ? "下载中" : "下载示例模板"}
+            </button>
+          </div>
+        </details>
+
         {creating && (
           <div className="mb-3">
             <CharacterForm onDone={() => setCreating(false)} />
+          </div>
+        )}
+
+        {downloadTemplate.error !== null && (
+          <div className="mb-3">
+            <ErrorBar
+              message={downloadTemplate.error.message}
+              onClose={() => {
+                downloadTemplate.reset();
+              }}
+            />
           </div>
         )}
 
@@ -199,6 +259,18 @@ export function CharactersPage() {
         {createConversation.error !== null && (
           <div className="mb-3">
             <ErrorBar message={createConversation.error.message} />
+          </div>
+        )}
+
+        {conversations.error !== null && (
+          <div className="mb-3">
+            <ErrorBar
+              message={conversations.error.message}
+              action="重试"
+              onAction={() => {
+                void conversations.refetch();
+              }}
+            />
           </div>
         )}
 
@@ -251,6 +323,8 @@ export function CharactersPage() {
         ) : (
           <ul className="flex flex-col gap-2">{characters.data.map(renderCharacter)}</ul>
         )}
+
+        <CharacterPresets />
       </section>
     </main>
   );

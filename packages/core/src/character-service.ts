@@ -1,7 +1,9 @@
 import type {
+  AttributeWeights,
   CharacterAddressDto,
   CharacterCardExportFile,
   CharacterCardExportFormat,
+  CharacterCore,
   CharacterDto,
   CharacterVersionDto,
   CreateCharacterInput,
@@ -9,9 +11,10 @@ import type {
   UpdateCharacterVersionInput,
 } from "@secho/contracts";
 import { exportCharacterCard } from "./character-card.ts";
-import type { ParsedCharacterCard } from "./character-card.ts";
+import type { ParsedCharacterCard, ParsedLoreEntry } from "./character-card.ts";
 import { toCharacterDto, toCharacterVersionDto } from "./dto.ts";
 import { ChatServiceError } from "./errors.ts";
+import type { CharacterPreset } from "./entities.ts";
 import type {
   CharacterRepository,
   Clock,
@@ -33,20 +36,52 @@ export class CharacterService {
     this.deps = deps;
   }
 
-  async create(ownerId: string, input: CreateCharacterInput): Promise<CharacterDto> {
+  private async createRecord(
+    ownerId: string,
+    input: {
+      name: string;
+      nickname: string | null;
+      core: CharacterCore;
+      attributeWeights: AttributeWeights;
+      sourceCard: Record<string, unknown>;
+      loreEntries: ParsedLoreEntry[];
+    },
+  ): Promise<CharacterDto> {
     const record = await this.deps.characters.createWithVersion({
       id: this.deps.ids.next(),
       ownerId,
       name: input.name,
-      nickname: input.nickname ?? null,
+      nickname: input.nickname,
       versionId: this.deps.ids.next(),
+      core: input.core,
+      attributeWeights: input.attributeWeights,
+      sourceCard: input.sourceCard,
+      loreEntries: input.loreEntries.map((entry) => ({ ...entry, id: this.deps.ids.next() })),
+      createdAt: this.deps.clock.now(),
+    });
+    return toCharacterDto(record);
+  }
+
+  async create(ownerId: string, input: CreateCharacterInput): Promise<CharacterDto> {
+    return this.createRecord(ownerId, {
+      name: input.name,
+      nickname: input.nickname ?? null,
       core: input.core,
       attributeWeights: input.attributeWeights ?? {},
       sourceCard: {},
       loreEntries: [],
-      createdAt: this.deps.clock.now(),
     });
-    return toCharacterDto(record);
+  }
+
+  async createFromPreset(ownerId: string, preset: CharacterPreset): Promise<CharacterDto> {
+    return this.createRecord(ownerId, {
+      name: preset.name,
+      nickname: preset.nickname,
+      core: preset.core,
+      attributeWeights: preset.attributeWeights,
+      sourceCard: { preset: preset.id },
+      loreEntries: [],
+    });
   }
 
   async createVersion(
@@ -104,19 +139,14 @@ export class CharacterService {
   }
 
   async importCard(ownerId: string, card: ParsedCharacterCard): Promise<CharacterDto> {
-    const record = await this.deps.characters.createWithVersion({
-      id: this.deps.ids.next(),
-      ownerId,
+    return this.createRecord(ownerId, {
       name: card.name,
       nickname: card.nickname,
-      versionId: this.deps.ids.next(),
       core: card.core,
       attributeWeights: {},
       sourceCard: card.sourceCard,
-      loreEntries: card.loreEntries.map((entry) => ({ ...entry, id: this.deps.ids.next() })),
-      createdAt: this.deps.clock.now(),
+      loreEntries: card.loreEntries,
     });
-    return toCharacterDto(record);
   }
 
   async exportCard(

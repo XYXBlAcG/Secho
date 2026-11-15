@@ -3,6 +3,7 @@ import { LoadingDots } from "./components/loading-dots.tsx";
 import { authClient } from "./lib/auth-client.ts";
 import { CharactersPage } from "./pages/characters-page.tsx";
 import { ChatRoute } from "./pages/chat-page.tsx";
+import { ConversationsPage } from "./pages/conversations-page.tsx";
 import { LoginPage } from "./pages/login-page.tsx";
 import { MemoryRoute } from "./pages/memory-page.tsx";
 import { PersonaRoute } from "./pages/persona-page.tsx";
@@ -28,6 +29,7 @@ const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [
       { path: "/", element: <CharactersPage /> },
+      { path: "/conversations", element: <ConversationsPage /> },
       { path: "/settings", element: <SettingsPage /> },
       { path: "/studio/:characterId", element: <StudioRoute /> },
       { path: "/memory/:characterId", element: <MemoryRoute /> },

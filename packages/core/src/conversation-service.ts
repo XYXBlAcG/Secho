@@ -50,8 +50,10 @@ export class ConversationService {
   }
 
   async list(ownerId: string): Promise<ConversationDto[]> {
-    const conversations = await this.deps.conversations.listByOwner(ownerId);
-    return conversations.map(toConversationDto);
+    const conversations = await this.deps.conversations.listByOwnerWithPreview(ownerId);
+    return conversations.map((conversation) =>
+      toConversationDto(conversation, conversation.lastMessage),
+    );
   }
 
   async get(ownerId: string, conversationId: string): Promise<ConversationDto> {

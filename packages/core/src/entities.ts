@@ -51,6 +51,24 @@ export interface Conversation {
   createdAt: Date;
 }
 
+export interface ConversationLastMessage {
+  createdAt: Date;
+  preview: string;
+}
+
+export interface ConversationWithLastMessage extends Conversation {
+  lastMessage: ConversationLastMessage | null;
+}
+
+export interface CharacterPreset {
+  id: string;
+  name: string;
+  nickname: string | null;
+  tags: string[];
+  core: CharacterCore;
+  attributeWeights: AttributeWeights;
+}
+
 export interface Message {
   id: string;
   conversationId: string;

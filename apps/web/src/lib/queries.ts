@@ -26,9 +26,12 @@ import {
   fetchCharacter,
   fetchCharacterAddress,
   fetchCharacterCardExport,
+  fetchCharacterCardTemplate,
+  fetchCharacterPresets,
   fetchCharacters,
   fetchCharacterVersions,
   fetchConversation,
+  fetchConversations,
   fetchLlmSettings,
   fetchMemories,
   fetchMessageBranches,
@@ -38,6 +41,7 @@ import {
   fetchProfileReviews,
   fetchRelationship,
   importCharacterCard,
+  instantiateCharacterPreset,
   previewPersona,
   rollbackPersona,
   saveCharacterAddress,
@@ -62,8 +66,12 @@ export const queryKeys = {
   personaState: (characterId: string) => ["characters", characterId, "persona-state"] as const,
   personaPreview: (characterId: string, weightsKey: string, scenario: string) =>
     ["characters", characterId, "preview", weightsKey, scenario] as const,
+  characterPresets: ["character-presets"] as const,
   attributeCatalog: ["attributes"] as const,
+
+  conversationList: ["conversations", "list"] as const,
   conversation: (conversationId: string) => ["conversations", conversationId] as const,
+
   messages: (conversationId: string) => ["conversations", conversationId, "messages"] as const,
   messageSnapshot: (conversationId: string, messageId: string) =>
     ["conversations", conversationId, "messages", messageId, "snapshot"] as const,
@@ -79,6 +87,18 @@ export interface ConversationOverview {
 
 export function useCharacters() {
   return useQuery({ queryKey: queryKeys.characters, queryFn: fetchCharacters });
+}
+
+export function useCharacterPresets() {
+  return useQuery({ queryKey: queryKeys.characterPresets, queryFn: fetchCharacterPresets });
+}
+
+export function useInstantiateCharacterPreset() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: instantiateCharacterPreset,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.characters }),
+  });
 }
 
 export function useCharacter(characterId: string) {
@@ -245,6 +265,10 @@ export function useRollbackPersona(characterId: string) {
   });
 }
 
+export function useConversations() {
+  return useQuery({ queryKey: queryKeys.conversationList, queryFn: fetchConversations });
+}
+
 export function useConversationOverview(conversationId: string) {
   return useQuery({
     queryKey: queryKeys.conversation(conversationId),
@@ -351,8 +375,19 @@ export function useExportCharacterCard() {
   });
 }
 
+export function useDownloadCharacterCardTemplate() {
+  return useMutation({
+    mutationFn: fetchCharacterCardTemplate,
+    onSuccess: (blob, format) => downloadBlob(blob, `secho-character-card-template-${format}.json`),
+  });
+}
+
 export function useCreateConversation() {
-  return useMutation({ mutationFn: createConversation });
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createConversation,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.conversationList }),
+  });
 }
 
 export function useLlmSettings() {

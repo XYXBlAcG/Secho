@@ -59,7 +59,7 @@ export function PersonaEditPanel({ characterId, weights, onApply }: PersonaEditP
 
       {result !== null && (
         <section aria-label="调整预览" className="rounded-2xl bg-panel/70 p-3">
-          <ul className="flex flex-col gap-1.5">
+          <ul className="flex max-h-[min(50dvh,18rem)] flex-col gap-1.5 overflow-y-auto pr-1">
             {result.patches.map((patch) => {
               const delta = patch.afterWeight - patch.beforeWeight;
               return (
@@ -74,9 +74,7 @@ export function PersonaEditPanel({ characterId, weights, onApply }: PersonaEditP
                     {patch.afterWeight}
                   </span>
                   <span
-                    className={`text-xs tabular-nums ${
-                      delta > 0 ? "text-accent/80" : "text-muted"
-                    }`}
+                    className={`text-xs tabular-nums ${delta > 0 ? "text-accent" : "text-muted"}`}
                   >
                     {delta > 0 ? `+${delta}` : delta}
                   </span>

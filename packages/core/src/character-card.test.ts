@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CharacterRecord } from "./entities.ts";
 import {
   CharacterCardError,
+  characterCardTemplate,
   exportCharacterCard,
   extractCharacterCardJsonFromPng,
   parseCharacterCard,
@@ -297,5 +298,36 @@ describe("exportCharacterCard", () => {
     const parsed = parseCharacterCard(exported);
     expect(parsed.name).toBe("沈见微");
     expect(parsed.core).toEqual(core);
+  });
+});
+
+describe("characterCardTemplate", () => {
+  it("builds a V2 template with example fields and empty arrays", () => {
+    const template = characterCardTemplate("v2");
+    expect(template).toMatchObject({
+      spec: "chara_card_v2",
+      spec_version: "2.0",
+      data: {
+        name: "示例角色",
+        tags: [],
+        alternate_greetings: [],
+        character_book: null,
+        extensions: {},
+      },
+    });
+    expect(typeof template.data.description).toBe("string");
+  });
+
+  it("builds a V3 template that round trips through the parser", () => {
+    const template = characterCardTemplate("v3");
+    expect(template).toMatchObject({
+      spec: "chara_card_v3",
+      spec_version: "3.0",
+      data: { group_only_greetings: [], assets: [] },
+    });
+    const parsed = parseCharacterCard(template);
+    expect(parsed.name).toBe("示例角色");
+    expect(parsed.nickname).toBe("小名");
+    expect(parsed.core.description.length).toBeGreaterThan(0);
   });
 });

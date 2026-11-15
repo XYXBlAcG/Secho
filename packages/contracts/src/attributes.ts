@@ -43,6 +43,7 @@ export const attributeConflictSchema = z.object({
 export const attributeDefinitionSchema = z.object({
   id: attributeIdSchema,
   category: attributeCategorySchema,
+  parent: attributeIdSchema.optional(),
   names: attributeNamesSchema,
   description: z.string().trim().min(1).max(120),
   fragments: attributeFragmentsSchema,
@@ -89,7 +90,7 @@ export type AttributeConflictResolution = z.infer<typeof attributeConflictResolu
 
 export const attributeDroppedSchema = z.object({
   attributeId: attributeIdSchema,
-  reason: z.enum(["hard-conflict", "category-budget"]),
+  reason: z.enum(["hard-conflict", "category-budget", "subsumed-by-child"]),
 });
 export type AttributeDropped = z.infer<typeof attributeDroppedSchema>;
 

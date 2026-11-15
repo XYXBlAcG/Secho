@@ -7,9 +7,11 @@ import {
   saveCharacterAddressInputSchema,
   updateCharacterVersionInputSchema,
 } from "@secho/contracts";
+import type { CharacterCardExportFormat } from "@secho/contracts";
 import { compilePersona, suggestAttributeWeights } from "@secho/attributes";
 import {
   CharacterCardError,
+  characterCardTemplate,
   extractCharacterCardJsonFromPng,
   parseCharacterCard,
 } from "@secho/core";
@@ -23,6 +25,7 @@ import { authenticate } from "../session.ts";
 const characterParamsSchema = z.object({ id: z.uuid() });
 const characterVersionParamsSchema = z.object({ id: z.uuid(), versionId: z.uuid() });
 const exportQuerySchema = z.object({ format: characterCardExportFormatSchema.default("v3") });
+const templateQuerySchema = z.object({ v: z.enum(["2", "3"]).default("3") });
 
 export function registerCharacterRoutes(app: FastifyInstance, context: AppContext): void {
   app.get("/api/characters", async (request, reply) => {
@@ -112,6 +115,19 @@ export function registerCharacterRoutes(app: FastifyInstance, context: AppContex
       attributePlan,
       warnings: parsed.warnings,
     });
+  });
+
+  app.get("/api/character-cards/template", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { v } = parseQuery(request, templateQuerySchema);
+    const format: CharacterCardExportFormat = v === "2" ? "v2" : "v3";
+    return reply
+      .header(
+        "content-disposition",
+        `attachment; filename="secho-character-card-template-${format}.json"`,
+      )
+      .send(characterCardTemplate(format));
   });
 
   app.get("/api/characters/:id/export", async (request, reply) => {

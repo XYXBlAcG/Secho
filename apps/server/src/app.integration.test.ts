@@ -7,7 +7,10 @@ import {
   attributeCatalogSchema,
   characterCardExportFileSchema,
   characterCardImportResultSchema,
+  characterListSchema,
+  characterPresetListSchema,
   characterSchema,
+  conversationListSchema,
   conversationSchema,
   createChatStreamParser,
   llmSettingsSchema,
@@ -25,6 +28,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.ts";
 import { createAppContext, type AppContext } from "./context.ts";
+import { banamiPreset } from "./presets/banami.ts";
 
 const databaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("集成测试需要 TEST_DATABASE_URL 指向真实 Postgres");
@@ -188,6 +192,34 @@ describe("characters, conversations and streaming chat", () => {
     expect(messages.map((message) => message.senderType)).toEqual(["user", "character"]);
     expect(messages[1]?.id).toBe(done.message.id);
     expect(messages[1]?.promptSnapshotId).toBe(done.message.promptSnapshotId);
+  });
+
+  it("lists conversations with the latest message preview ordered by activity", async () => {
+    const cookie = await signUp("conversation-list@example.com");
+    const character = await createCharacter(cookie);
+    const active = await createConversation(cookie, character.id);
+    const idle = await createConversation(cookie, character.id);
+    await context.database.pool.query("update conversations set created_at = $2 where id = $1", [
+      idle.id,
+      new Date("2020-01-01T00:00:00.000Z"),
+    ]);
+    await streamChat(`/api/conversations/${active.id}/messages`, cookie, { content: "今晚吃什么" });
+    const messagesResponse = await fetch(`${baseUrl}/api/conversations/${active.id}/messages`, {
+      headers: { cookie },
+    });
+    const messages = await json(messagesResponse, messageListSchema);
+    const latest = messages.at(-1);
+    if (!latest) throw new Error("缺少最新消息");
+
+    const response = await fetch(`${baseUrl}/api/conversations`, { headers: { cookie } });
+    expect(response.status).toBe(200);
+    const conversations = conversationListSchema.parse(await response.json());
+    expect(conversations.map((conversation) => conversation.id)).toEqual([active.id, idle.id]);
+    expect(conversations[0]).toMatchObject({
+      lastMessageAt: latest.createdAt,
+      lastMessagePreview: latest.content.slice(0, 80),
+    });
+    expect(conversations[1]).toMatchObject({ lastMessageAt: null, lastMessagePreview: null });
   });
 
   it("regenerates with a sibling reply and moves the active leaf", async () => {
@@ -951,6 +983,31 @@ describe("character card import and export", () => {
     ]);
   });
 
+  it("serves downloadable card templates for V2 and V3", async () => {
+    const cookie = await signUp("card-template@example.com");
+    const formats = [
+      ["2", "chara_card_v2"],
+      ["3", "chara_card_v3"],
+    ] as const;
+    for (const [version, spec] of formats) {
+      const response = await fetch(`${baseUrl}/api/character-cards/template?v=${version}`, {
+        headers: { cookie },
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-disposition")).toContain("attachment");
+      const template = characterCardExportFileSchema.parse(await response.json());
+      expect(template.spec).toBe(spec);
+      expect(template.data.alternate_greetings).toEqual([]);
+    }
+    const defaultResponse = await fetch(`${baseUrl}/api/character-cards/template`, {
+      headers: { cookie },
+    });
+    expect(characterCardExportFileSchema.parse(await defaultResponse.json()).spec).toBe(
+      "chara_card_v3",
+    );
+    expect((await fetch(`${baseUrl}/api/character-cards/template`)).status).toBe(401);
+  });
+
   it("isolates exports across users", async () => {
     const ownerCookie = await signUp("export-owner@example.com");
     const imported = await fetch(`${baseUrl}/api/characters/import`, {
@@ -965,6 +1022,67 @@ describe("character card import and export", () => {
       { headers: { cookie: otherCookie } },
     );
     expect(response.status).toBe(404);
+  });
+});
+
+describe("built-in character presets", () => {
+  it("lists the built-in preset and instantiates its content and weights", async () => {
+    const cookie = await signUp("preset@example.com");
+    const listResponse = await fetch(`${baseUrl}/api/character-presets`, { headers: { cookie } });
+    expect(listResponse.status).toBe(200);
+    const presets = characterPresetListSchema.parse(await listResponse.json());
+    expect(presets).toHaveLength(1);
+    expect(presets[0]).toMatchObject({
+      id: "banami_ana",
+      name: "八奈见杏菜",
+      nickname: "杏菜",
+      description: Array.from(banamiPreset.core.description).slice(0, 80).join(""),
+      tags: banamiPreset.tags,
+    });
+
+    const response = await fetch(`${baseUrl}/api/character-presets/banami_ana/instantiate`, {
+      method: "POST",
+      headers: { cookie },
+    });
+    expect(response.status).toBe(201);
+    const character = characterSchema.parse(await response.json());
+    expect(character.name).toBe(banamiPreset.name);
+    expect(character.nickname).toBe(banamiPreset.nickname);
+    expect(character.currentVersion.core).toEqual(banamiPreset.core);
+    expect(character.currentVersion.attributeWeights).toEqual(banamiPreset.attributeWeights);
+    const stored = await context.database.pool.query<{ source_card: Record<string, unknown> }>(
+      "select source_card from character_versions where id = $1",
+      [character.currentVersion.id],
+    );
+    expect(stored.rows[0]?.source_card).toEqual({ preset: "banami_ana" });
+  });
+
+  it("rejects unknown presets and allows instantiating the same preset twice", async () => {
+    const cookie = await signUp("preset-duplicate@example.com");
+    const missing = await fetch(`${baseUrl}/api/character-presets/unknown-preset/instantiate`, {
+      method: "POST",
+      headers: { cookie },
+    });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ code: "not_found" });
+
+    const instantiate = () =>
+      fetch(`${baseUrl}/api/character-presets/banami_ana/instantiate`, {
+        method: "POST",
+        headers: { cookie },
+      });
+    const firstResponse = await instantiate();
+    const secondResponse = await instantiate();
+    expect(firstResponse.status).toBe(201);
+    expect(secondResponse.status).toBe(201);
+    const first = characterSchema.parse(await firstResponse.json());
+    const second = characterSchema.parse(await secondResponse.json());
+    expect(first.id).not.toBe(second.id);
+    expect(first.currentVersion.id).not.toBe(second.currentVersion.id);
+
+    const charactersResponse = await fetch(`${baseUrl}/api/characters`, { headers: { cookie } });
+    const characters = characterListSchema.parse(await charactersResponse.json());
+    expect(characters).toHaveLength(2);
   });
 });
 

@@ -78,4 +78,48 @@ describe("curated attributes", () => {
     expect(selected).not.toContain("frank");
     expect(plan.conflicts.some((conflict) => conflict.kind === "hard")).toBe(true);
   });
+
+  it("links every refined attribute to an existing same-category parent without cycles", () => {
+    const definitionsById = new Map(
+      curatedAttributes.map((definition) => [definition.id, definition]),
+    );
+    for (const definition of curatedAttributes) {
+      if (definition.parent === undefined) continue;
+      const parent = definitionsById.get(definition.parent);
+      expect(parent, definition.id).toBeDefined();
+      expect(parent?.category, definition.id).toBe(definition.category);
+      const visited = new Set<string>();
+      let currentId: string | undefined = definition.id;
+      while (currentId !== undefined) {
+        expect(visited.has(currentId), definition.id).toBe(false);
+        visited.add(currentId);
+        currentId = definitionsById.get(currentId)?.parent;
+      }
+    }
+  });
+
+  it("carries the animal ear and hair refinement families", () => {
+    const childrenOf = (parentId: string): string[] =>
+      curatedAttributes
+        .filter((definition) => definition.parent === parentId)
+        .map((definition) => definition.id)
+        .sort();
+    expect(childrenOf("animal_ears")).toEqual(["bunny_ears", "cat_ears", "dog_ears", "fox_ears"]);
+    expect(childrenOf("hair_length")).toEqual(["long_hair", "medium_hair", "short_hair"]);
+    expect(childrenOf("hair_style")).toEqual(["bob_cut", "braid", "side_ponytail", "twin_tails"]);
+    expect(childrenOf("braid")).toEqual(["neat_braid"]);
+  });
+
+  it("subsumes a generic parent when a refined child is selected", () => {
+    const plan = compilePersona({
+      weights: {
+        animal_ears: { weight: 70, locked: false },
+        bunny_ears: { weight: 62, locked: false },
+      },
+      definitions: curatedAttributes,
+    });
+    expect(plan.selections.map((selection) => selection.attributeId)).toEqual(["bunny_ears"]);
+    expect(plan.selections[0]?.name).toBe("兔耳");
+    expect(plan.dropped).toEqual([{ attributeId: "animal_ears", reason: "subsumed-by-child" }]);
+  });
 });

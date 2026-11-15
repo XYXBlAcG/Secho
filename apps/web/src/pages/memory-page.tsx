@@ -1,6 +1,7 @@
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
+import { ThemeToggle } from "../components/theme-toggle.tsx";
 import { MemoryItem } from "../components/memory-item.tsx";
 import { ProfileReviewPanel } from "../components/profile-review-panel.tsx";
 import { isUnauthorizedError } from "../lib/api-error.ts";
@@ -78,6 +79,7 @@ function MemoryPage({ characterId }: { characterId: string }) {
             {character.data?.name ?? ""}
             <span className="ml-2 text-xs font-normal text-muted">记忆</span>
           </p>
+          <ThemeToggle />
         </div>
       </header>
 

@@ -64,6 +64,36 @@ describe("CharacterService", () => {
       code: "character_not_found",
     });
   });
+
+  it("creates a character from a preset with its weights and source card", async () => {
+    const fixture = createCoreFixture();
+    const { characters } = build(fixture);
+
+    const created = await characters.createFromPreset(OWNER_ID, {
+      id: "preset_x",
+      name: "示例角色",
+      nickname: "小例",
+      tags: ["元气"],
+      core: {
+        description: "预设描述",
+        personality: "预设性格",
+        scenario: "预设场景",
+        firstMessage: "预设开场",
+        exampleDialogue: "用户：你好\n角色：在呢。",
+      },
+      attributeWeights: { tsundere: { weight: 70, locked: false } },
+    });
+
+    expect(created).toMatchObject({
+      name: "示例角色",
+      nickname: "小例",
+      currentVersion: {
+        version: 1,
+        attributeWeights: { tsundere: { weight: 70, locked: false } },
+      },
+    });
+    expect(fixture.repositories.characters.versions[0]?.sourceCard).toEqual({ preset: "preset_x" });
+  });
 });
 
 describe("ConversationService", () => {
@@ -85,7 +115,57 @@ describe("ConversationService", () => {
 
     expect(conversation.characterVersionId).toBe(character.currentVersion.id);
     expect(conversation.title).toBe("小满");
+    expect(conversation.lastMessageAt).toBeNull();
+    expect(conversation.lastMessagePreview).toBeNull();
     await expect(conversations.list(OWNER_ID)).resolves.toHaveLength(1);
+  });
+
+  it("lists conversations with the latest message preview ordered by activity", async () => {
+    const fixture = createCoreFixture();
+    const { characters, conversations } = build(fixture);
+    const character = await characters.create(OWNER_ID, {
+      name: "小满",
+      core: {
+        description: "设定",
+        personality: "",
+        scenario: "",
+        firstMessage: "",
+        exampleDialogue: "",
+      },
+    });
+    const empty = await conversations.create(OWNER_ID, { characterId: character.id });
+    const active = await conversations.create(OWNER_ID, { characterId: character.id });
+    fixture.repositories.messages.items.push(
+      {
+        id: "m1",
+        conversationId: active.id,
+        parentId: null,
+        senderType: "user",
+        senderId: OWNER_ID,
+        content: "第一句",
+        promptSnapshotId: null,
+        createdAt: new Date("2026-11-14T00:00:30.000Z"),
+      },
+      {
+        id: "m2",
+        conversationId: active.id,
+        parentId: "m1",
+        senderType: "character",
+        senderId: character.id,
+        content: "字".repeat(100),
+        promptSnapshotId: null,
+        createdAt: new Date("2026-11-14T00:01:00.000Z"),
+      },
+    );
+
+    const list = await conversations.list(OWNER_ID);
+
+    expect(list.map((conversation) => conversation.id)).toEqual([active.id, empty.id]);
+    expect(list[0]).toMatchObject({
+      lastMessageAt: "2026-11-14T00:01:00.000Z",
+      lastMessagePreview: "字".repeat(80),
+    });
+    expect(list[1]).toMatchObject({ lastMessageAt: null, lastMessagePreview: null });
   });
 
   it("returns the active message path oldest first", async () => {

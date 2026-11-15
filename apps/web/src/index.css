@@ -1,18 +1,32 @@
 @import "tailwindcss";
 
-@theme {
-  --color-canvas: #0a0a0b;
-  --color-panel: #17171a;
-  --color-ink: #ececef;
-  --color-muted: #8b8b95;
-  --color-accent: #e3a075;
-  --color-danger: #f28b82;
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-danger: var(--danger);
   --font-sans:
     "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 @layer base {
   :root {
+    color-scheme: light dark;
+    --canvas: light-dark(#f4f2ed, #0a0a0b);
+    --panel: light-dark(#ffffff, #17171a);
+    --ink: light-dark(#1c1c20, #ececef);
+    --muted: light-dark(#6d6d76, #8b8b95);
+    --accent: light-dark(#9c4a1d, #e3a075);
+    --danger: light-dark(#b3261e, #f28b82);
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  :root[data-theme="dark"] {
     color-scheme: dark;
   }
 
@@ -24,15 +38,16 @@
 
   body {
     margin: 0;
-    background-color: var(--color-canvas);
-    color: var(--color-ink);
+    background-color: var(--canvas);
+    color: var(--ink);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
 
   textarea,
   input,
-  button {
+  button,
+  select {
     font: inherit;
   }
 }

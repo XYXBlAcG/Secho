@@ -281,6 +281,7 @@ type AttributeCategory =
   "appearance" | "personality" | "relationship" | "speech" | "habit" | "ability" | "background";
 
 interface AttributeDefinition {
+  parent?: AttributeId;
   id: AttributeId;
   category: AttributeCategory;
   names: { zh: string; en?: string; ja?: string };
@@ -1319,7 +1320,7 @@ G2 只依赖 Secho M1 的角色版本，可在 J1 后提前启动，不依赖 M2
 
 退出：导入一张社区卡，5 分钟内调出可聊角色；三组权重盲测可区分；硬冲突不进 Prompt；快照可复现；与 G1 共用 Prompt 契约测试；G2 适配可用（可选）。
 
-实现记录（2026-11-14，M1-A/M1-B/M1-C 已交付）：属性目录与编译器 [packages/attributes](../packages/attributes)（76 个属性 seed、PersonaCompiler、校验器、权重推荐，决策见 [ADR 0005](./adr/0005-attribute-seed-as-source-of-truth.md)）；契约 [packages/contracts/src/attributes.ts](../packages/contracts/src/attributes.ts)；迁移 [packages/db/drizzle](../packages/db/drizzle)（attribute_weights、attribute_plan、lore_entries、llm_provider_settings）；Prompt 段与快照 [packages/llm/src/composer.ts](../packages/llm/src/composer.ts)（chat-v2，含 attribute_persona 与 lore 段）；角色卡解析/映射/导出与世界书子集 [packages/core/src/character-card.ts](../packages/core/src/character-card.ts)、[packages/core/src/lorebook.ts](../packages/core/src/lorebook.ts)；模型凭据 Web 管理 [ADR 0006](./adr/0006-model-credentials.md)；API [apps/server/src/routes](../apps/server/src/routes)；Studio/调试抽屉/设置页 [apps/web/src/pages](../apps/web/src/pages)。验收：M1 全量单测与真实 Postgres 集成测试、Studio/设置页/角色卡导入导出 Chrome E2E（权重区分、硬冲突不进 Prompt、版本保存与回滚、快照可解释、导入推荐不自动覆盖、世界书关键词注入、API Key 不回显）。M1 收尾（2026-11-14 当日晚）：角色称呼定制（Studio + 每用户×角色持久化 + Prompt 注入）、自然语言人格编辑（LLM 解析 AttributePatch → diff 确认后写入草稿，不自动落库）、版本对比视图、消息树分支切换（分支导航 + active-leaf API）、真实模型人设盲测（3 组权重 × 5 场景，两轮随机序平均准确率 97% ≥ 80%，报告见 [docs/eval](./eval/2026-11-14-persona-blind-test.md)，复跑命令 `pnpm eval:persona`）。M1 计划内交付项至此完成。
+实现记录（2026-11-14，M1-A/M1-B/M1-C 已交付）：属性目录与编译器 [packages/attributes](../packages/attributes)（99 个属性 seed（含 12 个细化子属性）、PersonaCompiler、校验器、权重推荐，决策见 [ADR 0005](./adr/0005-attribute-seed-as-source-of-truth.md)）；契约 [packages/contracts/src/attributes.ts](../packages/contracts/src/attributes.ts)；迁移 [packages/db/drizzle](../packages/db/drizzle)（attribute_weights、attribute_plan、lore_entries、llm_provider_settings）；Prompt 段与快照 [packages/llm/src/composer.ts](../packages/llm/src/composer.ts)（chat-v2，含 attribute_persona 与 lore 段）；角色卡解析/映射/导出与世界书子集 [packages/core/src/character-card.ts](../packages/core/src/character-card.ts)、[packages/core/src/lorebook.ts](../packages/core/src/lorebook.ts)；模型凭据 Web 管理 [ADR 0006](./adr/0006-model-credentials.md)；API [apps/server/src/routes](../apps/server/src/routes)；Studio/调试抽屉/设置页 [apps/web/src/pages](../apps/web/src/pages)。验收：M1 全量单测与真实 Postgres 集成测试、Studio/设置页/角色卡导入导出 Chrome E2E（权重区分、硬冲突不进 Prompt、版本保存与回滚、快照可解释、导入推荐不自动覆盖、世界书关键词注入、API Key 不回显）。M1 收尾（2026-11-14 当日晚）：角色称呼定制（Studio + 每用户×角色持久化 + Prompt 注入）、自然语言人格编辑（LLM 解析 AttributePatch → diff 确认后写入草稿，不自动落库）、版本对比视图、消息树分支切换（分支导航 + active-leaf API）、真实模型人设盲测（3 组权重 × 5 场景，两轮随机序平均准确率 97% ≥ 80%，报告见 [docs/eval](./eval/2026-11-14-persona-blind-test.md)，复跑命令 `pnpm eval:persona`）。M1 计划内交付项至此完成。
 
 不做：记忆、人格漂移、Telegram、群聊、Agent。
 
@@ -1348,7 +1349,9 @@ G2 只依赖 Secho M1 的角色版本，可在 J1 后提前启动，不依赖 M2
 - 检索与 Prompt：加权评分（0.45 relevance / 0.25 importance / 0.20 recency / 0.10 relationship_fit）+ MMR + boundary 强制 + secret 不注入，注入 `memories` 段（[packages/llm/src/composer.ts](../packages/llm/src/composer.ts)，chat-v4）；`EMBEDDING_*` 可切换向量检索，未配置时关键词（中文 2-gram）。
 - 用户控制：`/api/memories` 列表/编辑/软删除，Web `/memory/:characterId` 记忆页（分组、重要性、敏感标记、行内编辑与删除），聊天详情抽屉展示本轮使用的记忆。
 - 账号删除：外键级联策略修正见 [ADR 0008](./adr/0008-account-deletion-cascade.md)。
-- 真实验证：真实 Provider 下 6 轮对话由 worker 异步抽取 6 条记忆（事实/偏好/事件），命中记忆进入回复 Prompt 且写入快照 memoryIds，编辑/删除即时生效；单元 260、集成 57 全绿。M2-B 关系与人格演化（2026-11-15 交付）：`relationship_states`/`trait_evidence`/`trait_updates` 迁移 0007；抽取升级 m2-v2 同时产出关系信号与人格证据信号；[RelationshipService](../packages/core/src/relationship-service.ts) 与 [PersonaEvolutionService](../packages/core/src/persona-evolution-service.ts)（按信号类型步长上限、±25 有界、locked 零漂移、硬冲突拒绝、追加式账本、单条/整体回滚、每日衰减、时间线）；`adaptive_state` Prompt 段（chat-v5）注入关系阶段与有界人格偏移；API `/api/relationships`、`/api/characters/:id/persona-state`、`persona-rollback`；Web `/persona/:characterId` 关系与人格时间线页（阶段/意图/指标、变更时间线、当前 vs 原始、回滚）。真实 E2E 覆盖关系指标/意图/时间线/回滚与 Prompt 快照；单元 297+、集成 65 全绿。M2-C 巩固/反思/审阅与评测（2026-11-15 交付）：滚动摘要（≥30 条且距上次 ≥20 条，旧摘要 superseded）、每日 reflection（「最近关于对方的三件事」，24h 去重）、每周「我目前记住的你」画像审阅（`profile_reviews`，迁移 0008，Web 记忆页接受/忽略）；worker 每日 03:00 UTC 衰减+反思、每周一 04:00 UTC 生成审阅。评测报告见 [docs/eval/2026-11-15-memory-persona-eval.md](./eval/2026-11-15-memory-persona-eval.md)：种子事实召回 30/30=100%、跨角色泄漏 0、secret 0、人格偏移 ±25 上限/locked 零漂移/硬冲突拒绝/回滚归零/衰减、关系升级均通过；真实模型信号 E2E 5/5（偏好表达→15s 内抽取→人格时间线 frank 0→6、关系 acquaintance→回滚清零）。已知问题（后续修复）：① 角色基础权重自身已含 hard 冲突时，人格信号会被误判拒绝（应只拒绝本次更新新引入的冲突）；② 适应层可对基础权重 0 的属性产生偏移，是否允许需产品确认。
+- 真实验证：真实 Provider 下 6 轮对话由 worker 异步抽取 6 条记忆（事实/偏好/事件），命中记忆进入回复 Prompt 且写入快照 memoryIds，编辑/删除即时生效；单元 260、集成 57 全绿。M2-B 关系与人格演化（2026-11-15 交付）：`relationship_states`/`trait_evidence`/`trait_updates` 迁移 0007；抽取升级 m2-v2 同时产出关系信号与人格证据信号；[RelationshipService](../packages/core/src/relationship-service.ts) 与 [PersonaEvolutionService](../packages/core/src/persona-evolution-service.ts)（按信号类型步长上限、±25 有界、locked 零漂移、硬冲突拒绝、追加式账本、单条/整体回滚、每日衰减、时间线）；`adaptive_state` Prompt 段（chat-v5）注入关系阶段与有界人格偏移；API `/api/relationships`、`/api/characters/:id/persona-state`、`persona-rollback`；Web `/persona/:characterId` 关系与人格时间线页（阶段/意图/指标、变更时间线、当前 vs 原始、回滚）。真实 E2E 覆盖关系指标/意图/时间线/回滚与 Prompt 快照；单元 297+、集成 65 全绿。产品体验批次（2026-11-15）：对话持久化（会话列表/继续聊天/会话切换）、浅色模式（跟随系统三态）、内置预设角色「八奈见杏菜」（原创长文本，一键实例化）、角色卡格式规范与模板下载、角色内容长度上限提升（description 20000 等）与 character Prompt 预算提升、自然语言调整性格扩展到 16 条并允许启用未拥有属性、属性细化父子模型（兽耳→兔耳等，见 packages/attributes）。决策 4/7 已确认：单 Bot 默认、多 Bot 可选；首发 Telegram 日常 + Web 工作室。
+
+M2-C 巩固/反思/审阅与评测（2026-11-15 交付）：滚动摘要（≥30 条且距上次 ≥20 条，旧摘要 superseded）、每日 reflection（「最近关于对方的三件事」，24h 去重）、每周「我目前记住的你」画像审阅（`profile_reviews`，迁移 0008，Web 记忆页接受/忽略）；worker 每日 03:00 UTC 衰减+反思、每周一 04:00 UTC 生成审阅。评测报告见 [docs/eval/2026-11-15-memory-persona-eval.md](./eval/2026-11-15-memory-persona-eval.md)：种子事实召回 30/30=100%、跨角色泄漏 0、secret 0、人格偏移 ±25 上限/locked 零漂移/硬冲突拒绝/回滚归零/衰减、关系升级均通过；真实模型信号 E2E 5/5（偏好表达→15s 内抽取→人格时间线 frank 0→6、关系 acquaintance→回滚清零）。已知问题（后续修复）：① 角色基础权重自身已含 hard 冲突时，人格信号会被误判拒绝（应只拒绝本次更新新引入的冲突）；② 适应层可对基础权重 0 的属性产生偏移，是否允许需产品确认。
 
 ### 4.6 M3：随时在场
 
@@ -1531,10 +1534,10 @@ G2 只依赖 Secho M1 的角色版本，可在 J1 后提前启动，不依赖 M2
 | 1   | 从零构建还是 fork SillyTavern | 从零构建，兼容卡规范                   | fork + 魔改                      | 架构自由度、许可证、长期维护   | 已确认          |
 | 2   | 技术栈                        | TypeScript monorepo                    | Python 为主                      | 跨端类型、Agent/Bot 生态、招聘 | 已确认          |
 | 3   | 租户模型                      | 多租户数据模型，单用户部署默认         | 纯单用户                         | SaaS 可能性、隔离复杂度        | 已确认          |
-| 4   | Telegram 身份                 | 单 Bot 默认，多 Bot 可选               | 一开始多 Bot                     | 体验、配置成本、群协调         | 待确认（M3 前） |
+| 4   | Telegram 身份                 | 单 Bot 默认，多 Bot 可选               | 一开始多 Bot                     | 体验、配置成本、群协调         | 已确认          |
 | 5   | Agent 自主度                  | draft PR + 审批，不自动 merge          | 自动 merge                       | 安全、信任、运营               | 待确认（M5 前） |
 | 6   | 属性内容                      | curated 300-500 + 用户自定义           | 全量抓取/自动生成                | 质量、许可、维护               | 已确认          |
-| 7   | 首发入口                      | Telegram 日常 + Web 工作室             | 纯 Web 或纯 Bot                  | 留存、编辑体验                 | 待确认（M3 前） |
+| 7   | 首发入口                      | Telegram 日常 + Web 工作室             | 纯 Web 或纯 Bot                  | 留存、编辑体验                 | 已确认          |
 | 8   | 是否引入 eve                  | M5 做 spike，不先依赖                  | 直接采用                         | 交付速度、RC 风险              | 待确认（M5 前） |
 | 9   | 共享内核仓库与分发            | 独立公开仓库 + git tag，精确版本       | 私有 registry / vendored tarball | 游戏 CI 安装、双端升级         | 已确认          |
 | 10  | 是否合并仓库                  | 第一版不合并；保持两个产品独立         | 单 monorepo                      | 发布节奏、构建复杂度           | 已确认          |
@@ -1542,7 +1545,7 @@ G2 只依赖 Secho M1 的角色版本，可在 J1 后提前启动，不依赖 M2
 | 12  | 桌游 v1 配置与默认            | 房主服务端 env；mention-only、默认关闭 | Tauri keyring + 设置页 / chatty  | 首版范围、密钥链路             | 待确认（G1 前） |
 | 13  | Secho 角色引用时机            | Secho M1 稳定后接 G2，只传 profile     | 首版即接                         | 游戏复杂度、记忆边界           | 待确认（G2 前） |
 
-已确认：1、2、3、6、9、10、11（2026-11-14）。决策 6 由用户确认：M1 采用 curated 属性内容，后期用户可独立维护该内容。仍未确认：M3 前 4、7；M5 前 5、8；G1 前 12；G2 前 13。决策理由见 0.2 与 4.2，本节只记录状态。
+已确认：1、2、3、4、6、7、9、10、11（2026-11-15 确认 4/7：单 Bot 默认、多 Bot 可选；首发 Telegram 日常 + Web 工作室）。决策 6 由用户确认：M1 采用 curated 属性内容，后期用户可独立维护该内容。仍未确认：M3 前 4、7；M5 前 5、8；G1 前 12；G2 前 13。决策理由见 0.2 与 4.2，本节只记录状态。
 
 ---
 

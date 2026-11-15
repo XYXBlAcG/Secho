@@ -8,11 +8,11 @@ import {
 export const characterVisibilitySchema = z.enum(["private", "public"]);
 
 export const characterCoreSchema = z.object({
-  description: z.string().trim().min(1).max(8000),
-  personality: z.string().trim().max(4000).default(""),
-  scenario: z.string().trim().max(4000).default(""),
-  firstMessage: z.string().trim().max(2000).default(""),
-  exampleDialogue: z.string().trim().max(4000).default(""),
+  description: z.string().trim().min(1).max(20_000),
+  personality: z.string().trim().max(12_000).default(""),
+  scenario: z.string().trim().max(8_000).default(""),
+  firstMessage: z.string().trim().max(4_000).default(""),
+  exampleDialogue: z.string().trim().max(12_000).default(""),
 });
 export type CharacterCore = z.infer<typeof characterCoreSchema>;
 
@@ -81,3 +81,15 @@ export const saveCharacterAddressInputSchema = z.object({
   address: z.string().trim().max(24).nullable(),
 });
 export type SaveCharacterAddressInput = z.infer<typeof saveCharacterAddressInputSchema>;
+
+export const characterPresetSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  nickname: z.string().nullable(),
+  description: z.string(),
+  tags: z.array(z.string()),
+});
+export type CharacterPresetDto = z.infer<typeof characterPresetSchema>;
+
+export const characterPresetListSchema = z.array(characterPresetSchema);
+export type CharacterPresetListDto = z.infer<typeof characterPresetListSchema>;
