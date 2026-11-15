@@ -171,18 +171,18 @@ describe("conversationPreview", () => {
 });
 
 describe("formatConversationTime", () => {
-  const now = new Date("2026-01-05T12:00:00+08:00");
+  const now = new Date("2026-01-05T12:00:00");
 
   it("shows the clock time for today", () => {
-    expect(formatConversationTime("2026-01-05T09:30:00+08:00", now)).toBe("09:30");
+    expect(formatConversationTime("2026-01-05T09:30:00", now)).toBe("09:30");
   });
 
   it("shows 昨天 for the previous day", () => {
-    expect(formatConversationTime("2026-01-04T23:00:00+08:00", now)).toBe("昨天");
+    expect(formatConversationTime("2026-01-04T23:00:00", now)).toBe("昨天");
   });
 
   it("shows month and day for older dates in the same year", () => {
-    expect(formatConversationTime("2026-01-02T08:00:00+08:00", now)).toBe("1月2日");
+    expect(formatConversationTime("2026-01-02T08:00:00", now)).toBe("1月2日");
   });
 
   it("shows the year for dates from another year", () => {
