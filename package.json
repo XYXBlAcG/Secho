@@ -22,6 +22,7 @@
     "eval:persona": "node scripts/eval-persona-blind-test.ts",
     "typecheck:root": "tsc --noEmit -p tsconfig.json",
     "eval:memory": "node scripts/eval-memory-persona.ts",
+    "eval:naturalness": "node scripts/eval-chat-naturalness.ts",
     "eval:signals": "node scripts/e2e-real-signals.ts",
     "preset:refresh": "node scripts/refresh-preset.ts"
   },

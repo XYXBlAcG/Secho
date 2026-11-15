@@ -25,7 +25,7 @@ const characterProfileContentSchema = z.object({
     )
     .max(10)
     .default([]),
-  stickerPack: z.string().trim().max(120).nullable().optional(),
+  stickerPacks: z.array(z.string().trim().max(120)).max(3).default([]),
 });
 
 type CharacterProfileContent = z.output<typeof characterProfileContentSchema>;
@@ -39,7 +39,7 @@ function countProfileChars(profile: CharacterProfileContent): number {
   add(profile.speechStyle);
   add(profile.relationships);
   add(profile.worldSetting);
-  add(profile.stickerPack);
+  for (const pack of profile.stickerPacks) add(pack);
   for (const item of Array.isArray(profile.greetingVariants) ? profile.greetingVariants : [])
     add(item);
   for (const item of Array.isArray(profile.quirks) ? profile.quirks : []) add(item);

@@ -1454,6 +1454,8 @@ Telegram 网关（2026-11-15 交付）：[telegram-gateway.ts](../apps/server/sr
 
 ---
 
+N3–N5 交付（2026-11-15/16）：Telegram 贴纸与 typing（TELEGRAM_STICKER_PACK、意图→emoji 兜底、每回复≤2 贴纸、Outbox 顺序）；深度角色资料 `CharacterProfile`（profile jsonb、版本继承、CCv2/V3 `extensions.secho.profile` 导入导出、composer profile 段 chat-v7、八奈见预设深层资料）及 Studio 深度资料编辑器（字段上限/合计 30000 校验、贴纸包≤3 可跨角色复用、随版本保存）；N5 真人感评测脚本 `pnpm eval:naturalness` + 报告（Web/Telegram 双渠道，真实 Provider，9/9 阈值通过，含框消动作与分段指标）；SYSTEM_CONTRACT「动作/神态」措辞统一。剩余：Telegram 网关按角色 profile.stickerPacks 选择贴纸包（当前仅全局 env）、真实 Bot 贴纸 E2E。
+
 聊天原生化 N1/N2 交付（2026-11-15）：协议工具 `packages/contracts/src/chat-native.ts`（分段/贴纸/emoji 标记、括号动作净化、渠道规则 SSOT）；composer `communication_style` 段（chat-v6，Web 单条/Telegram 1-3 句最多 4 段）；ChatService 透传 channel；Telegram 网关多段发送（净化 + 400ms 段间隔 + Outbox 顺序 + 8 段上限）；Web 聊天与 Studio 试演统一净化展示。待做 N3 贴纸/大表情投递、N4 深度角色资料 Web 编辑、N5 真人感评测。
 
 聊天原生化 N4 深度角色资料后端（2026-11-15 交付）：`characterProfileSchema`（长描述≤20000、语言风格≤4000、关系≤4000、世界观≤6000、开场白≤5×2000、小习惯、示例对话≤10 组、贴纸包，合计≤30000）见 [characters.ts](../packages/contracts/src/characters.ts)；`character_versions.profile`（jsonb，迁移 0015）随版本快照继承（未传继承、显式覆盖、null 清空）；导入导出 `data.extensions.secho.profile` 扩展与 CCv2/V3 往返（未知字段留在 source_card）；composer 新增 `character_profile` 段（chat-v7，priority 72、maxTokens 2000）；八奈见预设补深层资料（refresh 脚本同步）。测试：contracts/core/llm 单测、db 与 server 真实 Postgres 集成测试（创建/版本/导入导出/超限 400）。剩余：N4 Web 导入向导与 Studio 分栏编辑（后续任务）、N5 真人感评测。

@@ -210,6 +210,19 @@ describe("ChatPromptComposer", () => {
     expect(result.system).toContain("旁白");
   });
 
+  it("keeps the system contract consistent with messaging-only replies", () => {
+    const result = new ChatPromptComposer().compose(createInput());
+    const system = result.plan.sections.find((section) => section.id === "system");
+    const postHistory = result.plan.sections.find((section) => section.id === "post_history");
+
+    expect(system?.content).toContain("只输出角色自己会发送给对方的聊天消息");
+    expect(system?.content).toContain("不写动作、神态或旁白");
+    expect(system?.content).not.toContain("动作与神态");
+    expect(system?.content).not.toContain("台词、动作");
+    expect(postHistory?.content).toContain("只输出角色自己要发送的消息内容");
+    expect(postHistory?.content).not.toContain("做出的动作");
+  });
+
   it("changes the prompt hash when only the channel changes", () => {
     const composer = new ChatPromptComposer();
     const web = composer.compose(createInput({ channel: "web" }));
@@ -424,7 +437,7 @@ describe("ChatPromptComposer", () => {
       greetingVariants: ["开场白一", "开场白二"],
       quirks: ["会把客人留下的书签收进铁盒", "下雨天在门口放一把伞"],
       exampleDialogues: [{ user: "示例用户台词", assistant: "示例助手台词" }],
-      stickerPack: "secho_books",
+      stickerPacks: ["secho_books"],
     };
     const result = new ChatPromptComposer().compose(
       createInput({ character: createCharacter({ profile }) }),
@@ -459,6 +472,7 @@ describe("ChatPromptComposer", () => {
     const profile: CharacterProfile = {
       speechStyle: "说话轻而慢。",
       greetingVariants: [],
+      stickerPacks: [],
       quirks: [],
       exampleDialogues: [],
     };
@@ -540,6 +554,7 @@ describe("ChatPromptComposer", () => {
       greetingVariants: ["不应渲染"],
       quirks: [],
       exampleDialogues: [],
+      stickerPacks: [],
     };
     const result = new ChatPromptComposer().compose(
       createInput({ character: createCharacter({ profile: emptyProfile }) }),

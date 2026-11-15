@@ -240,7 +240,7 @@ describe("character repository", () => {
       greetingVariants: ["欢迎光临。"],
       quirks: ["会把书签收进铁盒"],
       exampleDialogues: [{ user: "今天有点累。", assistant: "坐一会儿吧。" }],
-      stickerPack: null,
+      stickerPacks: [],
     };
     const character = await createCharacter(ownerId, baseTime, profile);
     await expect(repositories.characters.findById(character.id)).resolves.toEqual(character);

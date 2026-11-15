@@ -48,7 +48,7 @@ describe("banamiPreset deep profile", () => {
     const result = characterProfileSchema.safeParse(profile);
     expect(result.success).toBe(true);
     expect(profile.longDescription).toBeUndefined();
-    expect(profile.stickerPack).toBeNull();
+    expect(profile.stickerPacks).toEqual([]);
   });
 
   it("covers speech style, relationships, world setting, quirks and examples", () => {

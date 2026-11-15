@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { loadEnvironment, parseConfig } from "@secho/config";
 import { createDatabase } from "@secho/db";
 import {
+  MEMORY_PERSONA_EVAL_REPORT,
   escapeTableCell,
   renderAssertionTable,
   writeEvalReportSection,
@@ -481,7 +482,11 @@ async function main(): Promise<void> {
       "- 适应层允许对基础权重为 0 的属性产生偏移（真实模型可能选择未配置的属性）；该行为是否符合预期待确认。",
       "- 评测结束后删除临时用户（级联角色、会话、记忆、关系、人格账本、Provider 配置）、相关 outbox 与 pg-boss 任务，并停止 server / worker。",
     ];
-    const reportPath = await writeEvalReportSection("real-signals", reportLines.join("\n"));
+    const reportPath = await writeEvalReportSection(
+      MEMORY_PERSONA_EVAL_REPORT,
+      "real-signals",
+      reportLines.join("\n"),
+    );
     console.log(
       `真实 E2E：时间线 ${personaState.timeline.length} 条，关系 interactionCount=${relationship.interactionCount}，记忆 ${evidence.memories.length} 条，回滚后 adaptations=${evidence.rolledBack?.adaptations.length ?? "未执行"}`,
     );
@@ -519,9 +524,11 @@ async function main(): Promise<void> {
       "- 清理：已停止 server / worker，并删除临时用户与相关 outbox / pg-boss 任务。",
       "- 限制：真实模型信号依赖 Provider 可用性与 worker 抽取时延；失败原因见上。",
     ];
-    await writeEvalReportSection("real-signals", failureLines.join("\n")).catch(
-      (reportError: unknown) => console.error("写入失败报告失败：", reportError),
-    );
+    await writeEvalReportSection(
+      MEMORY_PERSONA_EVAL_REPORT,
+      "real-signals",
+      failureLines.join("\n"),
+    ).catch((reportError: unknown) => console.error("写入失败报告失败：", reportError));
   } finally {
     await stopProcess(worker);
     await stopProcess(server);

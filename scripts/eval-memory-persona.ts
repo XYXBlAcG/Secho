@@ -13,7 +13,12 @@ import {
 import { createDatabase, createRepositories, runMigrations } from "@secho/db";
 import { createMemoryRetriever } from "../packages/memory/src/retriever.ts";
 import { resolveTestDatabaseUrl } from "../test/database-safety.ts";
-import { renderAssertionTable, writeEvalReportSection, type EvalAssertion } from "./eval-report.ts";
+import {
+  MEMORY_PERSONA_EVAL_REPORT,
+  renderAssertionTable,
+  writeEvalReportSection,
+  type EvalAssertion,
+} from "./eval-report.ts";
 
 const SEED_FACTS: ReadonlyArray<{ keyword: string; content: string }> = [
   { keyword: "团子", content: "用户养了一只橘猫，名字叫团子。" },
@@ -474,7 +479,11 @@ async function main(): Promise<void> {
         ...failed.map((row) => `- ${row.item}：期望 ${row.expectation}，实际 ${row.actual}`),
       );
     }
-    const reportPath = await writeEvalReportSection("deterministic", reportLines.join("\n"));
+    const reportPath = await writeEvalReportSection(
+      MEMORY_PERSONA_EVAL_REPORT,
+      "deterministic",
+      reportLines.join("\n"),
+    );
     console.log(
       `召回 ${recallHits}/${recallRows.length}；跨角色泄漏 ${leakedMemoryIds.size}；secret 返回 ${secretReturns}`,
     );

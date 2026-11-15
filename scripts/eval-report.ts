@@ -1,14 +1,26 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { format, resolveConfig } from "prettier";
 
-export const EVAL_REPORT_PATH = fileURLToPath(
-  new URL("../docs/eval/2026-11-15-memory-persona-eval.md", import.meta.url),
-);
+const EVAL_DIRECTORY = new URL("../docs/eval/", import.meta.url);
 
-const REPORT_TITLE = "# 记忆与人格评测报告（M2-C 验收）";
-const SECTION_IDS = ["deterministic", "real-signals"] as const;
+export interface EvalReportDefinition {
+  path: string;
+  title: string;
+  sections: readonly string[];
+}
 
-export type EvalReportSection = (typeof SECTION_IDS)[number];
+export const MEMORY_PERSONA_EVAL_REPORT: EvalReportDefinition = {
+  path: fileURLToPath(new URL("2026-11-15-memory-persona-eval.md", EVAL_DIRECTORY)),
+  title: "# 记忆与人格评测报告（M2-C 验收）",
+  sections: ["deterministic", "real-signals"],
+};
+
+export const CHAT_NATIVE_EVAL_REPORT: EvalReportDefinition = {
+  path: fileURLToPath(new URL("2026-11-16-chat-native-eval.md", EVAL_DIRECTORY)),
+  title: "# 聊天原生化真人感评测报告（N5 验收）",
+  sections: ["overview", "web", "telegram", "limits"],
+};
 
 export interface EvalAssertion {
   item: string;
@@ -32,7 +44,7 @@ export function renderAssertionTable(rows: EvalAssertion[]): string {
   ].join("\n");
 }
 
-function readSection(text: string, section: EvalReportSection): string | null {
+function readSection(text: string, section: string): string | null {
   const startMarker = `<!-- ${section}:start -->`;
   const endMarker = `<!-- ${section}:end -->`;
   const start = text.indexOf(startMarker);
@@ -42,25 +54,33 @@ function readSection(text: string, section: EvalReportSection): string | null {
 }
 
 export async function writeEvalReportSection(
-  section: EvalReportSection,
+  report: EvalReportDefinition,
+  section: string,
   markdown: string,
 ): Promise<string> {
+  if (!report.sections.includes(section))
+    throw new Error(`未知的评测报告小节：${section}（${report.path}）`);
   let existing = "";
   try {
-    existing = await readFile(EVAL_REPORT_PATH, "utf8");
+    existing = await readFile(report.path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  const sections = new Map<EvalReportSection, string>();
-  for (const sectionId of SECTION_IDS) {
+  const sections = new Map<string, string>();
+  for (const sectionId of report.sections) {
     const content = readSection(existing, sectionId);
     if (content !== null) sections.set(sectionId, content);
   }
   sections.set(section, markdown.trim());
-  const blocks = SECTION_IDS.filter((sectionId) => sections.has(sectionId)).map(
-    (sectionId) =>
-      `<!-- ${sectionId}:start -->\n${sections.get(sectionId) ?? ""}\n<!-- ${sectionId}:end -->`,
-  );
-  await writeFile(EVAL_REPORT_PATH, `${REPORT_TITLE}\n\n${blocks.join("\n\n")}\n`, "utf8");
-  return EVAL_REPORT_PATH;
+  const blocks = report.sections
+    .filter((sectionId) => sections.has(sectionId))
+    .map(
+      (sectionId) =>
+        `<!-- ${sectionId}:start -->\n${sections.get(sectionId) ?? ""}\n<!-- ${sectionId}:end -->`,
+    );
+  const raw = `${report.title}\n\n${blocks.join("\n\n")}\n`;
+  const prettierOptions = await resolveConfig(report.path);
+  const formatted = await format(raw, { ...(prettierOptions ?? {}), filepath: report.path });
+  await writeFile(report.path, formatted, "utf8");
+  return report.path;
 }

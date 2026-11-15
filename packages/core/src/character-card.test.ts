@@ -351,7 +351,7 @@ const PROFILE = {
   greetingVariants: ["欢迎光临。", "外面还在下雨吗？"],
   quirks: ["会把客人留下的书签收进铁盒"],
   exampleDialogues: [{ user: "今天有点累。", assistant: "那就坐一会儿吧，水在那边。" }],
-  stickerPack: null,
+  stickerPacks: [],
 };
 
 describe("exportCharacterCard", () => {

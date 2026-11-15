@@ -63,7 +63,7 @@ const profile: CharacterProfile = {
   greetingVariants: ["欢迎光临。"],
   quirks: ["会把客人留下的书签收进铁盒"],
   exampleDialogues: [{ user: "今天有点累。", assistant: "那就坐一会儿吧。" }],
-  stickerPack: null,
+  stickerPacks: [],
 };
 
 const cardWithProfile = {

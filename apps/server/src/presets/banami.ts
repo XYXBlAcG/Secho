@@ -81,7 +81,7 @@ const profile: CharacterProfile = {
         "一起啊！我做了便当，还你上次那顿饭——别拒绝，我认真起来可是很厉害的。虽然可能不太好看，但味道我有信心。你要是嫌难吃，也稍微装作能吃一点嘛。",
     },
   ],
-  stickerPack: null,
+  stickerPacks: [],
 };
 
 const attributeWeights: AttributeWeights = {

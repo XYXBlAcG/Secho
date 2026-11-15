@@ -5,6 +5,7 @@ import { CharacterAddressField } from "../components/character-address-field.tsx
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
 import { PersonaEditPanel } from "../components/persona-edit-panel.tsx";
+import { ProfileEditor } from "../components/profile-editor.tsx";
 import { StudioAttributeList } from "../components/studio-attribute-list.tsx";
 import { VersionCompare } from "../components/version-compare.tsx";
 import { isUnauthorizedError } from "../lib/api-error.ts";
@@ -20,6 +21,15 @@ import {
   readWeight,
   writeWeight,
 } from "../lib/persona.ts";
+import {
+  countProfileChars,
+  hasProfileErrors,
+  isProfileDirty,
+  profileFormToContent,
+  profileToForm,
+  validateProfileForm,
+  type ProfileForm,
+} from "../lib/profile.ts";
 import {
   useActivateCharacterVersion,
   useAttributeCatalog,
@@ -40,9 +50,10 @@ type ScenarioId = (typeof SCENARIOS)[number]["id"];
 
 const EMPTY_WEIGHTS: AttributeWeights = {};
 
-interface WeightDraft {
+interface StudioDraft {
   versionId: string;
   weights: AttributeWeights;
+  profile: ProfileForm;
 }
 
 export function StudioRoute() {
@@ -60,7 +71,7 @@ function StudioPage({ characterId }: { characterId: string }) {
   const activateVersion = useActivateCharacterVersion(characterId);
   const [importState] = useState(() => readCharacterImportNavigationState(location.state));
   const [importNoticeVisible, setImportNoticeVisible] = useState(importState !== null);
-  const [draft, setDraft] = useState<WeightDraft | null>(null);
+  const [draft, setDraft] = useState<StudioDraft | null>(null);
   const [category, setCategory] = useState<AttributeCategory>("personality");
   const [scenarioId, setScenarioId] = useState<ScenarioId>("first_meet");
   const [previewWeights, setPreviewWeights] = useState<AttributeWeights | null>(null);
@@ -69,11 +80,18 @@ function StudioPage({ characterId }: { characterId: string }) {
 
   const currentVersion = character.data?.currentVersion;
   const savedWeights = currentVersion?.attributeWeights ?? EMPTY_WEIGHTS;
-  const weights =
-    currentVersion !== undefined && draft !== null && draft.versionId === currentVersion.id
-      ? draft.weights
-      : savedWeights;
-  const dirty = currentVersion !== undefined && isDirty(weights, currentVersion.attributeWeights);
+  const draftActive =
+    draft !== null && currentVersion !== undefined && draft.versionId === currentVersion.id;
+  const weights = draftActive ? draft.weights : savedWeights;
+  const profileForm = draftActive ? draft.profile : profileToForm(currentVersion?.profile ?? null);
+  const profileValidation = validateProfileForm(profileForm);
+  const profileErrors = profileValidation.errors;
+  const profileInvalid = hasProfileErrors(profileErrors);
+  const totalProfileChars = countProfileChars(profileFormToContent(profileForm));
+  const dirty =
+    currentVersion !== undefined &&
+    (isDirty(weights, currentVersion.attributeWeights) ||
+      isProfileDirty(profileForm, currentVersion.profile));
   const scenario = SCENARIOS.find((item) => item.id === scenarioId) ?? SCENARIOS[0];
 
   useEffect(() => {
@@ -105,23 +123,27 @@ function StudioPage({ characterId }: { characterId: string }) {
               currentVersion.attributeWeights,
               importState.suggestedAttributeWeights,
             ),
+            profile: profileToForm(currentVersion.profile),
           }
         : current,
     );
   }, [currentVersion, importState]);
 
-  const changeWeight = (attributeId: string, weight: number) => {
+  const writeDraft = (next: { weights?: AttributeWeights; profile?: ProfileForm }) => {
     if (currentVersion === undefined) return;
     setDraft({
       versionId: currentVersion.id,
-      weights: writeWeight(weights, attributeId, { weight }),
+      weights: next.weights ?? weights,
+      profile: next.profile ?? profileForm,
     });
   };
 
+  const changeWeight = (attributeId: string, weight: number) => {
+    writeDraft({ weights: writeWeight(weights, attributeId, { weight }) });
+  };
+
   const toggleLock = (attributeId: string) => {
-    if (currentVersion === undefined) return;
-    setDraft({
-      versionId: currentVersion.id,
+    writeDraft({
       weights: writeWeight(weights, attributeId, {
         locked: !readWeight(weights, attributeId).locked,
       }),
@@ -136,8 +158,17 @@ function StudioPage({ characterId }: { characterId: string }) {
   const save = () => {
     if (currentVersion === undefined) return;
     createVersion.mutate(
-      { core: currentVersion.core, attributeWeights: weights },
-      { onSuccess: () => setImportNoticeVisible(false) },
+      {
+        core: currentVersion.core,
+        attributeWeights: weights,
+        profile: profileValidation.profile,
+      },
+      {
+        onSuccess: () => {
+          setDraft(null);
+          setImportNoticeVisible(false);
+        },
+      },
     );
   };
 
@@ -232,7 +263,7 @@ function StudioPage({ characterId }: { characterId: string }) {
           <button
             type="button"
             onClick={save}
-            disabled={!dirty || createVersion.isPending}
+            disabled={!dirty || profileInvalid || createVersion.isPending}
             className="shrink-0 rounded-full bg-accent px-3.5 py-1.5 text-xs font-medium text-canvas transition-opacity hover:opacity-90 disabled:opacity-30"
           >
             {createVersion.isPending ? "保存中" : "保存为新版本"}
@@ -401,11 +432,18 @@ function StudioPage({ characterId }: { characterId: string }) {
           </aside>
         </div>
 
+        <ProfileEditor
+          form={profileForm}
+          errors={profileErrors}
+          totalChars={totalProfileChars}
+          onChange={(next) => writeDraft({ profile: next })}
+        />
+
         <section aria-label="自然语言调整" className="mt-8 max-w-xl">
           <PersonaEditPanel
             characterId={characterId}
             weights={weights}
-            onApply={(next) => setDraft({ versionId: currentVersion.id, weights: next })}
+            onApply={(next) => writeDraft({ weights: next })}
           />
         </section>
 

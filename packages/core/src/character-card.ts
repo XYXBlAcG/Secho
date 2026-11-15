@@ -232,7 +232,7 @@ function isEmptyProfile(profile: CharacterProfile): boolean {
     profile.speechStyle,
     profile.relationships,
     profile.worldSetting,
-    profile.stickerPack,
+    ...profile.stickerPacks,
     ...profile.greetingVariants,
     ...profile.quirks,
     ...profile.exampleDialogues.flatMap((dialogue) => [dialogue.user, dialogue.assistant]),

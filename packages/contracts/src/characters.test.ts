@@ -28,6 +28,7 @@ const EMPTY_PROFILE = {
   greetingVariants: [],
   quirks: [],
   exampleDialogues: [],
+  stickerPacks: [],
 };
 
 const VERSION = {
@@ -160,9 +161,9 @@ describe("characterProfileSchema", () => {
     expect(
       characterProfileSchema.parse({
         speechStyle: "  说话慢慢的  ",
-        stickerPack: null,
+        stickerPacks: [],
       }),
-    ).toEqual({ ...EMPTY_PROFILE, speechStyle: "说话慢慢的", stickerPack: null });
+    ).toEqual({ ...EMPTY_PROFILE, speechStyle: "说话慢慢的" });
   });
 });
 

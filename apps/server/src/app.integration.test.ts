@@ -337,7 +337,7 @@ describe("attribute persona", () => {
       greetingVariants: ["欢迎光临。", "外面还在下雨吗？"],
       quirks: ["会把客人留下的书签收进铁盒"],
       exampleDialogues: [{ user: "今天有点累。", assistant: "那就坐一会儿吧。" }],
-      stickerPack: null,
+      stickerPacks: [],
     };
     const createdResponse = await fetch(`${baseUrl}/api/characters`, {
       method: "POST",
@@ -1031,7 +1031,7 @@ describe("character card import and export", () => {
       greetingVariants: ["欢迎光临。"],
       quirks: ["会把客人留下的书签收进铁盒"],
       exampleDialogues: [{ user: "今天有点累。", assistant: "那就坐一会儿吧。" }],
-      stickerPack: "secho_books",
+      stickerPacks: ["secho_books"],
     };
     const card = {
       ...cardFixture,

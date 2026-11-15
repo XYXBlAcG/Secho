@@ -80,6 +80,7 @@ pnpm build
 
 - `scripts/eval-memory-persona.ts` 写入的临时数据同样只允许测试库，复用上述 guard。
 - `scripts/e2e-real-signals.ts` 是真实端到端验收（启动 server、真实模型），沿用开发库 `DATABASE_URL`、不清库，不受 `_test` 约束。
+- `scripts/eval-chat-naturalness.ts` 是真实模型评测（不启动 HTTP 服务），复制开发库中 `admin@example.com` 的 Provider 配置到临时用户、结束后删除；沿用开发库 `DATABASE_URL`，不受 `_test` 约束。
 
 ## Docker Compose
 
@@ -242,6 +243,17 @@ pnpm eval:persona
 - 默认取第一个配置了 Provider 的用户；可用 `EVAL_USER_EMAIL=you@example.com` 指定。
 - 该脚本会产生少量真实模型调用费用；未配置 Provider 或仍是 fake provider 时会直接退出并提示。
 - 实现见 [scripts/eval-persona-blind-test.ts](../scripts/eval-persona-blind-test.ts)。
+
+## 评测（聊天原生化真人感）
+
+```bash
+pnpm eval:naturalness
+```
+
+- 复用 `admin@example.com` 在 Web 设置页保存的 Provider：脚本创建临时用户并复制该 Provider 配置行，直接 `createAppContext` + `ChatService.send`（不经过 HTTP）为 Web / Telegram 分别生成 6 个场景的回复，再由同一 Provider 的独立评审调用给自然度与 OOC 打分；程序化统计展示文本括号动作、Telegram 分段分布、贴纸意图与 emoji。
+- 约 12 次生成 + 2 次评审调用，会产生少量真实模型费用；要求 `DATABASE_URL` 可连接且 admin 已配置非 fake Provider，运行结束后临时用户级联删除。
+- 平均自然度 <4.0、OOC >1/6、展示文本括号动作率 >0 或 Telegram 平均分段 <1.2 时退出码为 1；报告写入 [docs/eval/2026-11-16-chat-native-eval.md](./eval/2026-11-16-chat-native-eval.md)，复跑覆盖本报告的对应小节。
+- 实现见 [scripts/eval-chat-naturalness.ts](../scripts/eval-chat-naturalness.ts)。
 
 ## 常见问题
 
