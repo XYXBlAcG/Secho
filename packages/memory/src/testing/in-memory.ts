@@ -10,6 +10,8 @@ import type {
   CreateConversationRecord,
   IdGenerator,
   Memory,
+  MemoryDerivation,
+  MemoryDerivationRepository,
   MemoryDraft,
   MemoryExtractionRun,
   MemoryExtractionRunRepository,
@@ -272,7 +274,8 @@ export class InMemoryProfileReviewRepository implements ProfileReviewRepository 
       (review) =>
         review.userId === userId &&
         review.characterId === characterId &&
-        review.status === "pending",
+        review.status === "pending" &&
+        review.invalidatedAt === null,
     );
   }
 
@@ -287,6 +290,63 @@ export class InMemoryProfileReviewRepository implements ProfileReviewRepository 
     const next: ProfileReview = { ...current, status, reviewedAt };
     this.items[index] = next;
     return next;
+  }
+
+  async markInvalidatedByMemoryIds(memoryIds: string[], at: Date): Promise<number> {
+    let invalidated = 0;
+    for (const review of this.items) {
+      if (review.invalidatedAt !== null) continue;
+      if (!review.memoryIds.some((memoryId) => memoryIds.includes(memoryId))) continue;
+      review.invalidatedAt = at;
+      invalidated += 1;
+    }
+    return invalidated;
+  }
+}
+
+export class InMemoryMemoryDerivationRepository implements MemoryDerivationRepository {
+  readonly items: MemoryDerivation[] = [];
+
+  async insertMany(derivations: MemoryDerivation[]): Promise<void> {
+    for (const derivation of derivations) {
+      const exists = this.items.some(
+        (item) =>
+          item.derivedMemoryId === derivation.derivedMemoryId &&
+          item.sourceMemoryId === derivation.sourceMemoryId,
+      );
+      if (!exists) this.items.push({ ...derivation });
+    }
+  }
+
+  async listDerivedIds(sourceMemoryId: string): Promise<string[]> {
+    return this.directDerivedIds(sourceMemoryId);
+  }
+
+  async listDescendantDerivedIds(sourceMemoryId: string): Promise<string[]> {
+    const descendants: string[] = [];
+    const visited = new Set<string>();
+    const queue = [sourceMemoryId];
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (current === undefined) continue;
+      for (const derivedId of this.directDerivedIds(current)) {
+        if (visited.has(derivedId)) continue;
+        visited.add(derivedId);
+        descendants.push(derivedId);
+        queue.push(derivedId);
+      }
+    }
+    return descendants;
+  }
+
+  private directDerivedIds(sourceMemoryId: string): string[] {
+    return [
+      ...new Set(
+        this.items
+          .filter((item) => item.sourceMemoryId === sourceMemoryId)
+          .map((item) => item.derivedMemoryId),
+      ),
+    ];
   }
 }
 

@@ -102,6 +102,8 @@ export function createAppContext(config: AppConfig): AppContext {
   const memory = new MemoryService({
     characters: repositories.characters,
     memory: repositories.memory,
+    memoryDerivations: repositories.memoryDerivations,
+    profileReviews: repositories.profileReviews,
     clock,
     embeddingProvider,
   });

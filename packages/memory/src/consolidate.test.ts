@@ -3,6 +3,7 @@ import type { Memory, Message } from "@secho/core";
 import { ConversationSummaryService } from "./consolidate.ts";
 import {
   InMemoryConversationRepository,
+  InMemoryMemoryDerivationRepository,
   InMemoryMemoryRepository,
   InMemoryMessageRepository,
   StubLlmProvider,
@@ -35,6 +36,7 @@ function createService(fixture: Fixture, llm: StubLlmProvider): ConversationSumm
     conversations: fixture.conversations,
     messages: fixture.messages,
     memory: fixture.memory,
+    memoryDerivations: new InMemoryMemoryDerivationRepository(),
     llmResolver: { resolve: async () => ({ provider: llm, model: "summary-model" }) },
     ids: createSequentialIds("generated"),
     clock: createFixedClock(NOW),

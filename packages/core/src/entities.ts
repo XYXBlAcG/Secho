@@ -272,9 +272,20 @@ export interface ProfileReview {
   characterId: string;
   content: string;
   memoryIds: string[];
+  sensitivity: MemorySensitivity;
   status: ProfileReviewStatus;
   createdAt: Date;
   reviewedAt: Date | null;
+  invalidatedAt: Date | null;
+}
+
+export type MemoryDerivationKind = "conversation_summary" | "reflection";
+
+export interface MemoryDerivation {
+  derivedMemoryId: string;
+  sourceMemoryId: string;
+  kind: MemoryDerivationKind;
+  createdAt: Date;
 }
 
 export type TelegramLinkStatus = "active" | "revoked";

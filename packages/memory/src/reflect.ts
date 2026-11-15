@@ -4,6 +4,7 @@ import type {
   Clock,
   IdGenerator,
   LlmProviderResolver,
+  MemoryDerivationRepository,
   MemoryRepository,
 } from "@secho/core";
 import {
@@ -11,6 +12,7 @@ import {
   cleanLlmText,
   formatMemoryLines,
 } from "./consolidation.ts";
+import { buildMemoryDerivations, deriveSensitivity } from "./derivation.ts";
 
 const REFLECTION_KINDS: readonly MemoryKind[] = [
   "fact",
@@ -34,6 +36,7 @@ export type ReflectionResult = { status: "reflected"; summaryId: string } | { st
 export interface DailyReflectionDependencies {
   characters: Pick<CharacterRepository, "findById">;
   memory: Pick<MemoryRepository, "findByDedupeKey" | "insert" | "list" | "update">;
+  memoryDerivations: Pick<MemoryDerivationRepository, "insertMany">;
   llmResolver: LlmProviderResolver;
   ids: IdGenerator;
   clock: Clock;
@@ -101,7 +104,7 @@ export class DailyReflectionService {
       content,
       importance: 6,
       confidence: 0.8,
-      sensitivity: "normal",
+      sensitivity: deriveSensitivity(selected),
       sourceMessageIds: [...new Set(selected.flatMap((memory) => memory.sourceMessageIds))],
       extractorVersion: CONSOLIDATION_EXTRACTOR_VERSION,
       dedupeKey,
@@ -109,6 +112,9 @@ export class DailyReflectionService {
       createdAt: now,
       updatedAt: now,
     });
+    await this.deps.memoryDerivations.insertMany(
+      buildMemoryDerivations(reflection.id, selected, "reflection", now),
+    );
     return { status: "reflected", summaryId: reflection.id };
   }
 }

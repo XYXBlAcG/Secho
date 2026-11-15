@@ -23,9 +23,15 @@
 
 - R05/R10/R12/R13/R14/R15 已按上表落地；回归见各修复说明与测试。
 
-## 设计完成、待实施
+### 派生控制（R06/R09/R11）
 
-见 [记忆派生控制设计](./2026-11-15-memory-derivation-design.md)：R09（敏感级别向摘要/反思/画像派生传播）、R11（派生依赖失效与重建）待实施；R06 已实施（`memory_extraction_runs`；抽取只写 pending run，worker 在单事务内应用信号+标记 applied+推进游标）。
+| 编号             | 状态   | 修复要点                                                                                                                               | 回归覆盖                                                                 |
+| ---------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| R06 抽取处理单元 | 已修复 | `memory_extraction_runs`（迁移 `0010`）；抽取只写 pending run，worker 单事务重放关系/人格信号并推进游标                                | `packages/memory/src/extraction-run.test.ts`、worker 重试幂等            |
+| R09 敏感级别传播 | 已修复 | 派生敏感度=来源最大值；summary/reflection 写 `memory_derivations`；ProfileReview 记录 `sensitivity` 并从 `memoryIds` 继承              | `packages/memory/src/derivation.test.ts`、检索 secret 过滤、db 集成      |
+| R11 派生依赖失效 | 已修复 | `memory_derivations`（迁移 `0011`）+ `profile_reviews.invalidated_at`；删除/纠正源记忆同一用例失效整条派生链与待审阅画像（不物理删除） | `packages/core/src/memory-service.test.ts`、派生链、db 级联/失效集成测试 |
+
+设计与排查细节见 [记忆派生控制设计](./2026-11-15-memory-derivation-design.md)。
 
 ## 依赖公告
 

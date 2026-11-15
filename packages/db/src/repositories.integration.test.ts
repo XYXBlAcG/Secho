@@ -31,6 +31,7 @@ import {
   conversations,
   loreEntries,
   memories,
+  memoryDerivations,
   outbox,
   relationshipStates,
   traitEvidence,
@@ -1723,5 +1724,174 @@ describe("memory extraction runs", () => {
     };
     await repositories.extractionRuns.insert({ id: newId(), ...baseRun });
     await expect(repositories.extractionRuns.insert({ id: newId(), ...baseRun })).rejects.toThrow();
+  });
+});
+
+describe("memory derivations", () => {
+  async function seedDerivationGraph(ownerId: string, characterId: string) {
+    const root = await repositories.memory.insert(
+      buildMemoryDraft({ userId: ownerId, characterId, dedupeKey: "fact:root" }),
+    );
+    const middle = await repositories.memory.insert(
+      buildMemoryDraft({
+        userId: ownerId,
+        characterId,
+        dedupeKey: "summary:middle",
+        kind: "summary",
+      }),
+    );
+    const leaf = await repositories.memory.insert(
+      buildMemoryDraft({
+        userId: ownerId,
+        characterId,
+        dedupeKey: "summary:leaf",
+        kind: "summary",
+      }),
+    );
+    return { root, middle, leaf };
+  }
+
+  it("stores derivation links and lists direct and recursive descendants", async () => {
+    const ownerId = await createUser("derivation-owner");
+    const character = await createCharacter(ownerId);
+    const { root, middle, leaf } = await seedDerivationGraph(ownerId, character.id);
+    const createdAt = new Date(baseTime.getTime() + 1000);
+
+    await repositories.memoryDerivations.insertMany([
+      {
+        derivedMemoryId: middle.id,
+        sourceMemoryId: root.id,
+        kind: "conversation_summary",
+        createdAt,
+      },
+      { derivedMemoryId: leaf.id, sourceMemoryId: middle.id, kind: "reflection", createdAt },
+    ]);
+
+    await expect(repositories.memoryDerivations.listDerivedIds(root.id)).resolves.toEqual([
+      middle.id,
+    ]);
+    await expect(repositories.memoryDerivations.listDerivedIds(leaf.id)).resolves.toEqual([]);
+    const descendants = await repositories.memoryDerivations.listDescendantDerivedIds(root.id);
+    expect(descendants.sort()).toEqual([leaf.id, middle.id].sort());
+
+    await repositories.memoryDerivations.insertMany([
+      {
+        derivedMemoryId: middle.id,
+        sourceMemoryId: root.id,
+        kind: "conversation_summary",
+        createdAt,
+      },
+    ]);
+    await expect(repositories.memoryDerivations.listDerivedIds(root.id)).resolves.toHaveLength(1);
+  });
+
+  it("cascades derivation rows when a source or derived memory is hard deleted", async () => {
+    const ownerId = await createUser("derivation-cascade");
+    const character = await createCharacter(ownerId);
+    const { root, middle, leaf } = await seedDerivationGraph(ownerId, character.id);
+    await repositories.memoryDerivations.insertMany([
+      {
+        derivedMemoryId: middle.id,
+        sourceMemoryId: root.id,
+        kind: "conversation_summary",
+        createdAt: baseTime,
+      },
+      {
+        derivedMemoryId: leaf.id,
+        sourceMemoryId: middle.id,
+        kind: "reflection",
+        createdAt: baseTime,
+      },
+    ]);
+
+    await db.delete(memories).where(eq(memories.id, root.id));
+    const afterSourceDelete = await db.select().from(memoryDerivations);
+    expect(afterSourceDelete).toHaveLength(1);
+
+    await db.delete(memories).where(eq(memories.id, middle.id));
+    await expect(db.select().from(memoryDerivations)).resolves.toEqual([]);
+  });
+});
+
+describe("profile review sensitivity and invalidation", () => {
+  async function seedReview(input: {
+    ownerId: string;
+    characterId: string;
+    memoryIds: string[];
+    sensitivity: "normal" | "sensitive" | "secret";
+    createdAt: Date;
+  }) {
+    return repositories.profileReviews.insert({
+      id: newId(),
+      userId: input.ownerId,
+      characterId: input.characterId,
+      content: "我目前记住的你",
+      memoryIds: input.memoryIds,
+      sensitivity: input.sensitivity,
+      status: "pending",
+      createdAt: input.createdAt,
+      reviewedAt: null,
+      invalidatedAt: null,
+    });
+  }
+
+  it("round trips sensitivity and invalidates reviews containing the deleted memory", async () => {
+    const ownerId = await createUser("profile-review-owner");
+    const character = await createCharacter(ownerId);
+    const firstMemory = await repositories.memory.insert(
+      buildMemoryDraft({ userId: ownerId, characterId: character.id, dedupeKey: "fact:first" }),
+    );
+    const secondMemory = await repositories.memory.insert(
+      buildMemoryDraft({ userId: ownerId, characterId: character.id, dedupeKey: "fact:second" }),
+    );
+    const firstReview = await seedReview({
+      ownerId,
+      characterId: character.id,
+      memoryIds: [firstMemory.id, secondMemory.id],
+      sensitivity: "secret",
+      createdAt: baseTime,
+    });
+    const secondReview = await seedReview({
+      ownerId,
+      characterId: character.id,
+      memoryIds: [secondMemory.id],
+      sensitivity: "normal",
+      createdAt: new Date(baseTime.getTime() + 1000),
+    });
+
+    expect(await repositories.profileReviews.findById(firstReview.id)).toMatchObject({
+      sensitivity: "secret",
+      invalidatedAt: null,
+    });
+    await expect(
+      repositories.profileReviews.listPending(ownerId, character.id),
+    ).resolves.toHaveLength(2);
+
+    const invalidatedAt = new Date(baseTime.getTime() + 60_000);
+    await expect(
+      repositories.profileReviews.markInvalidatedByMemoryIds([firstMemory.id], invalidatedAt),
+    ).resolves.toBe(1);
+    expect(await repositories.profileReviews.findById(firstReview.id)).toMatchObject({
+      invalidatedAt,
+    });
+    await expect(repositories.profileReviews.findById(secondReview.id)).resolves.toMatchObject({
+      invalidatedAt: null,
+    });
+    await expect(repositories.profileReviews.listPending(ownerId, character.id)).resolves.toEqual([
+      secondReview,
+    ]);
+
+    await expect(
+      repositories.profileReviews.markInvalidatedByMemoryIds([firstMemory.id], invalidatedAt),
+    ).resolves.toBe(0);
+    await expect(
+      repositories.profileReviews.markInvalidatedByMemoryIds(
+        [secondMemory.id],
+        new Date(baseTime.getTime() + 120_000),
+      ),
+    ).resolves.toBe(1);
+    await expect(repositories.profileReviews.listPending(ownerId, character.id)).resolves.toEqual(
+      [],
+    );
   });
 });

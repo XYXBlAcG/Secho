@@ -149,9 +149,12 @@ describe("LlmSettingsService", () => {
     });
     const record = await settings.findByUserId("user-1");
     if (!record?.apiKeyCiphertext) throw new Error("缺少密文");
+    const parts = record.apiKeyCiphertext.split(".");
+    const tag = parts[2] ?? "";
+    parts[2] = `${tag[0] === "a" ? "b" : "a"}${tag.slice(1)}`;
     await settings.upsert({
       ...record,
-      apiKeyCiphertext: `${record.apiKeyCiphertext.slice(0, -2)}aa`,
+      apiKeyCiphertext: parts.join("."),
     });
     await expect(service.resolve("user-1")).rejects.toMatchObject({ code: "settings_unavailable" });
   });

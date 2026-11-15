@@ -105,6 +105,8 @@ export function toProfileReviewDto(review: ProfileReview): ProfileReviewDto {
     id: review.id,
     characterId: review.characterId,
     content: review.content,
+    sensitivity: review.sensitivity,
+    invalidatedAt: review.invalidatedAt === null ? null : review.invalidatedAt.toISOString(),
     status: review.status,
     createdAt: review.createdAt.toISOString(),
     reviewedAt: review.reviewedAt === null ? null : review.reviewedAt.toISOString(),

@@ -95,9 +95,11 @@ describe("ProfileReviewService.generateWeekly", () => {
       characterId: CHARACTER_ID,
       content: "待审阅",
       memoryIds: [],
+      sensitivity: "normal",
       status: "pending",
       createdAt: NOW,
       reviewedAt: null,
+      invalidatedAt: null,
     });
     const llm = new StubLlmProvider("不应调用");
 
@@ -121,9 +123,11 @@ describe("ProfileReviewService.generateWeekly", () => {
       characterId: CHARACTER_ID,
       content: "已忽略",
       memoryIds: [],
+      sensitivity: "normal",
       status: "dismissed",
       createdAt: NOW,
       reviewedAt: NOW,
+      invalidatedAt: null,
     });
     const llm = new StubLlmProvider(`\`\`\`markdown\n${"你".repeat(260)}\n\`\`\``);
 
@@ -145,9 +149,11 @@ describe("ProfileReviewService.generateWeekly", () => {
       characterId: CHARACTER_ID,
       content: "你".repeat(200),
       memoryIds: Array.from({ length: 30 }, (_, index) => `memory-${index + 1}`),
+      sensitivity: "normal",
       status: "pending",
       createdAt: NOW,
       reviewedAt: null,
+      invalidatedAt: null,
     });
   });
 

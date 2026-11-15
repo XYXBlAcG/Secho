@@ -9,6 +9,7 @@ import {
   index,
   jsonb,
   pgTable,
+  primaryKey,
   real,
   smallint,
   text,
@@ -17,7 +18,7 @@ import {
   uuid,
   vector,
 } from "drizzle-orm/pg-core";
-import type { MemoryExtractionRunPayload } from "@secho/core";
+import type { MemoryDerivationKind, MemoryExtractionRunPayload } from "@secho/core";
 import { users } from "./auth.ts";
 import { characters } from "./characters.ts";
 import { conversations } from "./conversations.ts";
@@ -71,6 +72,26 @@ export const memories = pgTable(
   },
   (table) => [
     index("idx_memories_user_character_status").on(table.userId, table.characterId, table.status),
+  ],
+);
+
+export const memoryDerivations = pgTable(
+  "memory_derivations",
+  {
+    derivedMemoryId: uuid("derived_memory_id")
+      .notNull()
+      .references(() => memories.id, { onDelete: "cascade" }),
+    sourceMemoryId: uuid("source_memory_id")
+      .notNull()
+      .references(() => memories.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["conversation_summary", "reflection"] })
+      .$type<MemoryDerivationKind>()
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.derivedMemoryId, table.sourceMemoryId] }),
+    index("idx_memory_derivations_source").on(table.sourceMemoryId),
   ],
 );
 

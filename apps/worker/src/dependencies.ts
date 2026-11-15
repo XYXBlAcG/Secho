@@ -77,6 +77,7 @@ export function createWorkerDependencies(config: AppConfig): WorkerDependencies 
     conversations: repositories.conversations,
     messages: repositories.messages,
     memory: repositories.memory,
+    memoryDerivations: repositories.memoryDerivations,
     llmResolver: llmSettings,
     ids,
     clock,
@@ -84,6 +85,7 @@ export function createWorkerDependencies(config: AppConfig): WorkerDependencies 
   const reflection = new DailyReflectionService({
     characters: repositories.characters,
     memory: repositories.memory,
+    memoryDerivations: repositories.memoryDerivations,
     llmResolver: llmSettings,
     ids,
     clock,

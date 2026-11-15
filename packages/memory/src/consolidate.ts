@@ -5,6 +5,7 @@ import type {
   IdGenerator,
   LlmProviderResolver,
   Memory,
+  MemoryDerivationRepository,
   MemoryRepository,
   MessageRepository,
 } from "@secho/core";
@@ -13,6 +14,7 @@ import {
   cleanLlmText,
   formatConversationTranscript,
 } from "./consolidation.ts";
+import { buildMemoryDerivations, deriveSensitivity } from "./derivation.ts";
 
 const MIN_CONVERSATION_MESSAGES = 30;
 const MIN_MESSAGES_SINCE_SUMMARY = 20;
@@ -42,6 +44,7 @@ export interface ConversationSummaryDependencies {
   conversations: Pick<ConversationRepository, "findById">;
   messages: Pick<MessageRepository, "listPathTo">;
   memory: Pick<MemoryRepository, "insert" | "list" | "update">;
+  memoryDerivations: Pick<MemoryDerivationRepository, "insertMany">;
   llmResolver: LlmProviderResolver;
   ids: IdGenerator;
   clock: Clock;
@@ -77,6 +80,17 @@ export class ConversationSummaryService {
         return { status: "skipped" };
     }
     const window = path.slice(-SUMMARY_WINDOW_SIZE);
+    const windowMessageIds = new Set(window.map((message) => message.id));
+    const memories = await this.deps.memory.list({
+      userId: input.userId,
+      characterId: input.characterId,
+      statuses: ["active"],
+      limit: MEMORY_SCAN_LIMIT,
+    });
+    const sources = memories.filter((memory) =>
+      memory.sourceMessageIds.some((messageId) => windowMessageIds.has(messageId)),
+    );
+    if (previous && !sources.some((memory) => memory.id === previous.id)) sources.push(previous);
     const runtime = await this.deps.llmResolver.resolve(input.userId);
     const request: LlmRequest = {
       model: runtime.model,
@@ -105,7 +119,7 @@ export class ConversationSummaryService {
       content,
       importance: SUMMARY_IMPORTANCE,
       confidence: SUMMARY_CONFIDENCE,
-      sensitivity: "normal",
+      sensitivity: deriveSensitivity(sources),
       sourceMessageIds: window.map((message) => message.id),
       extractorVersion: CONSOLIDATION_EXTRACTOR_VERSION,
       dedupeKey: `summary:${conversation.id}:${now.getTime()}`,
@@ -113,6 +127,9 @@ export class ConversationSummaryService {
       createdAt: now,
       updatedAt: now,
     });
+    await this.deps.memoryDerivations.insertMany(
+      buildMemoryDerivations(summary.id, sources, "conversation_summary", now),
+    );
     return { status: "summarized", summaryId: summary.id, messageCount: window.length };
   }
 

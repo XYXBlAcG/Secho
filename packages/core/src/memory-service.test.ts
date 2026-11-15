@@ -3,6 +3,7 @@ import { buildMemoryDedupeKey } from "./memory-dedupe.ts";
 import { CharacterService } from "./character-service.ts";
 import { ChatServiceError } from "./errors.ts";
 import { MemoryService } from "./memory-service.ts";
+import type { Memory } from "./entities.ts";
 import type { EmbeddingProvider } from "./ports.ts";
 import { createCoreFixture } from "./testing/in-memory.ts";
 
@@ -29,6 +30,8 @@ async function seed(options: SeedOptions = {}) {
   const memory = new MemoryService({
     characters: fixture.repositories.characters,
     memory: fixture.repositories.memory,
+    memoryDerivations: fixture.repositories.memoryDerivations,
+    profileReviews: fixture.repositories.profileReviews,
     clock: fixture.clock,
     ...(options.embeddingProvider === undefined
       ? {}
@@ -200,5 +203,248 @@ describe("MemoryService", () => {
       importance: 8,
     });
     expect(calls).toEqual([]);
+  });
+});
+
+interface DerivedSeed {
+  id: string;
+  kind?: Memory["kind"];
+  sensitivity?: Memory["sensitivity"];
+  status?: Memory["status"];
+}
+
+async function seedDerivedMemory(
+  fixture: ReturnType<typeof createCoreFixture>,
+  characterId: string,
+  options: DerivedSeed,
+) {
+  return fixture.repositories.memory.insert({
+    id: options.id,
+    userId: OWNER,
+    characterId,
+    conversationId: null,
+    scope: "character_user",
+    kind: options.kind ?? "summary",
+    content: `${options.id} 正文`,
+    importance: 6,
+    confidence: 0.8,
+    sensitivity: options.sensitivity ?? "normal",
+    sourceMessageIds: [],
+    extractorVersion: "test",
+    dedupeKey: `derived:${options.id}`,
+    embedding: null,
+    createdAt: fixture.clock.now(),
+    updatedAt: fixture.clock.now(),
+  });
+}
+
+async function seedProfileReview(
+  fixture: ReturnType<typeof createCoreFixture>,
+  input: { id: string; characterId: string; memoryIds: string[] },
+) {
+  return fixture.repositories.profileReviews.insert({
+    id: input.id,
+    userId: OWNER,
+    characterId: input.characterId,
+    content: "画像审阅正文",
+    memoryIds: input.memoryIds,
+    sensitivity: "normal",
+    status: "pending",
+    createdAt: fixture.clock.now(),
+    reviewedAt: null,
+    invalidatedAt: null,
+  });
+}
+
+describe("MemoryService derivation invalidation", () => {
+  it("supersedes derived memories and invalidates profile reviews when the source is removed", async () => {
+    const { fixture, memory, character, inserted } = await seed();
+    await seedDerivedMemory(fixture, character.id, { id: "summary-1" });
+    await seedDerivedMemory(fixture, character.id, { id: "unrelated-summary" });
+    await fixture.repositories.memoryDerivations.insertMany([
+      {
+        derivedMemoryId: "summary-1",
+        sourceMemoryId: inserted.id,
+        kind: "conversation_summary",
+        createdAt: fixture.clock.now(),
+      },
+    ]);
+    await seedProfileReview(fixture, {
+      id: "review-1",
+      characterId: character.id,
+      memoryIds: [inserted.id],
+    });
+
+    await memory.remove(OWNER, inserted.id);
+
+    expect(fixture.repositories.memory.items.find((item) => item.id === "summary-1")?.status).toBe(
+      "superseded",
+    );
+    expect(
+      fixture.repositories.memory.items.find((item) => item.id === "unrelated-summary")?.status,
+    ).toBe("active");
+    expect(fixture.repositories.profileReviews.items[0]?.invalidatedAt).toEqual(
+      fixture.clock.now(),
+    );
+    await expect(
+      fixture.repositories.profileReviews.listPending(OWNER, character.id),
+    ).resolves.toEqual([]);
+  });
+
+  it("supersedes the whole derivation chain", async () => {
+    const { fixture, memory, character, inserted } = await seed();
+    await seedDerivedMemory(fixture, character.id, { id: "summary-1" });
+    await seedDerivedMemory(fixture, character.id, { id: "summary-2" });
+    await fixture.repositories.memoryDerivations.insertMany([
+      {
+        derivedMemoryId: "summary-1",
+        sourceMemoryId: inserted.id,
+        kind: "conversation_summary",
+        createdAt: fixture.clock.now(),
+      },
+      {
+        derivedMemoryId: "summary-2",
+        sourceMemoryId: "summary-1",
+        kind: "conversation_summary",
+        createdAt: fixture.clock.now(),
+      },
+    ]);
+
+    await memory.remove(OWNER, inserted.id);
+
+    expect(fixture.repositories.memory.items.find((item) => item.id === "summary-1")?.status).toBe(
+      "superseded",
+    );
+    expect(fixture.repositories.memory.items.find((item) => item.id === "summary-2")?.status).toBe(
+      "superseded",
+    );
+  });
+
+  it("invalidates derivations when the source content is corrected", async () => {
+    const { fixture, memory, character, inserted } = await seed();
+    await seedDerivedMemory(fixture, character.id, { id: "summary-1" });
+    await fixture.repositories.memoryDerivations.insertMany([
+      {
+        derivedMemoryId: "summary-1",
+        sourceMemoryId: inserted.id,
+        kind: "reflection",
+        createdAt: fixture.clock.now(),
+      },
+    ]);
+    await seedProfileReview(fixture, {
+      id: "review-1",
+      characterId: character.id,
+      memoryIds: [inserted.id],
+    });
+
+    await memory.update(OWNER, inserted.id, { content: NEW_CONTENT });
+
+    expect(fixture.repositories.memory.items.find((item) => item.id === "summary-1")?.status).toBe(
+      "superseded",
+    );
+    await expect(
+      fixture.repositories.profileReviews.listPending(OWNER, character.id),
+    ).resolves.toEqual([]);
+  });
+
+  it("invalidates derivations when the source is soft deleted through update", async () => {
+    const { fixture, memory, character, inserted } = await seed();
+    await seedDerivedMemory(fixture, character.id, { id: "summary-1" });
+    await fixture.repositories.memoryDerivations.insertMany([
+      {
+        derivedMemoryId: "summary-1",
+        sourceMemoryId: inserted.id,
+        kind: "reflection",
+        createdAt: fixture.clock.now(),
+      },
+    ]);
+
+    await memory.update(OWNER, inserted.id, { status: "deleted" });
+
+    expect(fixture.repositories.memory.items.find((item) => item.id === "summary-1")?.status).toBe(
+      "superseded",
+    );
+  });
+
+  it("keeps derivations for non-content updates", async () => {
+    const { fixture, memory, character, inserted } = await seed();
+    await seedDerivedMemory(fixture, character.id, { id: "summary-1" });
+    await fixture.repositories.memoryDerivations.insertMany([
+      {
+        derivedMemoryId: "summary-1",
+        sourceMemoryId: inserted.id,
+        kind: "conversation_summary",
+        createdAt: fixture.clock.now(),
+      },
+    ]);
+    await seedProfileReview(fixture, {
+      id: "review-1",
+      characterId: character.id,
+      memoryIds: [inserted.id],
+    });
+
+    await memory.update(OWNER, inserted.id, { importance: 9 });
+
+    expect(fixture.repositories.memory.items.find((item) => item.id === "summary-1")?.status).toBe(
+      "active",
+    );
+    await expect(
+      fixture.repositories.profileReviews.listPending(OWNER, character.id),
+    ).resolves.toHaveLength(1);
+  });
+
+  it("invalidates profile reviews that reference a derived memory of the removed source", async () => {
+    const { fixture, memory, character, inserted } = await seed();
+    await seedDerivedMemory(fixture, character.id, { id: "summary-1" });
+    await fixture.repositories.memoryDerivations.insertMany([
+      {
+        derivedMemoryId: "summary-1",
+        sourceMemoryId: inserted.id,
+        kind: "conversation_summary",
+        createdAt: fixture.clock.now(),
+      },
+    ]);
+    await seedProfileReview(fixture, {
+      id: "review-1",
+      characterId: character.id,
+      memoryIds: ["summary-1"],
+    });
+
+    await memory.remove(OWNER, inserted.id);
+
+    await expect(
+      fixture.repositories.profileReviews.listPending(OWNER, character.id),
+    ).resolves.toEqual([]);
+  });
+
+  it("is idempotent when the source is removed twice", async () => {
+    const { fixture, memory, character, inserted } = await seed();
+    await seedDerivedMemory(fixture, character.id, { id: "summary-1" });
+    await fixture.repositories.memoryDerivations.insertMany([
+      {
+        derivedMemoryId: "summary-1",
+        sourceMemoryId: inserted.id,
+        kind: "conversation_summary",
+        createdAt: fixture.clock.now(),
+      },
+    ]);
+    await seedProfileReview(fixture, {
+      id: "review-1",
+      characterId: character.id,
+      memoryIds: [inserted.id],
+    });
+
+    await memory.remove(OWNER, inserted.id);
+    const invalidatedAt = fixture.repositories.profileReviews.items[0]?.invalidatedAt;
+    const derivedUpdatedAt = fixture.repositories.memory.items.find(
+      (item) => item.id === "summary-1",
+    )?.updatedAt;
+    fixture.clock.advance(60_000);
+    await memory.remove(OWNER, inserted.id);
+
+    expect(fixture.repositories.profileReviews.items[0]?.invalidatedAt).toEqual(invalidatedAt);
+    expect(
+      fixture.repositories.memory.items.find((item) => item.id === "summary-1")?.updatedAt,
+    ).toEqual(derivedUpdatedAt);
   });
 });

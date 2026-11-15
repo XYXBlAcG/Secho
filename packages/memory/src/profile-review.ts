@@ -8,6 +8,7 @@ import type {
   ProfileReviewRepository,
 } from "@secho/core";
 import { cleanLlmText, formatMemoryLines } from "./consolidation.ts";
+import { deriveSensitivity } from "./derivation.ts";
 
 const PROFILE_REVIEW_MEMORY_LIMIT = 30;
 const PROFILE_REVIEW_MAX_CHARS = 200;
@@ -79,9 +80,11 @@ export class ProfileReviewService {
       characterId: input.characterId,
       content,
       memoryIds: selected.map((memory) => memory.id),
+      sensitivity: deriveSensitivity(selected),
       status: "pending",
       createdAt: this.deps.clock.now(),
       reviewedAt: null,
+      invalidatedAt: null,
     });
     return { status: "generated", reviewId: review.id };
   }

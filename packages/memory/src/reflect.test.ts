@@ -3,6 +3,7 @@ import type { Memory } from "@secho/core";
 import { DailyReflectionService } from "./reflect.ts";
 import {
   InMemoryCharacterRepository,
+  InMemoryMemoryDerivationRepository,
   InMemoryMemoryRepository,
   StubLlmProvider,
   createCharacterRecord,
@@ -31,6 +32,7 @@ function createService(fixture: Fixture, llm: StubLlmProvider): DailyReflectionS
   return new DailyReflectionService({
     characters: fixture.characters,
     memory: fixture.memory,
+    memoryDerivations: new InMemoryMemoryDerivationRepository(),
     llmResolver: { resolve: async () => ({ provider: llm, model: "reflection-model" }) },
     ids: createSequentialIds("generated"),
     clock: createFixedClock(NOW),

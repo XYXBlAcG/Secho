@@ -9,6 +9,7 @@ import type {
   LlmProviderSettingsRecord,
   LoreEntry,
   Memory,
+  MemoryDerivation,
   MemoryDraft,
   MemoryExtractionRun,
   Message,
@@ -128,6 +129,13 @@ export interface ProfileReviewRepository {
     status: ProfileReview["status"],
     reviewedAt: Date,
   ): Promise<ProfileReview>;
+  markInvalidatedByMemoryIds(memoryIds: string[], at: Date): Promise<number>;
+}
+
+export interface MemoryDerivationRepository {
+  insertMany(derivations: MemoryDerivation[]): Promise<void>;
+  listDerivedIds(sourceMemoryId: string): Promise<string[]>;
+  listDescendantDerivedIds(sourceMemoryId: string): Promise<string[]>;
 }
 
 export interface TraitAdaptationProjector {
@@ -223,6 +231,7 @@ export interface Repositories {
   lore: LoreEntryRepository;
   addresses: UserCharacterAddressRepository;
   memory: MemoryRepository;
+  memoryDerivations: MemoryDerivationRepository;
   extractionRuns: MemoryExtractionRunRepository;
   outbox: OutboxRepository;
   relationships: RelationshipRepository;

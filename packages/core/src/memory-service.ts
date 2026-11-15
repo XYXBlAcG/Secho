@@ -6,13 +6,17 @@ import type {
   CharacterRepository,
   Clock,
   EmbeddingProvider,
+  MemoryDerivationRepository,
   MemoryRepository,
   MemoryUpdatePatch,
+  ProfileReviewRepository,
 } from "./ports.ts";
 
 export interface MemoryServiceDependencies {
   characters: CharacterRepository;
   memory: MemoryRepository;
+  memoryDerivations: MemoryDerivationRepository;
+  profileReviews: ProfileReviewRepository;
   clock: Clock;
   embeddingProvider?: EmbeddingProvider | null;
 }
@@ -51,7 +55,9 @@ export class MemoryService {
       patch.dedupeKey = buildMemoryDedupeKey(input.content);
       patch.embedding = await this.embedContent(input.content);
     }
-    const updated = await this.deps.memory.update(memoryId, patch, this.deps.clock.now());
+    const now = this.deps.clock.now();
+    const updated = await this.deps.memory.update(memoryId, patch, now);
+    if (contentChanged || input.status === "deleted") await this.invalidateDerived(memoryId, now);
     return toMemoryDto(updated);
   }
 
@@ -59,7 +65,19 @@ export class MemoryService {
     const memory = await this.deps.memory.findById(memoryId);
     if (!memory || memory.userId !== ownerId)
       throw new ChatServiceError("memory_not_found", "记忆不存在");
-    await this.deps.memory.update(memoryId, { status: "deleted" }, this.deps.clock.now());
+    const now = this.deps.clock.now();
+    await this.deps.memory.update(memoryId, { status: "deleted" }, now);
+    await this.invalidateDerived(memoryId, now);
+  }
+
+  private async invalidateDerived(sourceMemoryId: string, at: Date): Promise<void> {
+    const derivedIds = await this.deps.memoryDerivations.listDescendantDerivedIds(sourceMemoryId);
+    for (const derivedId of derivedIds) {
+      const derived = await this.deps.memory.findById(derivedId);
+      if (derived?.status !== "active") continue;
+      await this.deps.memory.update(derivedId, { status: "superseded" }, at);
+    }
+    await this.deps.profileReviews.markInvalidatedByMemoryIds([sourceMemoryId, ...derivedIds], at);
   }
 
   private async embedContent(content: string): Promise<number[] | null> {

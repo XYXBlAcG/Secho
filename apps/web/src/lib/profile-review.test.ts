@@ -14,6 +14,7 @@ function review(
     id,
     characterId: CHARACTER_ID,
     content,
+    sensitivity: "normal",
     status,
     createdAt,
     reviewedAt: status === "pending" ? null : "2026-11-15T12:00:00.000Z",

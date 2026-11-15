@@ -1,6 +1,6 @@
 # 设计：记忆派生控制与处理一致性（R06/R09/R11）
 
-范围：解决审核 R06（抽取提交与关系/人格信号不在同一恢复边界）、R09（secret 经摘要旁路）、R11（删除/纠正源记忆不失效派生摘要）。R05/R10/R15 已按简单修复实施，本设计处理需要持久化状态与事务语义的部分。
+范围：解决审核 R06（抽取提交与关系/人格信号不在同一恢复边界）、R09（secret 经摘要旁路）、R11（删除/纠正源记忆不失效派生摘要）。R05/R10/R15 已按简单修复实施，本设计处理需要持久化状态与事务语义的部分。状态：R06/R09/R11 均已实施（2026-11-15），回归索引见[修复跟踪](./2026-11-15-fix-tracking.md)。
 
 ## R06 抽取处理单元（已实施）
 
@@ -16,7 +16,9 @@
 - 分支/重试：窗口按活动路径确定；路径变化时未 applied 的 run 标记 stale 并按其窗口消息重新计算（或保守：保留 payload 只应用信号，记忆已按当时文本写入，用户可见）。
 - 回归：停机恢复、跨窗口积压、信号应用失败重试、分支切换、重试幂等（同一 run 只应用一次）。
 
-## R09 敏感级别传播
+## R09 敏感级别传播（已实施）
+
+实现：`deriveSensitivity`/`buildMemoryDerivations` 见 [packages/memory/src/derivation.ts](../../packages/memory/src/derivation.ts)；summary/reflection/画像分别见 [consolidate.ts](../../packages/memory/src/consolidate.ts)、[reflect.ts](../../packages/memory/src/reflect.ts)、[profile-review.ts](../../packages/memory/src/profile-review.ts)；ProfileReview 契约与列见 [profile-review.ts](../../packages/contracts/src/profile-review.ts) 与迁移 `0011`。回归：`packages/memory/src/derivation.test.ts`、`packages/db/src/repositories.integration.test.ts`。
 
 现状：摘要读取原始对话并固定 `normal`，secret 内容经摘要旁路进入 Prompt。
 
@@ -28,7 +30,9 @@
 - 抽取提示词明确：用户明确要求"不要记住"的内容不得进入摘要。
 - 回归：派生链测试——secret 源 → 摘要/反思/画像均不可自动注入；删除 secret 源后派生同样失效。
 
-## R11 派生依赖失效
+## R11 派生依赖失效（已实施）
+
+实现：依赖表与递归闭包查询见 [memory-derivation-repository.ts](../../packages/db/src/memory-derivation-repository.ts)（迁移 `0011`）；失效用例见 [memory-service.ts](../../packages/core/src/memory-service.ts)；画像失效见 [profile-review-repository.ts](../../packages/db/src/profile-review-repository.ts)。回归：`packages/core/src/memory-service.test.ts`、`packages/memory/src/derivation.test.ts`、db 集成。
 
 设计：
 
