@@ -95,11 +95,19 @@ docker compose up -d
 - Web 配置远程 Base URL 必须 HTTPS；本地 Ollama（`http://127.0.0.1:11434/v1`）允许 http。
 - 服务端默认值（可选）：`LLM_PROVIDER`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，未配置 Provider 的用户会使用它；变量与校验规则见 [.env.example](../.env.example) 与 [packages/config](../packages/config)。
 
+## 敏感信息（密钥/Token）约定
+
+- LLM API Key、OpenCode Go Key、Telegram BotFather Token 等敏感凭据一律由**用户本人在 Web 设置页填写/更换/清除**，服务端加密存储（AES-256-GCM，仅回显末四位）。
+- 不在对话、文档、日志、URL、代码提交中出现明文凭据；迁移/测试/种子数据不得包含真实 Key。
+- Telegram Token 保存后服务端自动启用 long polling；`TELEGRAM_POLLING_ENABLED=false` 可关闭。
+
 ## Telegram（M3）
 
 - Bot Token 只由你本人从 BotFather 复制后填入 Web 设置页（`/settings`），不要通过对话、日志或代码传递明文。服务端用 AES-256-GCM 加密存入 `telegram_bot_settings`（单例），接口只返回末 4 位提示，明文不会出现在响应与日志中。实现见 [telegram.ts](../apps/server/src/routes/telegram.ts)、[telegram-settings-service.ts](../packages/core/src/telegram-settings-service.ts)。
-- 绑定流程：BotFather 创建 Bot → 复制 Token → Web 设置页保存 → 生成 6 位绑定码（10 分钟有效，未过期未使用的码会复用）→ 在 Telegram 对 Bot 发送 `/start <绑定码>` → Web 查看/解绑。设置页的 Telegram 区块、`/start`、Webhook 与消息流水线属于 M3 网关批次，后端接口已就绪，见 [plan.md](./plan.md) 4.6。
-- 默认单个 Bot 服务所有用户；「角色独立 Bot」为可选能力（决策见 [plan.md](./plan.md) 2.7.1）。
+- 绑定流程：BotFather 创建 Bot → 复制 Token → Web 设置页保存 → 生成 6 位绑定码（10 分钟有效，未过期未使用的码会复用）→ 在 Telegram 对 Bot 发送 `/start <绑定码>` → Web 查看/解绑。
+- 保存 Token 后 server 启动时自动启用 long polling（`TELEGRAM_POLLING_ENABLED=false` 可关闭），无需 Webhook 与公网入口；Token 未配置时网关每 5 秒轮询一次配置，不建立 Bot 客户端。实现见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts)。
+- Bot 命令：`/start <绑定码>` 绑定、`/help` 查看用法、`/unbind` 解绑；私聊文字消息进入绑定账号最近一次对话，回复按 Telegram 单条 4096 字符分片发送，同一 chat 2 秒内只处理一条。网关只在 [main.ts](../apps/server/src/main.ts) 启动，`buildApp` 不启动轮询。
+- 当前范围：单 Bot 服务所有用户（「角色独立 Bot」为可选能力，决策见 [plan.md](./plan.md) 2.7.1）；未做 Webhook、多 Bot、限流令牌桶与审计，见 [plan.md](./plan.md) 4.6。
 - Bot API 客户端：[packages/telegram/src/client.ts](../packages/telegram/src/client.ts)（纯 TypeScript + fetch，可注入 fetch；映射 `ok:false`、HTTP 错误与 429 `retry_after`；错误信息不含 Token；`getUpdates` 的等待预算叠加 `timeoutSeconds`）。
 
 ## 角色卡支持格式

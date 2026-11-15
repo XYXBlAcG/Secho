@@ -19,6 +19,7 @@
     "fastify": "5.12.8",
     "zod": "4.6.7",
     "@secho/attributes": "workspace:*",
-    "@secho/memory": "workspace:*"
+    "@secho/memory": "workspace:*",
+    "@secho/telegram": "workspace:*"
   }
 }

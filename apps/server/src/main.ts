@@ -1,10 +1,22 @@
 import { loadConfig } from "@secho/config";
+import { createTelegramClient } from "@secho/telegram";
 import { buildApp } from "./app.ts";
 import { createAppContext } from "./context.ts";
+import { TelegramGateway } from "./telegram-gateway.ts";
 
 const config = loadConfig();
 const context = createAppContext(config);
 const app = await buildApp({ config, context });
+const telegramGateway = config.telegramPollingEnabled
+  ? new TelegramGateway({
+      getToken: () => context.services.telegramSettings.getToken(),
+      linkService: context.services.telegramLinks,
+      chat: context.services.chat,
+      conversations: context.repositories.conversations,
+      logger: app.log,
+      clientFactory: (token) => createTelegramClient({ token }),
+    })
+  : null;
 
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
@@ -12,6 +24,7 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   app.log.info({ signal }, "server 正在关闭");
   try {
+    await telegramGateway?.stop();
     await app.close();
     await context.close();
     process.exit(0);
@@ -34,4 +47,5 @@ if (config.appEncryptionKey === null) {
   );
 }
 await app.listen({ port: config.port, host: config.host });
+telegramGateway?.start();
 app.log.info({ port: config.port, host: config.host }, "server 已启动");

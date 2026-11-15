@@ -70,6 +70,10 @@ export class TelegramLinkService {
     return links.map(toLinkDto);
   }
 
+  async findByChatId(chatId: string): Promise<TelegramLink | null> {
+    return this.deps.telegram.findLinkByChatId(chatId);
+  }
+
   async revoke(userId: string, linkId: string): Promise<void> {
     const revoked = await this.deps.telegram.revokeLink(userId, linkId, this.deps.clock.now());
     if (revoked === null) throw new ChatServiceError("link_not_found", "Telegram 绑定不存在");

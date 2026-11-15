@@ -1369,7 +1369,7 @@ M2-C 巩固/反思/审阅与评测（2026-11-15 交付）：滚动摘要（≥30
 
 不做：多 Bot、复杂群导演、Agent。
 
-实现记录（2026-11-15，M3 Telegram 基础后端已交付，网关/命令/主动待下一批）：
+实现记录（2026-11-15，M3 Telegram 基础后端与 long polling 网关已交付，Webhook/主动待后续）：
 
 - 数据：迁移 0009 新增 `telegram_bot_settings`（单例加密 Token、末四位提示、updated_by）、`telegram_links`（chat_id 唯一、用户+状态索引、active/revoked）、`telegram_bind_codes`（6 位码、10 分钟过期、单次使用）。
 - 契约：[packages/contracts/src/telegram.ts](../packages/contracts/src/telegram.ts)（设置、保存输入、链接、绑定码）。
@@ -1377,7 +1377,9 @@ M2-C 巩固/反思/审阅与评测（2026-11-15 交付）：滚动摘要（≥30
 - Bot API：[packages/telegram/src/client.ts](../packages/telegram/src/client.ts)（getMe/getUpdates/sendMessage/setWebhook/deleteWebhook，fetch 注入、`ok:false`/HTTP/429 映射与 `retry_after`、错误不含 Token）。
 - server：[apps/server/src/routes/telegram.ts](../apps/server/src/routes/telegram.ts) 提供 `GET/PUT/DELETE /api/settings/telegram`、`GET /api/telegram/links`、`POST /api/telegram/bind-code`、`DELETE /api/telegram/links/:id`；错误码 `/invalid_bind_code`、`/link_not_found` 404，`/telegram_not_configured`、`/chat_already_linked` 400。
 - 验收：core/contracts/telegram 单测、真实 Postgres 集成覆盖 Token 加密往返与响应不含明文、hint 末四位、绑定码 TTL 与复用、兑换建立链接、重复兑换幂等、同 chat 冲突、解绑状态与租户隔离。
-- 用户自行在 Web 设置页填写 BotFather Token，明文不入日志与响应。剩余：Web Telegram 设置 UI（apps/web 不在本批写作用域）、Webhook/long polling 网关、`/start` 命令、消息流水线、限流与主动引擎。
+- 用户自行在 Web 设置页填写 BotFather Token，明文不入日志与响应。
+
+Telegram 网关（2026-11-15 交付）：[telegram-gateway.ts](../apps/server/src/telegram-gateway.ts) 实现 long polling（成功批次推进 offset、Token 热更新重建客户端、429 `retry_after`/401·403/网络错误退避、stop 取消 in-flight 请求）、`/start`/`/help`/`/unbind` 命令与私聊消息流水线（绑定用户最近会话经 ChatService 流式生成、4096 字符分片、每 chat 限流、单条异常不阻塞循环）；`TELEGRAM_POLLING_ENABLED` 开关与 [main.ts](../apps/server/src/main.ts) 启停接线，`buildApp` 不启动轮询；[TelegramSettingsService](../packages/core/src/telegram-settings-service.ts) 的 `getToken()` 仅供网关解密 Token。单测 [telegram-gateway.test.ts](../apps/server/src/telegram-gateway.test.ts) 覆盖命令、绑定引导、会话回复与分片、限流、解绑、退避、停止幂等与日志不含 Token。剩余：Web Telegram 设置 UI（apps/web 批次）、Webhook、多 Bot、限流令牌桶、审计与主动引擎。
 
 ### 4.7 M4：舞台
 
@@ -1452,9 +1454,13 @@ M2-C 巩固/反思/审阅与评测（2026-11-15 交付）：滚动摘要（≥30
 
 ---
 
+M3 实现记录（2026-11-15）：Telegram 基础与网关已交付——加密 Bot Token 设置（用户本人在 Web 填写，仅回显末四位）、绑定码与 Telegram 账号绑定/解绑、Bot API 客户端、long polling 网关（/start /help /unbind、私聊文本路由到最近会话、4096 分片、每 chat 限流、429/401 退避、日志脱敏）、Web 设置页 Telegram 区；`TELEGRAM_POLLING_ENABLED` 开关。未做：Webhook、多 Bot、令牌桶限流、审计、主动消息（M3 后续）。OpenCode Go Provider：新增 `opencode-go` 类型（OpenAI 兼容 Go 端点，自动注入每会话 `x-opencode-session`，Web 设置页一键预置 `deepseek-v4.1-flash`，Key 由用户填写）。
+
 ## 5. 验收与指标
 
-### 5.1 产品指标
+#M3 实现记录（2026-11-15）：Telegram 基础与网关已交付——加密 Bot Token 设置（用户本人在 Web 填写，仅回显末四位）、绑定码与 Telegram 账号绑定/解绑、Bot API 客户端、long polling 网关（/start /help /unbind、私聊文本路由到最近会话、4096 分片、每 chat 限流、429/401 退避、日志脱敏）、Web 设置页 Telegram 区；`TELEGRAM_POLLING_ENABLED` 开关。未做：Webhook、多 Bot、令牌桶限流、审计、主动消息（M3 后续）。OpenCode Go Provider：新增 `opencode-go` 类型（OpenAI 兼容 Go 端点，自动注入每会话 `x-opencode-session`，Web 设置页一键预置 `deepseek-v4.1-flash`，Key 由用户填写）。
+
+## 5.1 产品指标
 
 | 指标             | 定义                      | 初始目标       |
 | ---------------- | ------------------------- | -------------- |
@@ -1469,7 +1475,9 @@ M2-C 巩固/反思/审阅与评测（2026-11-15 交付）：滚动摘要（≥30
 | Agent 任务完成率 | 到 draft PR               | > 50%          |
 | 单用户日成本     | LLM + 基础设施            | 按定价校准     |
 
-### 5.2 质量门槛
+#M3 实现记录（2026-11-15）：Telegram 基础与网关已交付——加密 Bot Token 设置（用户本人在 Web 填写，仅回显末四位）、绑定码与 Telegram 账号绑定/解绑、Bot API 客户端、long polling 网关（/start /help /unbind、私聊文本路由到最近会话、4096 分片、每 chat 限流、429/401 退避、日志脱敏）、Web 设置页 Telegram 区；`TELEGRAM_POLLING_ENABLED` 开关。未做：Webhook、多 Bot、令牌桶限流、审计、主动消息（M3 后续）。OpenCode Go Provider：新增 `opencode-go` 类型（OpenAI 兼容 Go 端点，自动注入每会话 `x-opencode-session`，Web 设置页一键预置 `deepseek-v4.1-flash`，Key 由用户填写）。
+
+## 5.2 质量门槛
 
 - 角色保真：盲测 ≥ 4/5；不同权重可区分 ≥ 80%。
 - 人格稳定：30 天无证据漂移 < 10%；核心属性锁定后变化 = 0。
@@ -1483,7 +1491,9 @@ M2-C 巩固/反思/审阅与评测（2026-11-15 交付）：滚动摘要（≥30
 - 桌游桌搭子：隐藏信息泄漏 = 0；超时/停用静默；不改房间状态、动作、回放、成就；房主配置生效。
 - 联合 Prompt：Secho 与游戏使用同一 `PromptPlan` 契约；Secho 不存在第二套预算/裁剪逻辑。
 
-### 5.3 测试矩阵
+#M3 实现记录（2026-11-15）：Telegram 基础与网关已交付——加密 Bot Token 设置（用户本人在 Web 填写，仅回显末四位）、绑定码与 Telegram 账号绑定/解绑、Bot API 客户端、long polling 网关（/start /help /unbind、私聊文本路由到最近会话、4096 分片、每 chat 限流、429/401 退避、日志脱敏）、Web 设置页 Telegram 区；`TELEGRAM_POLLING_ENABLED` 开关。未做：Webhook、多 Bot、令牌桶限流、审计、主动消息（M3 后续）。OpenCode Go Provider：新增 `opencode-go` 类型（OpenAI 兼容 Go 端点，自动注入每会话 `x-opencode-session`，Web 设置页一键预置 `deepseek-v4.1-flash`，Key 由用户填写）。
+
+## 5.3 测试矩阵
 
 | 模块       | 单元                                       | 集成                        | E2E/评测    |
 | ---------- | ------------------------------------------ | --------------------------- | ----------- |
@@ -1498,7 +1508,9 @@ M2-C 巩固/反思/审阅与评测（2026-11-15 交付）：滚动摘要（≥30
 | Agent      | 策略/状态机                                | fixture 仓库/沙箱           | 端到端 PR   |
 | 安全       | 租户/密钥/注入                             | Webhook 验签                | 对抗用例    |
 
-### 5.4 联合验收
+#M3 实现记录（2026-11-15）：Telegram 基础与网关已交付——加密 Bot Token 设置（用户本人在 Web 填写，仅回显末四位）、绑定码与 Telegram 账号绑定/解绑、Bot API 客户端、long polling 网关（/start /help /unbind、私聊文本路由到最近会话、4096 分片、每 chat 限流、429/401 退避、日志脱敏）、Web 设置页 Telegram 区；`TELEGRAM_POLLING_ENABLED` 开关。未做：Webhook、多 Bot、令牌桶限流、审计、主动消息（M3 后续）。OpenCode Go Provider：新增 `opencode-go` 类型（OpenAI 兼容 Go 端点，自动注入每会话 `x-opencode-session`，Web 设置页一键预置 `deepseek-v4.1-flash`，Key 由用户填写）。
+
+## 5.4 联合验收
 
 | 联合阶段 | 验收                                                                                                                                                              |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |

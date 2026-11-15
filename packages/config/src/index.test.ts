@@ -17,7 +17,21 @@ describe("parseConfig", () => {
       webOrigins: ["http://localhost:5173"],
       llm: { provider: "fake", model: "deepseek-chat", contextWindow: 32768 },
       webDistDir: null,
+      telegramPollingEnabled: true,
     });
+  });
+
+  it("parses the Telegram polling switch", () => {
+    expect(
+      parseConfig({ ...baseEnv, TELEGRAM_POLLING_ENABLED: "false" }).telegramPollingEnabled,
+    ).toBe(false);
+    expect(
+      parseConfig({ ...baseEnv, TELEGRAM_POLLING_ENABLED: "true" }).telegramPollingEnabled,
+    ).toBe(true);
+    expect(parseConfig({ ...baseEnv, TELEGRAM_POLLING_ENABLED: "" }).telegramPollingEnabled).toBe(
+      true,
+    );
+    expect(() => parseConfig({ ...baseEnv, TELEGRAM_POLLING_ENABLED: "yes" })).toThrow(ConfigError);
   });
 
   it("parses comma separated origins and numeric overrides", () => {

@@ -163,6 +163,17 @@ describe("TelegramLinkService", () => {
     expect(await fixture.links.listLinks("user-1")).toHaveLength(1);
   });
 
+  it("finds a chat link including its revoked state", async () => {
+    const fixture = createFixture();
+    await configure(fixture);
+    expect(await fixture.links.findByChatId("100200300")).toBeNull();
+    const created = await fixture.links.createBindCode("user-1");
+    const link = await fixture.links.redeem(created.code, "100200300", "alice");
+    expect(await fixture.links.findByChatId("100200300")).toEqual(link);
+    await fixture.links.revoke("user-1", link.id);
+    expect(await fixture.links.findByChatId("100200300")).toMatchObject({ status: "revoked" });
+  });
+
   it("revokes only the link of the requesting user", async () => {
     const fixture = createFixture();
     await configure(fixture);

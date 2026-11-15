@@ -1,6 +1,7 @@
 import { Link, Navigate } from "react-router";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LlmSettingsForm } from "../components/llm-settings-form.tsx";
+import { TelegramSettingsSection } from "../components/telegram-settings-section.tsx";
 import { ThemeToggle } from "../components/theme-toggle.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
 import { isUnauthorizedError } from "../lib/api-error.ts";
@@ -43,7 +44,13 @@ export function SettingsPage() {
             }}
           />
         ) : (
-          <LlmSettingsForm settings={settings.data} />
+          <div className="flex flex-col">
+            <section aria-label="模型" className="flex flex-col gap-3">
+              <h2 className="px-1 text-sm font-medium text-ink">模型</h2>
+              <LlmSettingsForm settings={settings.data} />
+            </section>
+            <TelegramSettingsSection />
+          </div>
         )}
       </section>
     </main>

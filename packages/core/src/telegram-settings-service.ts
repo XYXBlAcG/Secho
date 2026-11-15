@@ -33,6 +33,11 @@ export class TelegramSettingsService {
     return toDto(record);
   }
 
+  async getToken(): Promise<string | null> {
+    const record = await this.deps.settings.findSettings();
+    return record === null ? null : this.deps.cipher.decrypt(record.tokenCiphertext);
+  }
+
   async save(input: SaveTelegramSettingsInput, updatedBy: string): Promise<TelegramSettingsDto> {
     const record = await this.deps.settings.upsertSettings({
       id: SETTINGS_ID,

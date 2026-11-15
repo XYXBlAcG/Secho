@@ -40,6 +40,15 @@ describe("TelegramSettingsService", () => {
     expect(createSecretCipher(MATERIAL).decrypt(record.tokenCiphertext)).toBe(BOT_TOKEN);
   });
 
+  it("decrypts the stored token for the gateway", async () => {
+    const { service } = createService();
+    expect(await service.getToken()).toBeNull();
+    await service.save({ botToken: BOT_TOKEN }, "user-1");
+    expect(await service.getToken()).toBe(BOT_TOKEN);
+    await service.clear();
+    expect(await service.getToken()).toBeNull();
+  });
+
   it("updates the singleton record on save and clears it on clear", async () => {
     const { service, telegram, clock } = createService();
     await service.save({ botToken: BOT_TOKEN }, "user-1");

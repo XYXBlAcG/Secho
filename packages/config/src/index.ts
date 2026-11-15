@@ -12,6 +12,14 @@ const optionalText = z.preprocess(
   z.string().min(1).optional(),
 );
 
+const booleanText = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((value) => value === "true"),
+);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -33,6 +41,7 @@ const envSchema = z.object({
   LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.9),
   WEB_DIST_DIR: optionalText,
   APP_ENCRYPTION_KEY: optionalText,
+  TELEGRAM_POLLING_ENABLED: booleanText,
   EMBEDDING_BASE_URL: optionalText,
   EMBEDDING_API_KEY: optionalText,
   EMBEDDING_MODEL: optionalText,
@@ -66,6 +75,7 @@ export interface AppConfig {
   llm: LlmConfig;
   webDistDir: string | null;
   appEncryptionKey: string | null;
+  telegramPollingEnabled: boolean;
   embedding: {
     baseUrl: string;
     apiKey: string;
@@ -161,6 +171,7 @@ export function parseConfig(environment: NodeJS.ProcessEnv): AppConfig {
     },
     webDistDir: env.WEB_DIST_DIR ?? null,
     appEncryptionKey: env.APP_ENCRYPTION_KEY ?? null,
+    telegramPollingEnabled: env.TELEGRAM_POLLING_ENABLED,
     embedding: embeddingConfigured
       ? {
           baseUrl: env.EMBEDDING_BASE_URL ?? "",

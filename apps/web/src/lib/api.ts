@@ -22,6 +22,9 @@ import {
   profileReviewSchema,
   promptSnapshotDetailSchema,
   relationshipSchema,
+  telegramBindCodeSchema,
+  telegramLinkListSchema,
+  telegramSettingsSchema,
   type AttributeCatalogDto,
   type CharacterAddressDto,
   type CharacterCardExportFormat,
@@ -53,7 +56,11 @@ import {
   type RollbackPersonaInput,
   type SaveCharacterAddressInput,
   type SaveLlmSettingsInput,
+  type SaveTelegramSettingsInput,
   type SwitchActiveLeafInput,
+  type TelegramBindCodeDto,
+  type TelegramLinkListDto,
+  type TelegramSettingsDto,
   type UpdateCharacterVersionInput,
   type UpdateMemoryInput,
   type UpdateRelationshipInput,
@@ -395,4 +402,35 @@ export function testLlmSettings(input: SaveLlmSettingsInput): Promise<LlmSetting
 
 export async function clearLlmSettings(): Promise<void> {
   await requestNoContent("/api/settings/llm", { method: "DELETE" });
+}
+
+export function fetchTelegramSettings(): Promise<TelegramSettingsDto> {
+  return requestJson("/api/settings/telegram", telegramSettingsSchema);
+}
+
+export function updateTelegramSettings(
+  input: SaveTelegramSettingsInput,
+): Promise<TelegramSettingsDto> {
+  return requestJson("/api/settings/telegram", telegramSettingsSchema, {
+    method: "PUT",
+    body: input,
+  });
+}
+
+export async function clearTelegramSettings(): Promise<void> {
+  await requestNoContent("/api/settings/telegram", { method: "DELETE" });
+}
+
+export function fetchTelegramLinks(): Promise<TelegramLinkListDto> {
+  return requestJson("/api/telegram/links", telegramLinkListSchema);
+}
+
+export function createTelegramBindCode(): Promise<TelegramBindCodeDto> {
+  return requestJson("/api/telegram/bind-code", telegramBindCodeSchema, { method: "POST" });
+}
+
+export async function revokeTelegramLink(linkId: string): Promise<void> {
+  await requestNoContent(`/api/telegram/links/${encodeURIComponent(linkId)}`, {
+    method: "DELETE",
+  });
 }

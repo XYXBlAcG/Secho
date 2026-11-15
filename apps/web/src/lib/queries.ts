@@ -17,9 +17,11 @@ import {
   acceptProfileReview,
   activateCharacterVersion,
   clearLlmSettings,
+  clearTelegramSettings,
   createCharacter,
   createCharacterVersion,
   createConversation,
+  createTelegramBindCode,
   deleteMemory,
   dismissProfileReview,
   fetchAttributeCatalog,
@@ -40,9 +42,12 @@ import {
   fetchPersonaState,
   fetchProfileReviews,
   fetchRelationship,
+  fetchTelegramLinks,
+  fetchTelegramSettings,
   importCharacterCard,
   instantiateCharacterPreset,
   previewPersona,
+  revokeTelegramLink,
   rollbackPersona,
   saveCharacterAddress,
   saveLlmSettings,
@@ -51,6 +56,7 @@ import {
   testLlmSettings,
   updateMemory,
   updateRelationshipIntent,
+  updateTelegramSettings,
 } from "./api.ts";
 import { characterCardFileName, downloadBlob } from "./character-card.ts";
 import { serializeWeights } from "./persona.ts";
@@ -78,6 +84,8 @@ export const queryKeys = {
   messageBranches: (conversationId: string, messageId: string) =>
     ["conversations", conversationId, "messages", messageId, "branches"] as const,
   llmSettings: ["settings", "llm"] as const,
+  telegramSettings: ["settings", "telegram"] as const,
+  telegramLinks: ["telegram", "links"] as const,
 };
 
 export interface ConversationOverview {
@@ -411,5 +419,41 @@ export function useClearLlmSettings() {
   return useMutation({
     mutationFn: clearLlmSettings,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.llmSettings }),
+  });
+}
+
+export function useTelegramSettings() {
+  return useQuery({ queryKey: queryKeys.telegramSettings, queryFn: fetchTelegramSettings });
+}
+
+export function useSaveTelegramSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updateTelegramSettings,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.telegramSettings }),
+  });
+}
+
+export function useClearTelegramSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: clearTelegramSettings,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.telegramSettings }),
+  });
+}
+
+export function useTelegramLinks() {
+  return useQuery({ queryKey: queryKeys.telegramLinks, queryFn: fetchTelegramLinks });
+}
+
+export function useCreateTelegramBindCode() {
+  return useMutation({ mutationFn: createTelegramBindCode });
+}
+
+export function useRevokeTelegramLink() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: revokeTelegramLink,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.telegramLinks }),
   });
 }
