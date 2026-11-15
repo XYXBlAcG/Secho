@@ -88,6 +88,7 @@ export const characterPresetSchema = z.object({
   nickname: z.string().nullable(),
   description: z.string(),
   tags: z.array(z.string()),
+  defaultAddress: z.string().max(24).nullable().optional(),
 });
 export type CharacterPresetDto = z.infer<typeof characterPresetSchema>;
 

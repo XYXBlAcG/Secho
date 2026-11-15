@@ -73,6 +73,7 @@ export interface CharacterPreset {
   name: string;
   nickname: string | null;
   tags: string[];
+  defaultAddress: string | null;
   core: CharacterCore;
   attributeWeights: AttributeWeights;
 }

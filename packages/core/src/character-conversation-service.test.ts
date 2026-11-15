@@ -75,6 +75,7 @@ describe("CharacterService", () => {
       name: "示例角色",
       nickname: "小例",
       tags: ["元气"],
+      defaultAddress: "小温",
       core: {
         description: "预设描述",
         personality: "预设性格",
@@ -85,6 +86,9 @@ describe("CharacterService", () => {
       attributeWeights: { tsundere: { weight: 70, locked: false } },
     });
 
+    expect(
+      await fixture.repositories.addresses.findByUserAndCharacter(OWNER_ID, created.id),
+    ).toMatchObject({ address: "小温" });
     expect(created).toMatchObject({
       name: "示例角色",
       nickname: "小例",

@@ -171,6 +171,11 @@ pnpm test -- --project unit packages/attributes
 - 聊天详情抽屉可查看每条回复实际使用的记忆（PromptSnapshot.memoryIds）。
 - 敏感（sensitive/secret）记忆不会被自动注入；边界（boundary）记忆会以「必须遵守」分组注入。
 
+## 内置预设角色
+
+- 角色页「内置角色」可一键实例化预设；预设内容在 `apps/server/src/presets/`（当前：八奈见杏菜，默认称呼「温水」）。
+- 预设人设更新后，用 `PRESET_REFRESH_EMAIL=you@example.com pnpm preset:refresh` 刷新该用户已实例化的预设角色（更新当前版本 core/权重并覆盖默认称呼；已有会话仍按原绑定版本，需新建会话生效）；不指定邮箱则刷新全部用户。
+
 ## Web 入口速览
 
 - 角色页：角色卡（继续聊天/新对话）、「对话」历史、内置角色（八奈见杏菜一键添加）、导入格式说明与示例模板下载。

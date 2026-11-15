@@ -76,7 +76,7 @@ export class CharacterService {
   }
 
   async createFromPreset(ownerId: string, preset: CharacterPreset): Promise<CharacterDto> {
-    return this.createRecord(ownerId, {
+    const character = await this.createRecord(ownerId, {
       name: preset.name,
       nickname: preset.nickname,
       core: preset.core,
@@ -84,6 +84,14 @@ export class CharacterService {
       sourceCard: { preset: preset.id },
       loreEntries: [],
     });
+    if (preset.defaultAddress !== null)
+      await this.deps.addresses.upsert({
+        userId: ownerId,
+        characterId: character.id,
+        address: preset.defaultAddress,
+        updatedAt: this.deps.clock.now(),
+      });
+    return character;
   }
 
   async createVersion(
