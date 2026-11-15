@@ -9,7 +9,11 @@ import type {
   LlmProviderResolver,
   Memory,
   MemoryDraft,
+  MemoryExtractionRun,
+  MemoryExtractionRunPayload,
   Message,
+  PersonaEvolutionService,
+  RelationshipService,
   RelationshipSignals,
   Repositories,
   TraitSignal,
@@ -114,10 +118,11 @@ export interface MemoryExtractionInput {
   characterId: string;
 }
 
-export type MemoryExtractionStatus = "extracted" | "skipped";
+export type MemoryExtractionStatus = "extracted" | "skipped" | "pending";
 
 export interface MemoryExtractionResult {
   status: MemoryExtractionStatus;
+  runIds: string[];
   messageCount: number;
   inserted: number;
   duplicates: number;
@@ -126,7 +131,7 @@ export interface MemoryExtractionResult {
 }
 
 export interface MemoryExtractionDependencies {
-  repositories: Pick<Repositories, "memory" | "conversations" | "messages">;
+  repositories: Pick<Repositories, "memory" | "conversations" | "messages" | "extractionRuns">;
   llmResolver: LlmProviderResolver;
   embeddingProvider?: EmbeddingProvider | null;
   ids: IdGenerator;
@@ -248,8 +253,23 @@ export class MemoryExtractionService {
         ? -1
         : path.findIndex((message) => message.id === conversation.memoryCursorMessageId);
     let nextIndex = cursorIndex + 1;
+    const pending = await repositories.extractionRuns.findPendingByConversation(
+      input.conversationId,
+    );
+    if (pending.length > 0) {
+      return {
+        status: "pending",
+        runIds: pending.map((run) => run.id),
+        messageCount: 0,
+        inserted: 0,
+        duplicates: 0,
+        relationshipSignals: {},
+        traitSignals: [],
+      };
+    }
     const result: MemoryExtractionResult = {
       status: "skipped",
+      runIds: [],
       messageCount: path.length - nextIndex,
       inserted: 0,
       duplicates: 0,
@@ -302,13 +322,38 @@ export class MemoryExtractionService {
       }
       const now = this.deps.clock.now();
       const embeddings = await this.embed(accepted);
-      for (const [index, item] of accepted.entries())
-        await repositories.memory.insert(
+      const memoryIds: string[] = [];
+      for (const [index, item] of accepted.entries()) {
+        const stored = await repositories.memory.insert(
           this.toDraft(input, conversation.id, window, item, embeddings[index] ?? null, now),
         );
+        memoryIds.push(stored.id);
+      }
+      const firstMessage = window[0];
       const lastMessage = window.at(-1);
-      if (!lastMessage) throw new Error("记忆抽取窗口为空");
-      await repositories.conversations.setMemoryCursor(input.conversationId, lastMessage.id);
+      if (!firstMessage || !lastMessage) throw new Error("记忆抽取窗口为空");
+      const runPayload: MemoryExtractionRunPayload = {
+        memoryIds,
+        sourceMessageIds: window.map((message) => message.id),
+        relationshipSignals: payload.relationshipSignals,
+        traitSignals: payload.traitSignals,
+        messageCount: window.length,
+      };
+      const run: MemoryExtractionRun = {
+        id: this.deps.ids.next(),
+        conversationId: conversation.id,
+        userId: input.userId,
+        characterId: input.characterId,
+        windowStartMessageId: firstMessage.id,
+        windowEndMessageId: lastMessage.id,
+        payload: runPayload,
+        status: "pending",
+        attempts: 0,
+        createdAt: now,
+        appliedAt: null,
+      };
+      await repositories.extractionRuns.insert(run);
+      result.runIds.push(run.id);
       nextIndex += window.length;
       batches += 1;
       result.status = "extracted";
@@ -356,4 +401,41 @@ export class MemoryExtractionService {
       updatedAt: now,
     };
   }
+}
+
+export interface ApplyExtractionRunInput {
+  repositories: Pick<
+    Repositories,
+    "extractionRuns" | "conversations" | "characters" | "relationships" | "traits"
+  >;
+  run: MemoryExtractionRun;
+  relationship: RelationshipService;
+  personaEvolution: PersonaEvolutionService;
+  clock: Clock;
+}
+
+export async function applyExtractionRun(
+  input: ApplyExtractionRunInput,
+): Promise<{ applied: boolean }> {
+  if (input.run.status === "applied") return { applied: false };
+  const { payload } = input.run;
+  if (Object.values(payload.relationshipSignals).some((value) => value !== 0))
+    await input.relationship.applySignals(
+      input.run.userId,
+      input.run.characterId,
+      payload.relationshipSignals,
+    );
+  if (payload.traitSignals.length > 0)
+    await input.personaEvolution.applySignals(
+      input.run.userId,
+      input.run.characterId,
+      payload.traitSignals,
+      payload.sourceMessageIds,
+    );
+  await input.repositories.extractionRuns.markApplied(input.run.id, input.clock.now());
+  await input.repositories.conversations.setMemoryCursor(
+    input.run.conversationId,
+    input.run.windowEndMessageId,
+  );
+  return { applied: true };
 }

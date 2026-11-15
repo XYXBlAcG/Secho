@@ -3,6 +3,7 @@ export * from "./client.ts";
 export * from "./executor.ts";
 export * from "./llm-settings-repository.ts";
 export * from "./lore-repository.ts";
+export * from "./extraction-run-repository.ts";
 export * from "./memory-repository.ts";
 export * from "./migrate.ts";
 export * from "./profile-review-repository.ts";

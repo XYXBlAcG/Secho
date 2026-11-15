@@ -1,4 +1,10 @@
-import type { MemoryKind, MemorySensitivity, MemoryScope, MemoryStatus } from "@secho/contracts";
+import type {
+  MemoryExtractionRunStatus,
+  MemoryKind,
+  MemorySensitivity,
+  MemoryScope,
+  MemoryStatus,
+} from "@secho/contracts";
 import {
   index,
   jsonb,
@@ -7,9 +13,11 @@ import {
   smallint,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   vector,
 } from "drizzle-orm/pg-core";
+import type { MemoryExtractionRunPayload } from "@secho/core";
 import { users } from "./auth.ts";
 import { characters } from "./characters.ts";
 import { conversations } from "./conversations.ts";
@@ -63,5 +71,42 @@ export const memories = pgTable(
   },
   (table) => [
     index("idx_memories_user_character_status").on(table.userId, table.characterId, table.status),
+  ],
+);
+
+export const memoryExtractionRuns = pgTable(
+  "memory_extraction_runs",
+  {
+    id: uuid("id").primaryKey(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    characterId: uuid("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    windowStartMessageId: uuid("window_start_message_id").notNull(),
+    windowEndMessageId: uuid("window_end_message_id").notNull(),
+    payload: jsonb("payload").$type<MemoryExtractionRunPayload>().notNull(),
+    status: text("status", { enum: ["pending", "applied", "failed"] })
+      .$type<MemoryExtractionRunStatus>()
+      .default("pending")
+      .notNull(),
+    attempts: smallint("attempts").default(0).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("idx_memory_extraction_runs_conversation_status").on(
+      table.conversationId,
+      table.status,
+      table.createdAt,
+    ),
+    uniqueIndex("uq_memory_extraction_runs_window").on(
+      table.conversationId,
+      table.windowEndMessageId,
+    ),
   ],
 );

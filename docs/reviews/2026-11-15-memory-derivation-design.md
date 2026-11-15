@@ -2,7 +2,9 @@
 
 范围：解决审核 R06（抽取提交与关系/人格信号不在同一恢复边界）、R09（secret 经摘要旁路）、R11（删除/纠正源记忆不失效派生摘要）。R05/R10/R15 已按简单修复实施，本设计处理需要持久化状态与事务语义的部分。
 
-## R06 抽取处理单元
+## R06 抽取处理单元（已实施）
+
+实现：[packages/memory/src/extraction.ts](../packages/memory/src/extraction.ts)、`memory_extraction_runs` 迁移 0010、worker 事务应用。以下为设计记录：
 
 现状：抽取服务写记忆并推进游标 → worker 再应用关系/人格信号；信号应用失败时窗口已跳过，重试无法恢复。
 

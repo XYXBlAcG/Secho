@@ -1,7 +1,7 @@
 import type { AppConfig } from "@secho/config";
 import { createIdGenerator, createSecretCipher, createSystemClock } from "@secho/core";
 import type { OutboxRepository, Repositories } from "@secho/core";
-import { createDatabase, createRepositories } from "@secho/db";
+import { createDatabase, createRepositories, createUnitOfWork } from "@secho/db";
 import type { DatabaseHandle } from "@secho/db";
 import { createEmbeddingProvider, createLlmSettingsRuntime } from "@secho/llm";
 import {
@@ -10,13 +10,15 @@ import {
   MemoryExtractionService,
   ProfileReviewService as ProfileReviewGenerationService,
 } from "@secho/memory";
-import type { LlmSettingsService } from "@secho/core";
+import type { Clock, LlmSettingsService, UnitOfWork } from "@secho/core";
 import { PersonaEvolutionService, RelationshipService } from "@secho/core";
 import { curatedAttributes } from "@secho/attributes";
 
 export interface WorkerDependencies {
   database: DatabaseHandle;
   repositories: Repositories;
+  unitOfWork: UnitOfWork;
+  clock: Clock;
   outbox: OutboxRepository;
   llmSettings: LlmSettingsService;
   extraction: MemoryExtractionService;
@@ -31,6 +33,7 @@ export interface WorkerDependencies {
 export function createWorkerDependencies(config: AppConfig): WorkerDependencies {
   const database = createDatabase(config.databaseUrl);
   const repositories = createRepositories(database.db);
+  const unitOfWork = createUnitOfWork(database.db);
   const ids = createIdGenerator();
   const clock = createSystemClock();
   const cipher = createSecretCipher(config.appEncryptionKey ?? config.betterAuthSecret);
@@ -96,6 +99,8 @@ export function createWorkerDependencies(config: AppConfig): WorkerDependencies 
   return {
     database,
     repositories,
+    unitOfWork,
+    clock,
     outbox: repositories.outbox,
     llmSettings,
     extraction,

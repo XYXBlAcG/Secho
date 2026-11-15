@@ -10,6 +10,7 @@ import type {
   LoreEntry,
   Memory,
   MemoryDraft,
+  MemoryExtractionRun,
   Message,
   OutboxEvent,
   ProfileReview,
@@ -141,6 +142,14 @@ export interface MemoryUpdatePatch {
   embedding?: number[] | null;
 }
 
+export interface MemoryExtractionRunRepository {
+  insert(run: MemoryExtractionRun): Promise<MemoryExtractionRun>;
+  findById(runId: string): Promise<MemoryExtractionRun | null>;
+  findPendingByConversation(conversationId: string): Promise<MemoryExtractionRun[]>;
+  markApplied(runId: string, appliedAt: Date): Promise<MemoryExtractionRun | null>;
+  incrementAttempts(runId: string): Promise<void>;
+}
+
 export interface MemoryRepository {
   insert(memory: MemoryDraft): Promise<Memory>;
   findById(memoryId: string): Promise<Memory | null>;
@@ -214,6 +223,7 @@ export interface Repositories {
   lore: LoreEntryRepository;
   addresses: UserCharacterAddressRepository;
   memory: MemoryRepository;
+  extractionRuns: MemoryExtractionRunRepository;
   outbox: OutboxRepository;
   relationships: RelationshipRepository;
   traits: TraitRepository;

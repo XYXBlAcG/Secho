@@ -1651,3 +1651,77 @@ describe("character version snapshot", () => {
     expect(firstVersionRows).toHaveLength(2);
   });
 });
+
+describe("memory extraction runs", () => {
+  it("stores pending runs, finds them by conversation and marks them applied", async () => {
+    const ownerId = await createUser("extraction-run-owner");
+    const character = await createCharacter(ownerId);
+    const conversation = await createConversation(ownerId, character);
+    const run = await repositories.extractionRuns.insert({
+      id: newId(),
+      conversationId: conversation.id,
+      userId: ownerId,
+      characterId: character.id,
+      windowStartMessageId: newId(),
+      windowEndMessageId: newId(),
+      payload: {
+        memoryIds: [],
+        sourceMessageIds: [],
+        relationshipSignals: { familiarity: 2 },
+        traitSignals: [],
+        messageCount: 6,
+      },
+      status: "pending",
+      attempts: 0,
+      createdAt: baseTime,
+      appliedAt: null,
+    });
+
+    expect(run.status).toBe("pending");
+    const pending = await repositories.extractionRuns.findPendingByConversation(conversation.id);
+    expect(pending.map((item) => item.id)).toEqual([run.id]);
+    expect((await repositories.extractionRuns.findById(run.id))?.payload).toMatchObject({
+      messageCount: 6,
+      relationshipSignals: { familiarity: 2 },
+    });
+
+    const appliedAt = new Date(baseTime.getTime() + 1000);
+    const applied = await repositories.extractionRuns.markApplied(run.id, appliedAt);
+    expect(applied).toMatchObject({ status: "applied", appliedAt });
+    expect(
+      await repositories.extractionRuns.findPendingByConversation(conversation.id),
+    ).toHaveLength(0);
+    expect(await repositories.extractionRuns.markApplied(run.id, appliedAt)).toBeNull();
+
+    await repositories.extractionRuns.incrementAttempts(run.id);
+    expect((await repositories.extractionRuns.findById(run.id))?.attempts).toBe(1);
+  });
+
+  it("rejects a second pending run for the same window", async () => {
+    const ownerId = await createUser("extraction-run-unique");
+    const character = await createCharacter(ownerId);
+    const conversation = await createConversation(ownerId, character);
+    const windowEndMessageId = newId();
+    const payload = {
+      memoryIds: [],
+      sourceMessageIds: [],
+      relationshipSignals: {},
+      traitSignals: [],
+      messageCount: 6,
+    };
+    const baseRun = {
+      conversationId: conversation.id,
+      userId: ownerId,
+      characterId: character.id,
+      windowStartMessageId: newId(),
+      windowEndMessageId,
+      payload,
+      status: "pending" as const,
+      attempts: 0,
+      createdAt: baseTime,
+      appliedAt: null,
+    };
+    await repositories.extractionRuns.insert({ id: newId(), ...baseRun });
+    await expect(repositories.extractionRuns.insert({ id: newId(), ...baseRun })).rejects.toThrow();
+  });
+});

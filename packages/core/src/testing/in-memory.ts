@@ -20,6 +20,7 @@ import type {
   TraitUpdate,
   Memory,
   MemoryDraft,
+  MemoryExtractionRun,
   Message,
   OutboxEvent,
   ProfileReview,
@@ -43,6 +44,7 @@ import type {
   LlmProviderResolver,
   LlmProviderSettingsRepository,
   LoreEntryRepository,
+  MemoryExtractionRunRepository,
   MemoryQuery,
   MemoryRepository,
   MemoryUpdatePatch,
@@ -436,6 +438,38 @@ export class InMemoryMemoryRepository implements MemoryRepository {
   }
 }
 
+export class InMemoryMemoryExtractionRunRepository implements MemoryExtractionRunRepository {
+  readonly items: MemoryExtractionRun[] = [];
+
+  async insert(run: MemoryExtractionRun): Promise<MemoryExtractionRun> {
+    this.items.push(run);
+    return run;
+  }
+
+  async findById(runId: string): Promise<MemoryExtractionRun | null> {
+    return this.items.find((item) => item.id === runId) ?? null;
+  }
+
+  async findPendingByConversation(conversationId: string): Promise<MemoryExtractionRun[]> {
+    return this.items.filter(
+      (item) => item.conversationId === conversationId && item.status === "pending",
+    );
+  }
+
+  async markApplied(runId: string, appliedAt: Date): Promise<MemoryExtractionRun | null> {
+    const run = this.items.find((item) => item.id === runId);
+    if (!run || run.status !== "pending") return null;
+    run.status = "applied";
+    run.appliedAt = appliedAt;
+    return run;
+  }
+
+  async incrementAttempts(runId: string): Promise<void> {
+    const run = this.items.find((item) => item.id === runId);
+    if (run) run.attempts += 1;
+  }
+}
+
 export class InMemoryOutboxRepository implements OutboxRepository {
   readonly items: OutboxEvent[] = [];
 
@@ -651,6 +685,7 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly addresses = new InMemoryUserCharacterAddressRepository();
   readonly memory = new InMemoryMemoryRepository();
   readonly outbox = new InMemoryOutboxRepository();
+  readonly extractionRuns = new InMemoryMemoryExtractionRunRepository();
   readonly relationships = new InMemoryRelationshipRepository();
   readonly traits = new InMemoryTraitRepository();
   readonly profileReviews = new InMemoryProfileReviewRepository();

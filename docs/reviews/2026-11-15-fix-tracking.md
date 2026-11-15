@@ -25,7 +25,7 @@
 
 ## 设计完成、待实施
 
-见 [记忆派生控制设计](./2026-11-15-memory-derivation-design.md)：R06（抽取/信号处理单元与游标一致性）、R09（敏感级别向摘要/反思/画像派生传播）、R11（派生依赖失效与重建）。
+见 [记忆派生控制设计](./2026-11-15-memory-derivation-design.md)：R09（敏感级别向摘要/反思/画像派生传播）、R11（派生依赖失效与重建）待实施；R06 已实施（`memory_extraction_runs`；抽取只写 pending run，worker 在单事务内应用信号+标记 applied+推进游标）。
 
 ## 依赖公告
 

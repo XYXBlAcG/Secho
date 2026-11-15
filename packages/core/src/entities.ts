@@ -10,6 +10,7 @@ import type {
   MemoryScope,
   MemorySensitivity,
   MemoryStatus,
+  MemoryExtractionRunStatus,
   PromptPlan,
 } from "@secho/contracts";
 
@@ -302,4 +303,26 @@ export interface TelegramBindCode {
   expiresAt: Date;
   usedAt: Date | null;
   createdAt: Date;
+}
+
+export interface MemoryExtractionRunPayload {
+  memoryIds: string[];
+  sourceMessageIds: string[];
+  relationshipSignals: RelationshipSignals;
+  traitSignals: TraitSignal[];
+  messageCount: number;
+}
+
+export interface MemoryExtractionRun {
+  id: string;
+  conversationId: string;
+  userId: string;
+  characterId: string;
+  windowStartMessageId: string;
+  windowEndMessageId: string;
+  payload: MemoryExtractionRunPayload;
+  status: MemoryExtractionRunStatus;
+  attempts: number;
+  createdAt: Date;
+  appliedAt: Date | null;
 }

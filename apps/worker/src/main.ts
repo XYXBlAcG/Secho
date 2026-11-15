@@ -1,4 +1,7 @@
+import { curatedAttributes } from "@secho/attributes";
 import { loadConfig } from "@secho/config";
+import { PersonaEvolutionService, RelationshipService } from "@secho/core";
+import { applyExtractionRun } from "@secho/memory";
 import { z } from "zod";
 import { PgBoss } from "pg-boss";
 import { pino } from "pino";
@@ -61,7 +64,7 @@ async function registerQueues(): Promise<void> {
   await boss.createQueue(OUTBOX_QUEUE, { retryLimit: 3, expireInSeconds: 60, retryDelay: 10 });
   await boss.createQueue(MEMORY_EXTRACT_QUEUE, {
     retryLimit: 3,
-    expireInSeconds: 180,
+    expireInSeconds: 600,
     retryDelay: 30,
   });
 
@@ -96,25 +99,42 @@ async function registerQueues(): Promise<void> {
       logger.warn({ jobId: job?.id }, "记忆抽取任务 payload 无效，跳过");
       return;
     }
-    const result = await dependencies.extraction.extract(parsed.data);
-    if (result.status === "extracted") {
-      if (Object.values(result.relationshipSignals ?? {}).some((value) => value !== 0))
-        await dependencies.relationship.applySignals(
-          parsed.data.userId,
-          parsed.data.characterId,
-          result.relationshipSignals,
-        );
-      if ((result.traitSignals ?? []).length > 0)
-        await dependencies.personaEvolution.applySignals(
-          parsed.data.userId,
-          parsed.data.characterId,
-          result.traitSignals,
-          [],
-        );
+    let batches = 0;
+    while (batches < 10) {
+      const extractionResult = await dependencies.extraction.extract(parsed.data);
+      if (extractionResult.status === "skipped") break;
+      for (const runId of extractionResult.runIds) {
+        try {
+          await dependencies.unitOfWork.run(async (tx) => {
+            const run = await tx.extractionRuns.findById(runId);
+            if (!run) return;
+            await applyExtractionRun({
+              repositories: tx,
+              run,
+              relationship: new RelationshipService({
+                characters: tx.characters,
+                relationships: tx.relationships,
+                clock: dependencies.clock,
+              }),
+              personaEvolution: new PersonaEvolutionService({
+                characters: tx.characters,
+                traits: tx.traits,
+                attributeDefinitions: curatedAttributes,
+                clock: dependencies.clock,
+              }),
+              clock: dependencies.clock,
+            });
+          });
+        } catch (error) {
+          await dependencies.repositories.extractionRuns.incrementAttempts(runId);
+          throw error;
+        }
+      }
+      batches += 1;
     }
     const summary = await dependencies.summaries.autoSummarize(parsed.data);
     logger.info(
-      { conversationId: parsed.data.conversationId, ...result, summaryStatus: summary.status },
+      { conversationId: parsed.data.conversationId, summaryStatus: summary.status },
       "记忆/信号抽取完成",
     );
   });

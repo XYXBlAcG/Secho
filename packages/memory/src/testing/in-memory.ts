@@ -11,6 +11,8 @@ import type {
   IdGenerator,
   Memory,
   MemoryDraft,
+  MemoryExtractionRun,
+  MemoryExtractionRunRepository,
   MemoryQuery,
   MemoryRepository,
   MemoryUpdatePatch,
@@ -285,5 +287,37 @@ export class InMemoryProfileReviewRepository implements ProfileReviewRepository 
     const next: ProfileReview = { ...current, status, reviewedAt };
     this.items[index] = next;
     return next;
+  }
+}
+
+export class InMemoryMemoryExtractionRunRepository implements MemoryExtractionRunRepository {
+  readonly items: MemoryExtractionRun[] = [];
+
+  async insert(run: MemoryExtractionRun): Promise<MemoryExtractionRun> {
+    this.items.push(run);
+    return run;
+  }
+
+  async findById(runId: string): Promise<MemoryExtractionRun | null> {
+    return this.items.find((item) => item.id === runId) ?? null;
+  }
+
+  async findPendingByConversation(conversationId: string): Promise<MemoryExtractionRun[]> {
+    return this.items.filter(
+      (item) => item.conversationId === conversationId && item.status === "pending",
+    );
+  }
+
+  async markApplied(runId: string, appliedAt: Date): Promise<MemoryExtractionRun | null> {
+    const run = this.items.find((item) => item.id === runId);
+    if (!run || run.status !== "pending") return null;
+    run.status = "applied";
+    run.appliedAt = appliedAt;
+    return run;
+  }
+
+  async incrementAttempts(runId: string): Promise<void> {
+    const run = this.items.find((item) => item.id === runId);
+    if (run) run.attempts += 1;
   }
 }

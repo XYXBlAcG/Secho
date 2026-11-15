@@ -7,6 +7,7 @@ import { MEMORY_EXTRACTION_PROMPT_VERSION, MemoryExtractionService } from "./ext
 import type { MemoryExtractionResult } from "./extraction.ts";
 import {
   InMemoryConversationRepository,
+  InMemoryMemoryExtractionRunRepository,
   InMemoryMemoryRepository,
   InMemoryMessageRepository,
   StubLlmProvider,
@@ -30,6 +31,7 @@ interface Fixture {
   memory: InMemoryMemoryRepository;
   conversations: InMemoryConversationRepository;
   messages: InMemoryMessageRepository;
+  extractionRuns: InMemoryMemoryExtractionRunRepository;
 }
 
 function createFixture(): Fixture {
@@ -37,6 +39,7 @@ function createFixture(): Fixture {
     memory: new InMemoryMemoryRepository(),
     conversations: new InMemoryConversationRepository(),
     messages: new InMemoryMessageRepository(),
+    extractionRuns: new InMemoryMemoryExtractionRunRepository(),
   };
 }
 
@@ -71,6 +74,7 @@ function createService(
       memory: fixture.memory,
       conversations: fixture.conversations,
       messages: fixture.messages,
+      extractionRuns: fixture.extractionRuns,
     },
     llmResolver: { resolve: async () => ({ provider: llm, model: "extraction-model" }) },
     embeddingProvider,
@@ -177,6 +181,15 @@ async function extract(service: MemoryExtractionService): Promise<MemoryExtracti
   });
 }
 
+async function applyAllPendingRuns(fixture: Fixture): Promise<string[]> {
+  const pending = await fixture.extractionRuns.findPendingByConversation(CONVERSATION_ID);
+  for (const run of pending) {
+    await fixture.extractionRuns.markApplied(run.id, NOW);
+    await fixture.conversations.setMemoryCursor(run.conversationId, run.windowEndMessageId);
+  }
+  return pending.map((run) => run.id);
+}
+
 describe("MemoryExtractionService.extract", () => {
   it("skips without calling the model when fewer than six messages are new", async () => {
     const fixture = createFixture();
@@ -185,8 +198,9 @@ describe("MemoryExtractionService.extract", () => {
 
     const result = await extract(createService(fixture, llm));
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       status: "skipped",
+      runIds: [],
       messageCount: 5,
       inserted: 0,
       duplicates: 0,
@@ -198,7 +212,7 @@ describe("MemoryExtractionService.extract", () => {
     expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBeNull();
   });
 
-  it("extracts memories, inserts them with provenance and advances the cursor", async () => {
+  it("extracts memories, inserts them with provenance and keeps a pending run", async () => {
     const fixture = createFixture();
     const messageIds = await seedConversation(fixture, 6);
     const llm = new StubLlmProvider(
@@ -222,7 +236,7 @@ describe("MemoryExtractionService.extract", () => {
 
     const result = await extract(createService(fixture, llm));
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       status: "extracted",
       messageCount: 6,
       inserted: 2,
@@ -230,6 +244,14 @@ describe("MemoryExtractionService.extract", () => {
       relationshipSignals: {},
       traitSignals: [],
     });
+    expect(result.runIds).toHaveLength(1);
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBeNull();
+    const pending = await fixture.extractionRuns.findPendingByConversation(CONVERSATION_ID);
+    expect(pending[0]).toMatchObject({
+      windowEndMessageId: "message-6",
+      payload: { sourceMessageIds: messageIds },
+    });
+    await applyAllPendingRuns(fixture);
     expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-6");
     expect(fixture.memory.items).toHaveLength(2);
     expect(fixture.memory.items[0]).toMatchObject({
@@ -284,7 +306,7 @@ describe("MemoryExtractionService.extract", () => {
     expect(result).toMatchObject({ status: "extracted", inserted: 1, duplicates: 1 });
     expect(fixture.memory.items).toHaveLength(2);
     expect(fixture.memory.items.map((memory) => memory.content)).toContain("用户住在北京");
-    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-6");
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBeNull();
     expect(llm.requests[0]?.messages[0]?.content).toContain("用户喜欢在晚上喝咖啡");
   });
 
@@ -323,7 +345,7 @@ describe("MemoryExtractionService.extract", () => {
 
     const result = await extract(createService(fixture, llm));
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       status: "extracted",
       messageCount: 20,
       inserted: 0,
@@ -331,6 +353,7 @@ describe("MemoryExtractionService.extract", () => {
       relationshipSignals: {},
       traitSignals: [],
     });
+    expect(result.runIds).toHaveLength(2);
     expect(llm.requests).toHaveLength(2);
     expect(requestWindowIds(llm.requests[0])).toEqual(messageIds.slice(0, 12));
     expect(requestContext(llm.requests[0])).toBe("");
@@ -338,6 +361,8 @@ describe("MemoryExtractionService.extract", () => {
     expect(requestContext(llm.requests[1])).toContain("第11条消息");
     expect(requestContext(llm.requests[1])).toContain("第12条消息");
     expect(requestWindow(llm.requests[1])).not.toContain("第11条消息");
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBeNull();
+    await applyAllPendingRuns(fixture);
     expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-20");
   });
 
@@ -354,6 +379,8 @@ describe("MemoryExtractionService.extract", () => {
     expect(requestWindowIds(llm.requests[0])).toEqual(messageIds.slice(12));
     expect(requestContext(llm.requests[0])).toContain("第11条消息");
     expect(requestContext(llm.requests[0])).toContain("第12条消息");
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-12");
+    await applyAllPendingRuns(fixture);
     expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-20");
   });
 
@@ -368,6 +395,8 @@ describe("MemoryExtractionService.extract", () => {
 
     expect(firstLlm.requests).toHaveLength(5);
     expect(first).toMatchObject({ status: "extracted", messageCount: 60 });
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBeNull();
+    await applyAllPendingRuns(fixture);
     expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-60");
 
     const secondLlm = new ScriptedLlmProvider([extractionResponse([])]);
@@ -375,6 +404,7 @@ describe("MemoryExtractionService.extract", () => {
 
     expect(secondLlm.requests).toHaveLength(1);
     expect(second).toMatchObject({ status: "extracted", messageCount: 10 });
+    await applyAllPendingRuns(fixture);
     expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-70");
   });
 
@@ -387,12 +417,14 @@ describe("MemoryExtractionService.extract", () => {
     await extract(createService(fixture, llm));
 
     expect(requestWindowIds(llm.requests[0])).toEqual(messageIds);
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-not-on-path");
+    await applyAllPendingRuns(fixture);
     expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-6");
   });
 
-  it("keeps the cursor at the last committed batch when a later batch fails", async () => {
+  it("keeps a pending run when a later batch fails", async () => {
     const fixture = createFixture();
-    const messageIds = await seedConversation(fixture, 20);
+    await seedConversation(fixture, 20);
     const failing = new ScriptedLlmProvider([
       extractionResponse([memoryCandidate("用户住在北京")]),
       new Error("提供商不可用"),
@@ -400,13 +432,22 @@ describe("MemoryExtractionService.extract", () => {
 
     await expect(extract(createService(fixture, failing))).rejects.toThrow("提供商不可用");
 
-    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-12");
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBeNull();
     expect(fixture.memory.items.map((memory) => memory.content)).toEqual(["用户住在北京"]);
 
     const retry = new ScriptedLlmProvider([extractionResponse([])]);
-    await extract(createService(fixture, retry));
+    const resumed = await extract(createService(fixture, retry));
 
-    expect(requestWindowIds(retry.requests[0])).toEqual(messageIds.slice(12));
+    expect(resumed.status).toBe("pending");
+    expect(resumed.runIds).toHaveLength(1);
+    expect(retry.requests).toHaveLength(0);
+    await applyAllPendingRuns(fixture);
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-12");
+
+    const next = await extract(createService(fixture, retry));
+
+    expect(next).toMatchObject({ status: "extracted", messageCount: 8 });
+    await applyAllPendingRuns(fixture);
     expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-20");
   });
 
@@ -615,6 +656,16 @@ describe("MemoryExtractionService.extract", () => {
       tension: -1,
     });
     expect(result.traitSignals).toEqual(traitSignals);
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBeNull();
+    const pending = await fixture.extractionRuns.findPendingByConversation(CONVERSATION_ID);
+    expect(pending[0]?.payload.relationshipSignals).toEqual({
+      familiarity: 2,
+      trust: 1,
+      affection: 3,
+      tension: -1,
+    });
+    expect(pending[0]?.payload.traitSignals).toEqual(traitSignals);
+    await applyAllPendingRuns(fixture);
     expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-6");
   });
 

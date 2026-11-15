@@ -45,3 +45,6 @@ export const updateMemoryInputSchema = z.object({
   status: z.enum(["active", "deleted"]).optional(),
 });
 export type UpdateMemoryInput = z.infer<typeof updateMemoryInputSchema>;
+
+export const memoryExtractionRunStatusSchema = z.enum(["pending", "applied", "failed"]);
+export type MemoryExtractionRunStatus = z.infer<typeof memoryExtractionRunStatusSchema>;
