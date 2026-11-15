@@ -18,6 +18,13 @@ export type LlmProviderName = "fake" | "openai-compatible" | "opencode-go" | "ol
 export type ConversationMode = "companion" | "stage" | "work";
 export type MessageSenderType = "user" | "character" | "system";
 
+export interface CharacterVersionSnapshot {
+  core: CharacterCore;
+  attributeWeights: AttributeWeights;
+  sourceCard: Record<string, unknown>;
+  loreEntries: LoreEntryDraft[];
+}
+
 export interface CharacterVersion {
   id: string;
   characterId: string;

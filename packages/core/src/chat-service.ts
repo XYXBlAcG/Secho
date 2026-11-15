@@ -5,7 +5,7 @@ import type {
   LlmRequest,
   LlmUsage,
 } from "@secho/contracts";
-import { LlmError, PromptBudgetError } from "@secho/contracts";
+import { LlmError, PromptBudgetError, estimateTokens } from "@secho/contracts";
 import { toMessageDto } from "./dto.ts";
 import type {
   CharacterRecord,
@@ -145,11 +145,13 @@ export class ChatService {
     const memories = await this.deps.memoryRetriever.retrieve({
       userId: input.ownerId,
       characterId: conversation.characterId,
+      conversationId: conversation.id,
       query: [currentMessage.content, ...history.slice(-4).map((message) => message.content)].join(
         "\n",
       ),
       relationshipFit: relationshipFit(relationship),
     });
+    const inputTokens = estimateTokens(currentMessage.content);
     let compiled: CompiledPrompt;
     try {
       compiled = this.deps.composer.compose({
@@ -163,7 +165,7 @@ export class ChatService {
         history,
         currentMessage,
         model: model.model,
-        contextWindow: model.contextWindow,
+        contextWindow: model.contextWindow - inputTokens,
         reservedOutput: model.reservedOutput,
       });
     } catch (error) {
@@ -187,7 +189,7 @@ export class ChatService {
       attributePlan: compiled.attributePlan,
       memoryIds: memories.map((memory) => memory.id),
       tokenCounts: {
-        prompt: compiled.plan.totalTokens,
+        prompt: compiled.plan.totalTokens + inputTokens,
         contextWindow: model.contextWindow,
         reservedOutput: model.reservedOutput,
       },

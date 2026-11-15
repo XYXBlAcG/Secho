@@ -1,5 +1,11 @@
-import type { Memory, MemoryDraft, MemoryQuery, MemoryRepository } from "@secho/core";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import type {
+  Memory,
+  MemoryDraft,
+  MemoryQuery,
+  MemoryRepository,
+  MemoryUpdatePatch,
+} from "@secho/core";
+import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
 import { memories } from "./schema/index.ts";
 
@@ -96,6 +102,14 @@ export class PostgresMemoryRepository implements MemoryRepository {
       inArray(memories.status, query.statuses ?? ["active"]),
     ];
     if (query.kinds !== undefined) conditions.push(inArray(memories.kind, query.kinds));
+    const visibleInConversation =
+      query.visibleInConversationId === undefined
+        ? undefined
+        : or(
+            ne(memories.scope, "conversation"),
+            eq(memories.conversationId, query.visibleInConversationId),
+          );
+    if (visibleInConversation !== undefined) conditions.push(visibleInConversation);
     const rows = await this.db
       .select()
       .from(memories)
@@ -105,17 +119,7 @@ export class PostgresMemoryRepository implements MemoryRepository {
     return rows.map(toMemory);
   }
 
-  async update(
-    memoryId: string,
-    patch: {
-      content?: string;
-      importance?: number;
-      status?: Memory["status"];
-      dedupeKey?: string;
-      embedding?: number[] | null;
-    },
-    updatedAt: Date,
-  ): Promise<Memory> {
+  async update(memoryId: string, patch: MemoryUpdatePatch, updatedAt: Date): Promise<Memory> {
     const rows = await this.db
       .update(memories)
       .set({

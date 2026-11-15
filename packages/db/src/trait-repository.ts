@@ -1,5 +1,5 @@
 import type { TraitEvidence, TraitRepository, TraitUpdate } from "@secho/core";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
 import { traitEvidence, traitUpdates } from "./schema/index.ts";
 
@@ -76,6 +76,20 @@ export class PostgresTraitRepository implements TraitRepository {
         createdAt: update.createdAt,
       })),
     );
+  }
+
+  async aggregateDeltas(userId: string, characterId: string): Promise<Record<string, number>> {
+    const rows = await this.db
+      .select({
+        attributeId: traitUpdates.attributeId,
+        delta: sql<string>`sum(${traitUpdates.afterWeight} - ${traitUpdates.beforeWeight})`,
+      })
+      .from(traitUpdates)
+      .where(and(eq(traitUpdates.userId, userId), eq(traitUpdates.characterId, characterId)))
+      .groupBy(traitUpdates.attributeId);
+    const deltas: Record<string, number> = {};
+    for (const row of rows) deltas[row.attributeId] = Number(row.delta);
+    return deltas;
   }
 
   async listEvidence(userId: string, characterId: string, limit: number): Promise<TraitEvidence[]> {

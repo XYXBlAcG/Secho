@@ -77,6 +77,7 @@ export function createAppContext(config: AppConfig): AppContext {
     settings: repositories.llmSettings,
     ids,
     clock,
+    allowPrivateBaseUrls: config.llmAllowPrivateBaseUrls,
   });
   const telegramSettings = new TelegramSettingsService({
     settings: repositories.telegram,
@@ -88,10 +89,21 @@ export function createAppContext(config: AppConfig): AppContext {
     ids,
     clock,
   });
+  const embeddingProvider =
+    config.embedding === null
+      ? null
+      : createEmbeddingProvider({
+          baseUrl: config.embedding.baseUrl,
+          apiKey: config.embedding.apiKey,
+          model: config.embedding.model,
+          dimensions: config.embedding.dimensions,
+          timeoutMs: config.llm.timeoutMs,
+        });
   const memory = new MemoryService({
     characters: repositories.characters,
     memory: repositories.memory,
     clock,
+    embeddingProvider,
   });
   const relationship = new RelationshipService({
     characters: repositories.characters,
@@ -111,16 +123,6 @@ export function createAppContext(config: AppConfig): AppContext {
     clock,
   });
   const composer = new ChatPromptComposer();
-  const embeddingProvider =
-    config.embedding === null
-      ? null
-      : createEmbeddingProvider({
-          baseUrl: config.embedding.baseUrl,
-          apiKey: config.embedding.apiKey,
-          model: config.embedding.model,
-          dimensions: config.embedding.dimensions,
-          timeoutMs: config.llm.timeoutMs,
-        });
   const memoryRetriever = createMemoryRetriever({
     repository: repositories.memory,
     embeddingProvider,
@@ -170,6 +172,7 @@ export function createAppContext(config: AppConfig): AppContext {
     services: {
       characters: new CharacterService({
         characters: repositories.characters,
+        lore: repositories.lore,
         addresses: repositories.addresses,
         ids,
         clock,

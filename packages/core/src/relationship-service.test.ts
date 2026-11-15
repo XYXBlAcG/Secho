@@ -22,6 +22,7 @@ async function build() {
   const fixture = createCoreFixture();
   const characters = new CharacterService({
     characters: fixture.repositories.characters,
+    lore: fixture.repositories.lore,
     addresses: fixture.repositories.addresses,
     ids: { next: () => randomUUID() },
     clock: fixture.clock,

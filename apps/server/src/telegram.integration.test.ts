@@ -7,11 +7,11 @@ import {
 import { ChatServiceError, createSecretCipher } from "@secho/core";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { resolveTestDatabaseUrl } from "../../../test/database-safety.ts";
 import { buildApp } from "./app.ts";
 import { createAppContext, type AppContext } from "./context.ts";
 
-const databaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-if (!databaseUrl) throw new Error("集成测试需要 TEST_DATABASE_URL 指向真实 Postgres");
+const databaseUrl = resolveTestDatabaseUrl(process.env);
 
 const BOT_TOKEN = "123456789:AAH4xKmZq3T9wYtExampleTokenValue";
 const OTHER_BOT_TOKEN = "987654321:BBH4xKmZq3T9wYtReplacedToken";
@@ -80,6 +80,22 @@ async function saveToken(cookie: string, botToken = BOT_TOKEN): Promise<void> {
   expect(response.status).toBe(200);
 }
 
+async function signUpAdmin(email: string): Promise<string> {
+  const cookie = await signUp(email);
+  await context.database.pool.query("update users set role = 'admin' where lower(email) = $1", [
+    email,
+  ]);
+  return cookie;
+}
+
+let adminSequence = 0;
+
+async function configureBot(): Promise<void> {
+  adminSequence += 1;
+  const cookie = await signUpAdmin(`telegram-admin-${adminSequence}@example.com`);
+  await saveToken(cookie);
+}
+
 async function createBindCode(cookie: string): Promise<{ code: string; expiresAt: string }> {
   const response = await fetch(`${baseUrl}/api/telegram/bind-code`, {
     method: "POST",
@@ -94,11 +110,22 @@ async function redeem(code: string, chatId: string, username: string | null = "a
 }
 
 describe("telegram bot token settings", () => {
-  it("reports no token by default and requires authentication", async () => {
+  it("requires admin access and reports no token by default", async () => {
     const anonymous = await fetch(`${baseUrl}/api/settings/telegram`);
     expect(anonymous.status).toBe(401);
-    const cookie = await signUp("telegram-owner@example.com");
-    const response = await fetch(`${baseUrl}/api/settings/telegram`, { headers: { cookie } });
+    const member = await signUp("telegram-owner@example.com");
+    const forbidden = await fetch(`${baseUrl}/api/settings/telegram`, {
+      headers: { cookie: member },
+    });
+    expect(forbidden.status).toBe(403);
+    expect(await jsonObject(forbidden)).toMatchObject({
+      code: "forbidden",
+      message: "需要管理员权限",
+    });
+    const admin = await signUpAdmin("telegram-admin-owner@example.com");
+    const response = await fetch(`${baseUrl}/api/settings/telegram`, {
+      headers: { cookie: admin },
+    });
     expect(response.status).toBe(200);
     expect(telegramSettingsSchema.parse(await response.json())).toEqual({
       hasToken: false,
@@ -108,7 +135,7 @@ describe("telegram bot token settings", () => {
   });
 
   it("encrypts the token and never returns the plaintext", async () => {
-    const cookie = await signUp("telegram-save@example.com");
+    const cookie = await signUpAdmin("telegram-save@example.com");
     const saveResponse = await fetch(`${baseUrl}/api/settings/telegram`, {
       method: "PUT",
       headers: { "content-type": "application/json", cookie },
@@ -138,21 +165,26 @@ describe("telegram bot token settings", () => {
     });
   });
 
-  it("keeps a single bot configuration shared by every account", async () => {
-    const owner = await signUp("telegram-shared-owner@example.com");
-    const other = await signUp("telegram-shared-other@example.com");
+  it("keeps one bot configuration shared between admins and hidden from members", async () => {
+    const owner = await signUpAdmin("telegram-shared-owner@example.com");
+    const otherAdmin = await signUpAdmin("telegram-shared-admin@example.com");
+    const member = await signUp("telegram-shared-member@example.com");
     await saveToken(owner);
-    const response = await fetch(`${baseUrl}/api/settings/telegram`, {
-      headers: { cookie: other },
+    const adminResponse = await fetch(`${baseUrl}/api/settings/telegram`, {
+      headers: { cookie: otherAdmin },
     });
-    expect(telegramSettingsSchema.parse(await response.json())).toMatchObject({
+    expect(telegramSettingsSchema.parse(await adminResponse.json())).toMatchObject({
       hasToken: true,
       tokenHint: "…alue",
     });
+    const memberResponse = await fetch(`${baseUrl}/api/settings/telegram`, {
+      headers: { cookie: member },
+    });
+    expect(memberResponse.status).toBe(403);
   });
 
   it("replaces and clears the token", async () => {
-    const cookie = await signUp("telegram-clear@example.com");
+    const cookie = await signUpAdmin("telegram-clear@example.com");
     await saveToken(cookie);
     await saveToken(cookie, OTHER_BOT_TOKEN);
     const replaced = await context.database.pool.query<{ token_ciphertext: string }>(
@@ -171,8 +203,31 @@ describe("telegram bot token settings", () => {
     expect(telegramSettingsSchema.parse(await after.json())).toMatchObject({ hasToken: false });
   });
 
+  it("rejects members replacing or clearing the token", async () => {
+    const admin = await signUpAdmin("telegram-guard-admin@example.com");
+    const member = await signUp("telegram-guard-member@example.com");
+    await saveToken(admin);
+    const replace = await fetch(`${baseUrl}/api/settings/telegram`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie: member },
+      body: JSON.stringify({ botToken: OTHER_BOT_TOKEN }),
+    });
+    expect(replace.status).toBe(403);
+    const clear = await fetch(`${baseUrl}/api/settings/telegram`, {
+      method: "DELETE",
+      headers: { cookie: member },
+    });
+    expect(clear.status).toBe(403);
+    const stored = await context.database.pool.query<{ token_ciphertext: string }>(
+      "select token_ciphertext from telegram_bot_settings",
+    );
+    const row = stored.rows[0];
+    if (row === undefined) throw new Error("缺少 Bot 设置");
+    expect(cipher.decrypt(row.token_ciphertext)).toBe(BOT_TOKEN);
+  });
+
   it("validates the token length", async () => {
-    const cookie = await signUp("telegram-invalid@example.com");
+    const cookie = await signUpAdmin("telegram-invalid@example.com");
     const response = await fetch(`${baseUrl}/api/settings/telegram`, {
       method: "PUT",
       headers: { "content-type": "application/json", cookie },
@@ -196,7 +251,7 @@ describe("telegram account binding", () => {
 
   it("issues a ten minute bind code and reuses it until expiry", async () => {
     const cookie = await signUp("telegram-bind@example.com");
-    await saveToken(cookie);
+    await configureBot();
     const created = await createBindCode(cookie);
     expect(created.code).toMatch(/^[A-Z0-9]{6}$/);
     const ttl = new Date(created.expiresAt).getTime() - Date.now();
@@ -207,7 +262,7 @@ describe("telegram account binding", () => {
 
   it("creates an active link when the code is redeemed", async () => {
     const cookie = await signUp("telegram-redeem@example.com");
-    await saveToken(cookie);
+    await configureBot();
     const created = await createBindCode(cookie);
     const link = await redeem(created.code, "100200300", "alice");
     expect(typeof link.userId).toBe("string");
@@ -234,7 +289,7 @@ describe("telegram account binding", () => {
 
   it("treats redeeming the same code from the same chat as idempotent", async () => {
     const cookie = await signUp("telegram-idempotent@example.com");
-    await saveToken(cookie);
+    await configureBot();
     const created = await createBindCode(cookie);
     const first = await redeem(created.code, "100200300");
     const again = await redeem(created.code, "100200300");
@@ -245,7 +300,7 @@ describe("telegram account binding", () => {
 
   it("rejects unknown, expired and already used codes", async () => {
     const cookie = await signUp("telegram-invalid-code@example.com");
-    await saveToken(cookie);
+    await configureBot();
     await expect(redeem("ZZZZZZ", "100200300")).rejects.toMatchObject({
       code: "invalid_bind_code",
     });
@@ -259,7 +314,7 @@ describe("telegram account binding", () => {
   it("rejects binding a chat that already belongs to another account", async () => {
     const firstCookie = await signUp("telegram-chat-first@example.com");
     const secondCookie = await signUp("telegram-chat-second@example.com");
-    await saveToken(firstCookie);
+    await configureBot();
     const firstCode = await createBindCode(firstCookie);
     await redeem(firstCode.code, "100200300");
     const secondCode = await createBindCode(secondCookie);
@@ -271,7 +326,7 @@ describe("telegram account binding", () => {
   it("isolates links between accounts", async () => {
     const firstCookie = await signUp("telegram-links-first@example.com");
     const secondCookie = await signUp("telegram-links-second@example.com");
-    await saveToken(firstCookie);
+    await configureBot();
     const code = await createBindCode(firstCookie);
     await redeem(code.code, "100200300");
     const response = await fetch(`${baseUrl}/api/telegram/links`, {
@@ -283,7 +338,7 @@ describe("telegram account binding", () => {
   it("revokes a link of the requesting account only", async () => {
     const ownerCookie = await signUp("telegram-revoke-owner@example.com");
     const otherCookie = await signUp("telegram-revoke-other@example.com");
-    await saveToken(ownerCookie);
+    await configureBot();
     const created = await createBindCode(ownerCookie);
     const link = await redeem(created.code, "100200300");
 

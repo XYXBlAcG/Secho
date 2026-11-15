@@ -18,6 +18,8 @@ describe("parseConfig", () => {
       llm: { provider: "fake", model: "deepseek-chat", contextWindow: 32768 },
       webDistDir: null,
       telegramPollingEnabled: true,
+      adminEmails: [],
+      llmAllowPrivateBaseUrls: false,
     });
   });
 
@@ -68,6 +70,28 @@ describe("parseConfig", () => {
         LLM_MAX_OUTPUT_TOKENS: "4096",
       }),
     ).toThrow(/LLM_RESERVED_OUTPUT/);
+  });
+
+  it("parses instance admin emails case-insensitively", () => {
+    expect(
+      parseConfig({
+        ...baseEnv,
+        ADMIN_EMAILS: " Owner@Example.com, second@example.com,,",
+      }).adminEmails,
+    ).toEqual(["owner@example.com", "second@example.com"]);
+    expect(() => parseConfig({ ...baseEnv, ADMIN_EMAILS: "not-an-email" })).toThrow(ConfigError);
+  });
+
+  it("parses the private base url switch", () => {
+    expect(
+      parseConfig({ ...baseEnv, LLM_ALLOW_PRIVATE_BASE_URLS: "true" }).llmAllowPrivateBaseUrls,
+    ).toBe(true);
+    expect(
+      parseConfig({ ...baseEnv, LLM_ALLOW_PRIVATE_BASE_URLS: "" }).llmAllowPrivateBaseUrls,
+    ).toBe(false);
+    expect(() => parseConfig({ ...baseEnv, LLM_ALLOW_PRIVATE_BASE_URLS: "yes" })).toThrow(
+      ConfigError,
+    );
   });
 
   it("requires base url and api key for opencode-go", () => {

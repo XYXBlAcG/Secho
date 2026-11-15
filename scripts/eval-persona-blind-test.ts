@@ -204,6 +204,7 @@ async function main(): Promise<void> {
         model: config.llm.model,
         hasApiKey: config.llm.apiKey !== null,
       },
+      allowPrivateBaseUrls: config.llmAllowPrivateBaseUrls,
     });
     const runtime = await settings.resolve(user.id);
     if (

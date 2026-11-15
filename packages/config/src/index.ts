@@ -12,13 +12,15 @@ const optionalText = z.preprocess(
   z.string().min(1).optional(),
 );
 
-const booleanText = z.preprocess(
-  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
-  z
-    .enum(["true", "false"])
-    .default("true")
-    .transform((value) => value === "true"),
-);
+function booleanText(defaultValue: boolean) {
+  return z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z
+      .enum(["true", "false"])
+      .default(defaultValue ? "true" : "false")
+      .transform((value) => value === "true"),
+  );
+}
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -41,7 +43,9 @@ const envSchema = z.object({
   LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.9),
   WEB_DIST_DIR: optionalText,
   APP_ENCRYPTION_KEY: optionalText,
-  TELEGRAM_POLLING_ENABLED: booleanText,
+  TELEGRAM_POLLING_ENABLED: booleanText(true),
+  ADMIN_EMAILS: z.string().default(""),
+  LLM_ALLOW_PRIVATE_BASE_URLS: booleanText(false),
   EMBEDDING_BASE_URL: optionalText,
   EMBEDDING_API_KEY: optionalText,
   EMBEDDING_MODEL: optionalText,
@@ -76,6 +80,8 @@ export interface AppConfig {
   webDistDir: string | null;
   appEncryptionKey: string | null;
   telegramPollingEnabled: boolean;
+  adminEmails: string[];
+  llmAllowPrivateBaseUrls: boolean;
   embedding: {
     baseUrl: string;
     apiKey: string;
@@ -144,6 +150,13 @@ export function parseConfig(environment: NodeJS.ProcessEnv): AppConfig {
   const embeddingDimensions = env.EMBEDDING_DIMENSIONS ?? 1536;
   if (embeddingDimensions !== 1536)
     throw new ConfigError("EMBEDDING_DIMENSIONS 当前固定为 1536（迁移中的 vector 维度）");
+  const adminEmails = env.ADMIN_EMAILS.split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter((email) => email.length > 0);
+  for (const email of adminEmails) {
+    if (!z.email().safeParse(email).success)
+      throw new ConfigError(`ADMIN_EMAILS 包含无效邮箱：${email}`);
+  }
   const webOrigins = env.WEB_ORIGINS.split(",")
     .map((origin) => origin.trim())
     .filter((origin) => origin.length > 0);
@@ -172,6 +185,8 @@ export function parseConfig(environment: NodeJS.ProcessEnv): AppConfig {
     webDistDir: env.WEB_DIST_DIR ?? null,
     appEncryptionKey: env.APP_ENCRYPTION_KEY ?? null,
     telegramPollingEnabled: env.TELEGRAM_POLLING_ENABLED,
+    adminEmails,
+    llmAllowPrivateBaseUrls: env.LLM_ALLOW_PRIVATE_BASE_URLS,
     embedding: embeddingConfigured
       ? {
           baseUrl: env.EMBEDDING_BASE_URL ?? "",

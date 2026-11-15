@@ -12,6 +12,7 @@ import type { TraitSignal, TraitUpdate } from "./entities.ts";
 import { PersonaEvolutionError, PersonaEvolutionService } from "./persona-evolution-service.ts";
 import type { TraitSignalApplyResult } from "./persona-evolution-service.ts";
 import { createCoreFixture } from "./testing/in-memory.ts";
+import type { CoreFixture } from "./testing/in-memory.ts";
 
 const OWNER = "owner-1";
 const OTHER = "owner-2";
@@ -87,10 +88,32 @@ function requireUpdate(result: TraitSignalApplyResult): TraitUpdate {
   return update;
 }
 
+async function appendHistoricalUpdates(
+  fixture: CoreFixture,
+  characterId: string,
+  count: number,
+): Promise<void> {
+  const now = fixture.clock.now().getTime();
+  const updates: TraitUpdate[] = Array.from({ length: count }, (_, index) => ({
+    id: randomUUID(),
+    userId: OWNER,
+    characterId,
+    attributeId: "curious",
+    beforeWeight: index % 2 === 0 ? 50 : 51,
+    afterWeight: index % 2 === 0 ? 51 : 50,
+    reason: "历史填充",
+    evidenceIds: [],
+    approvedBy: "auto",
+    createdAt: new Date(now + index),
+  }));
+  await fixture.repositories.traits.appendUpdates(updates);
+}
+
 async function build(attributeWeights: AttributeWeights = {}) {
   const fixture = createCoreFixture();
   const characters = new CharacterService({
     characters: fixture.repositories.characters,
+    lore: fixture.repositories.lore,
     addresses: fixture.repositories.addresses,
     ids: { next: () => randomUUID() },
     clock: fixture.clock,
@@ -519,6 +542,83 @@ describe("PersonaEvolutionService", () => {
     const decays = await service.decay(OWNER, characterId);
     expect(decays[0]).toMatchObject({ beforeWeight: 42, afterWeight: 43 });
     await expect(service.offsets(OWNER, characterId)).resolves.toEqual({ curious: -7 });
+  });
+
+  it("projects offsets from the full ledger beyond the timeline window", async () => {
+    const { fixture, service, characterId } = await build({
+      gentle: { weight: 40, locked: false },
+      curious: { weight: 50, locked: false },
+    });
+    await service.applySignals(
+      OWNER,
+      characterId,
+      [signal("gentle", "explicit_preference")],
+      ["message-1"],
+    );
+    await appendHistoricalUpdates(fixture, characterId, 550);
+
+    await expect(service.offsets(OWNER, characterId)).resolves.toEqual({ curious: 0, gentle: 15 });
+    const state = await service.getState(OWNER, characterId);
+    expect(state.timeline).toHaveLength(100);
+    expect(state.adaptations).toEqual([
+      {
+        attributeId: "gentle",
+        attributeName: "温柔",
+        baseWeight: 40,
+        effectiveWeight: 55,
+        offset: 15,
+        locked: false,
+      },
+    ]);
+  });
+
+  it("rolls back an early update using the fully aggregated offset", async () => {
+    const { fixture, service, characterId } = await build({
+      gentle: { weight: 40, locked: false },
+      curious: { weight: 50, locked: false },
+    });
+    const applied = await service.applySignals(
+      OWNER,
+      characterId,
+      [signal("gentle", "explicit_preference")],
+      ["message-1"],
+    );
+    const target = requireUpdate(applied);
+    await appendHistoricalUpdates(fixture, characterId, 550);
+
+    const state = await service.rollback(OWNER, characterId, { updateId: target.id });
+    expect(fixture.repositories.traits.updates.at(-1)).toMatchObject({
+      attributeId: "gentle",
+      beforeWeight: 55,
+      afterWeight: 40,
+      approvedBy: "user",
+    });
+    expect(state.adaptations).toEqual([]);
+    await expect(service.offsets(OWNER, characterId)).resolves.toEqual({ curious: 0, gentle: 0 });
+  });
+
+  it("decays every offset projected from the full ledger", async () => {
+    const { fixture, service, characterId } = await build({
+      gentle: { weight: 40, locked: false },
+      curious: { weight: 50, locked: false },
+    });
+    await service.applySignals(
+      OWNER,
+      characterId,
+      [signal("gentle", "explicit_preference")],
+      ["message-1"],
+    );
+    await appendHistoricalUpdates(fixture, characterId, 550);
+
+    const decays = await service.decay(OWNER, characterId);
+    expect(decays).toHaveLength(1);
+    expect(decays[0]).toMatchObject({
+      attributeId: "gentle",
+      beforeWeight: 55,
+      afterWeight: 53,
+      reason: "长期无证据，缓慢回落",
+    });
+    await expect(service.offsets(OWNER, characterId)).resolves.toEqual({ curious: 0, gentle: 13 });
   });
 
   it("validates character ownership", async () => {

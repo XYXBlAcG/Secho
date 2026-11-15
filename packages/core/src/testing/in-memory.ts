@@ -45,6 +45,7 @@ import type {
   LoreEntryRepository,
   MemoryQuery,
   MemoryRepository,
+  MemoryUpdatePatch,
   MemoryRetriever,
   OutboxRepository,
   ProfileReviewRepository,
@@ -130,13 +131,21 @@ export class InMemoryCharacterRepository implements CharacterRepository {
     const version: CharacterVersion = {
       id: input.versionId,
       characterId: input.characterId,
-      version: character.currentVersion.version + 1,
+      version:
+        Math.max(
+          0,
+          ...this.versions
+            .filter((item) => item.characterId === input.characterId)
+            .map((item) => item.version),
+        ) + 1,
       core: input.core,
       attributeWeights: input.attributeWeights,
-      sourceCard: {},
+      sourceCard: input.sourceCard,
       createdAt: input.createdAt,
     };
     this.versions.push(version);
+    for (const draft of input.loreEntries)
+      this.loreItems.push({ ...draft, characterVersionId: version.id });
     character.currentVersionId = version.id;
     character.currentVersion = version;
     return character;
@@ -396,22 +405,15 @@ export class InMemoryMemoryRepository implements MemoryRepository {
           item.userId === query.userId &&
           item.characterId === query.characterId &&
           statuses.includes(item.status) &&
-          (query.kinds === undefined || query.kinds.includes(item.kind)),
+          (query.kinds === undefined || query.kinds.includes(item.kind)) &&
+          (query.visibleInConversationId === undefined ||
+            item.scope !== "conversation" ||
+            item.conversationId === query.visibleInConversationId),
       )
       .slice(0, query.limit ?? 500);
   }
 
-  async update(
-    memoryId: string,
-    patch: {
-      content?: string;
-      importance?: number;
-      status?: Memory["status"];
-      dedupeKey?: string;
-      embedding?: number[] | null;
-    },
-    updatedAt: Date,
-  ): Promise<Memory> {
+  async update(memoryId: string, patch: MemoryUpdatePatch, updatedAt: Date): Promise<Memory> {
     const index = this.items.findIndex((item) => item.id === memoryId);
     if (index < 0) throw new Error(`memory ${memoryId} 不存在`);
     const current = this.items[index];
@@ -492,6 +494,16 @@ export class InMemoryTraitRepository implements TraitRepository {
 
   async appendUpdates(updates: TraitUpdate[]): Promise<void> {
     this.updates.push(...updates);
+  }
+
+  async aggregateDeltas(userId: string, characterId: string): Promise<Record<string, number>> {
+    const deltas: Record<string, number> = {};
+    for (const item of this.updates) {
+      if (item.userId !== userId || item.characterId !== characterId) continue;
+      deltas[item.attributeId] =
+        (deltas[item.attributeId] ?? 0) + (item.afterWeight - item.beforeWeight);
+    }
+    return deltas;
   }
 
   async listEvidence(userId: string, characterId: string, limit: number): Promise<TraitEvidence[]> {

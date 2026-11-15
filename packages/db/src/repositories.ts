@@ -8,6 +8,7 @@ import type {
   AddCharacterVersionRecord,
   CreateCharacterRecord,
   CreateConversationRecord,
+  LoreEntryDraft,
   Message,
   MessageRepository,
   PromptSnapshot,
@@ -109,6 +110,23 @@ function toCharacterRecord(character: CharacterRow, version: CharacterVersionRow
   };
 }
 
+function toLoreEntryRow(characterVersionId: string, entry: LoreEntryDraft) {
+  return {
+    id: entry.id,
+    characterVersionId,
+    keys: entry.keys,
+    secondaryKeys: entry.secondaryKeys,
+    content: entry.content,
+    enabled: entry.enabled,
+    constant: entry.constant,
+    selective: entry.selective,
+    insertionOrder: entry.insertionOrder,
+    position: entry.position,
+    caseSensitive: entry.caseSensitive,
+    name: entry.name,
+  };
+}
+
 function toConversation(row: ConversationFields): Conversation {
   return {
     id: row.id,
@@ -190,22 +208,9 @@ class PostgresCharacterRepository implements CharacterRepository {
         createdAt: input.createdAt,
       });
       if (input.loreEntries.length > 0) {
-        await tx.insert(loreEntries).values(
-          input.loreEntries.map((entry) => ({
-            id: entry.id,
-            characterVersionId: input.versionId,
-            keys: entry.keys,
-            secondaryKeys: entry.secondaryKeys,
-            content: entry.content,
-            enabled: entry.enabled,
-            constant: entry.constant,
-            selective: entry.selective,
-            insertionOrder: entry.insertionOrder,
-            position: entry.position,
-            caseSensitive: entry.caseSensitive,
-            name: entry.name,
-          })),
-        );
+        await tx
+          .insert(loreEntries)
+          .values(input.loreEntries.map((entry) => toLoreEntryRow(input.versionId, entry)));
       }
     });
     return {
@@ -240,11 +245,16 @@ class PostgresCharacterRepository implements CharacterRepository {
         version: nextVersion,
         core: input.core,
         attributeWeights: input.attributeWeights,
-        sourceCard: {},
+        sourceCard: input.sourceCard,
         createdBy: input.createdBy,
         createdAt: input.createdAt,
       };
       await tx.insert(characterVersions).values(versionRow);
+      if (input.loreEntries.length > 0) {
+        await tx
+          .insert(loreEntries)
+          .values(input.loreEntries.map((entry) => toLoreEntryRow(input.versionId, entry)));
+      }
       await tx
         .update(characters)
         .set({ currentVersionId: input.versionId })

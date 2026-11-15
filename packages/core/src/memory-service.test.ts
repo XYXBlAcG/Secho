@@ -1,15 +1,27 @@
 import { describe, expect, it } from "vitest";
+import { buildMemoryDedupeKey } from "./memory-dedupe.ts";
 import { CharacterService } from "./character-service.ts";
 import { ChatServiceError } from "./errors.ts";
 import { MemoryService } from "./memory-service.ts";
+import type { EmbeddingProvider } from "./ports.ts";
 import { createCoreFixture } from "./testing/in-memory.ts";
 
 const OWNER = "owner-1";
+const OLD_CONTENT = "对方喜欢热牛奶。";
+const NEW_CONTENT = "对方喜欢晚上喝热牛奶。";
 
-async function seed() {
+interface SeedOptions {
+  content?: string;
+  dedupeKey?: string;
+  embedding?: number[] | null;
+  embeddingProvider?: EmbeddingProvider | null;
+}
+
+async function seed(options: SeedOptions = {}) {
   const fixture = createCoreFixture();
   const characters = new CharacterService({
     characters: fixture.repositories.characters,
+    lore: fixture.repositories.lore,
     addresses: fixture.repositories.addresses,
     ids: fixture.ids,
     clock: fixture.clock,
@@ -18,6 +30,9 @@ async function seed() {
     characters: fixture.repositories.characters,
     memory: fixture.repositories.memory,
     clock: fixture.clock,
+    ...(options.embeddingProvider === undefined
+      ? {}
+      : { embeddingProvider: options.embeddingProvider }),
   });
   const character = await characters.create(OWNER, {
     name: "林晚",
@@ -29,6 +44,7 @@ async function seed() {
       exampleDialogue: "",
     },
   });
+  const content = options.content ?? OLD_CONTENT;
   const inserted = await fixture.repositories.memory.insert({
     id: "memory-1",
     userId: OWNER,
@@ -36,14 +52,14 @@ async function seed() {
     conversationId: null,
     scope: "character_user",
     kind: "preference",
-    content: "对方喜欢热牛奶。",
+    content,
     importance: 7,
     confidence: 0.8,
     sensitivity: "normal",
     sourceMessageIds: [],
     extractorVersion: "test",
-    dedupeKey: "dedupe-1",
-    embedding: null,
+    dedupeKey: options.dedupeKey ?? buildMemoryDedupeKey(content),
+    embedding: options.embedding ?? null,
     createdAt: fixture.clock.now(),
     updatedAt: fixture.clock.now(),
   });
@@ -55,16 +71,16 @@ describe("MemoryService", () => {
     const { memory, character } = await seed();
     const list = await memory.list(OWNER, character.id);
     expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({ content: "对方喜欢热牛奶。", kind: "preference" });
+    expect(list[0]).toMatchObject({ content: OLD_CONTENT, kind: "preference" });
   });
 
   it("updates content and importance", async () => {
     const { memory, character, inserted } = await seed();
     const updated = await memory.update(OWNER, inserted.id, {
-      content: "对方喜欢晚上喝热牛奶。",
+      content: NEW_CONTENT,
       importance: 9,
     });
-    expect(updated).toMatchObject({ content: "对方喜欢晚上喝热牛奶。", importance: 9 });
+    expect(updated).toMatchObject({ content: NEW_CONTENT, importance: 9 });
     await expect(memory.list(OWNER, character.id)).resolves.toHaveLength(1);
   });
 
@@ -85,5 +101,104 @@ describe("MemoryService", () => {
     await expect(memory.update("other", inserted.id, { importance: 9 })).rejects.toMatchObject({
       code: "memory_not_found",
     });
+  });
+
+  it("rebuilds the dedupe key and embedding when content changes", async () => {
+    const calls: string[][] = [];
+    const embeddingProvider: EmbeddingProvider = {
+      dimensions: 3,
+      embed: async (texts) => {
+        calls.push(texts);
+        return texts.map((text) => [text.length, 1, 0]);
+      },
+    };
+    const { fixture, memory, inserted } = await seed({
+      embedding: [0, 0, 1],
+      embeddingProvider,
+    });
+
+    const updated = await memory.update(OWNER, inserted.id, { content: NEW_CONTENT });
+
+    expect(updated.content).toBe(NEW_CONTENT);
+    expect(fixture.repositories.memory.items[0]).toMatchObject({
+      content: NEW_CONTENT,
+      dedupeKey: buildMemoryDedupeKey(NEW_CONTENT),
+      embedding: [NEW_CONTENT.length, 1, 0],
+    });
+    expect(calls).toEqual([[NEW_CONTENT]]);
+  });
+
+  it("invalidates the old embedding when no embedding provider is configured", async () => {
+    const { fixture, memory, inserted } = await seed({ embedding: [0, 0, 1] });
+
+    await memory.update(OWNER, inserted.id, { content: NEW_CONTENT });
+
+    expect(fixture.repositories.memory.items[0]).toMatchObject({
+      content: NEW_CONTENT,
+      dedupeKey: buildMemoryDedupeKey(NEW_CONTENT),
+      embedding: null,
+    });
+  });
+
+  it("keeps the dedupe key and embedding when content is unchanged", async () => {
+    const calls: string[][] = [];
+    const embeddingProvider: EmbeddingProvider = {
+      dimensions: 2,
+      embed: async (texts) => {
+        calls.push(texts);
+        return texts.map(() => [1, 0]);
+      },
+    };
+    const originalKey = buildMemoryDedupeKey(OLD_CONTENT);
+    const { fixture, memory, inserted } = await seed({
+      dedupeKey: originalKey,
+      embedding: [0, 1],
+      embeddingProvider,
+    });
+
+    const updated = await memory.update(OWNER, inserted.id, {
+      content: OLD_CONTENT,
+      importance: 9,
+    });
+    const repeated = await memory.update(OWNER, inserted.id, {
+      content: OLD_CONTENT,
+      importance: 10,
+    });
+
+    expect(updated.importance).toBe(9);
+    expect(repeated.importance).toBe(10);
+    expect(fixture.repositories.memory.items[0]).toMatchObject({
+      dedupeKey: originalKey,
+      embedding: [0, 1],
+      importance: 10,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("does not rebuild the dedupe key or embedding for non-content updates", async () => {
+    const calls: string[][] = [];
+    const embeddingProvider: EmbeddingProvider = {
+      dimensions: 2,
+      embed: async (texts) => {
+        calls.push(texts);
+        return texts.map(() => [1, 0]);
+      },
+    };
+    const originalKey = buildMemoryDedupeKey(OLD_CONTENT);
+    const { fixture, memory, inserted } = await seed({
+      dedupeKey: originalKey,
+      embedding: [0, 1],
+      embeddingProvider,
+    });
+
+    const updated = await memory.update(OWNER, inserted.id, { importance: 8 });
+
+    expect(updated.importance).toBe(8);
+    expect(fixture.repositories.memory.items[0]).toMatchObject({
+      dedupeKey: originalKey,
+      embedding: [0, 1],
+      importance: 8,
+    });
+    expect(calls).toEqual([]);
   });
 });

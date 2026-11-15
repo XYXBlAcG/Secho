@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { LlmError, PromptBudgetError, type ChatStreamEvent } from "@secho/contracts";
+import {
+  LlmError,
+  PromptBudgetError,
+  estimateTokens,
+  type ChatStreamEvent,
+} from "@secho/contracts";
 import { ChatService } from "./chat-service.ts";
 import { CharacterService } from "./character-service.ts";
 import { ConversationService } from "./conversation-service.ts";
@@ -20,6 +25,7 @@ interface Seed {
 async function seed(fixture: CoreFixture): Promise<Seed> {
   const characters = new CharacterService({
     characters: fixture.repositories.characters,
+    lore: fixture.repositories.lore,
     addresses: fixture.repositories.addresses,
     ids: fixture.ids,
     clock: fixture.clock,
@@ -162,6 +168,42 @@ describe("ChatService.send", () => {
     expect(fixture.repositories.messages.items).toHaveLength(1);
   });
 
+  it("counts the current user input against the prompt budget", async () => {
+    const fixture = createCoreFixture({
+      model: { contextWindow: 2048, reservedOutput: 256, maxOutputTokens: 128 },
+    });
+    const { chat, conversationId } = await seed(fixture);
+
+    const events = await collect(
+      chat.send({ ownerId: OWNER_ID, conversationId, content: "字".repeat(8000) }),
+    );
+
+    expect(events).toEqual([
+      { type: "error", code: "context_budget_exceeded", message: "上下文预算不足，无法生成回复" },
+    ]);
+    expect(fixture.repositories.snapshots.items).toHaveLength(0);
+    expect(fixture.repositories.usage.items).toHaveLength(0);
+  });
+
+  it("reserves the current user input in the window handed to the composer", async () => {
+    const fixture = createCoreFixture();
+    const { chat, conversationId } = await seed(fixture);
+    const content = "今天有点累。";
+
+    const events = await collect(chat.send({ ownerId: OWNER_ID, conversationId, content }));
+
+    expect(events.at(-1)?.type).toBe("message.done");
+    const inputTokens = estimateTokens(content);
+    const composer = fixture.composer as StubPromptComposer;
+    expect(composer.inputs[0]?.contextWindow).toBe(fixture.model.contextWindow - inputTokens);
+    const snapshot = fixture.repositories.snapshots.items[0];
+    expect(snapshot?.tokenCounts).toEqual({
+      prompt: (snapshot?.plan.totalTokens ?? 0) + inputTokens,
+      contextWindow: fixture.model.contextWindow,
+      reservedOutput: fixture.model.reservedOutput,
+    });
+  });
+
   it("reports a context budget failure before calling the model", async () => {
     const fixture = createCoreFixture({
       composer: {
@@ -256,9 +298,11 @@ describe("ChatService memory retrieval", () => {
       updatedAt: fixture.clock.now(),
       lastAccessedAt: null,
     };
+    let retrievedConversationId = "";
     fixture.memoryRetriever = {
       retrieve: async (input) => {
         memory.characterId = input.characterId;
+        retrievedConversationId = input.conversationId;
         return [memory];
       },
     };
@@ -266,6 +310,7 @@ describe("ChatService memory retrieval", () => {
     await collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "我想喝点热牛奶" }));
 
     const composer = fixture.composer as StubPromptComposer;
+    expect(retrievedConversationId).toBe(conversationId);
     expect(composer.inputs[0]?.memories.map((item) => item.id)).toEqual(["memory-1"]);
     expect(fixture.repositories.snapshots.items[0]?.memoryIds).toEqual(["memory-1"]);
     expect(fixture.repositories.outbox.items[0]?.type).toBe("memory.extract.requested");

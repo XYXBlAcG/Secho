@@ -1,12 +1,20 @@
 import type { MemoryDto, MemoryListDto, UpdateMemoryInput } from "@secho/contracts";
 import { toMemoryDto } from "./dto.ts";
 import { ChatServiceError } from "./errors.ts";
-import type { CharacterRepository, Clock, MemoryRepository } from "./ports.ts";
+import { buildMemoryDedupeKey } from "./memory-dedupe.ts";
+import type {
+  CharacterRepository,
+  Clock,
+  EmbeddingProvider,
+  MemoryRepository,
+  MemoryUpdatePatch,
+} from "./ports.ts";
 
 export interface MemoryServiceDependencies {
   characters: CharacterRepository;
   memory: MemoryRepository;
   clock: Clock;
+  embeddingProvider?: EmbeddingProvider | null;
 }
 
 export class MemoryService {
@@ -33,16 +41,17 @@ export class MemoryService {
     const memory = await this.deps.memory.findById(memoryId);
     if (!memory || memory.userId !== ownerId)
       throw new ChatServiceError("memory_not_found", "记忆不存在");
-    const status = input.status === undefined ? undefined : input.status;
-    const updated = await this.deps.memory.update(
-      memoryId,
-      {
-        ...(input.content === undefined ? {} : { content: input.content }),
-        ...(input.importance === undefined ? {} : { importance: input.importance }),
-        ...(status === undefined ? {} : { status }),
-      },
-      this.deps.clock.now(),
-    );
+    const contentChanged = input.content !== undefined && input.content !== memory.content;
+    const patch: MemoryUpdatePatch = {
+      ...(input.importance === undefined ? {} : { importance: input.importance }),
+      ...(input.status === undefined ? {} : { status: input.status }),
+    };
+    if (contentChanged && input.content !== undefined) {
+      patch.content = input.content;
+      patch.dedupeKey = buildMemoryDedupeKey(input.content);
+      patch.embedding = await this.embedContent(input.content);
+    }
+    const updated = await this.deps.memory.update(memoryId, patch, this.deps.clock.now());
     return toMemoryDto(updated);
   }
 
@@ -51,6 +60,13 @@ export class MemoryService {
     if (!memory || memory.userId !== ownerId)
       throw new ChatServiceError("memory_not_found", "记忆不存在");
     await this.deps.memory.update(memoryId, { status: "deleted" }, this.deps.clock.now());
+  }
+
+  private async embedContent(content: string): Promise<number[] | null> {
+    const provider = this.deps.embeddingProvider ?? null;
+    if (provider === null) return null;
+    const vectors = await provider.embed([content]);
+    return vectors[0] ?? null;
   }
 
   private async requireCharacter(ownerId: string, characterId: string): Promise<void> {

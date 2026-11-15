@@ -60,6 +60,12 @@ pnpm dev
 - 加载顺序（`.env.local` 优先于 `.env`）与启动期校验规则见 [packages/config/src/index.ts](../packages/config/src/index.ts)。
 - 端口：server 3000（`/health`、`/ready`）、web 5173（dev proxy 到 3000）、worker 无端口。入口见 [apps/server/src/main.ts](../apps/server/src/main.ts)、[apps/web](../apps/web)、[apps/worker/src/main.ts](../apps/worker/src/main.ts)。
 
+## 实例管理员与权限
+
+- 实例管理员由数据库 `users.role = 'admin'` 判定（字段见 [auth schema](../packages/db/src/schema/auth.ts)，注册接口不允许自填）。服务端授权以数据库为准，检查入口是 [session.ts](../apps/server/src/session.ts) 的 `requireAdmin`，非管理员返回 403 `{ code: "forbidden", message: "需要管理员权限" }`。
+- 启动引导：`ADMIN_EMAILS`（逗号分隔、可留空、不区分大小写）在 server 启动时把已存在账号提升为 admin，幂等；实现见 [instance-admin.ts](../apps/server/src/instance-admin.ts)。启动后才注册的账号用 `pnpm admin:grant <email>`（[scripts/admin-grant.ts](../scripts/admin-grant.ts)）授权，脚本只回显邮箱与角色。
+- 权限边界：全站单例 Telegram Bot Token 的查看/保存/清除仅管理员（[routes/telegram.ts](../apps/server/src/routes/telegram.ts)）；所有用户仍可生成绑定码、查看和解绑自己的 Telegram 链接。单用户自托管时把自己邮箱放进 `ADMIN_EMAILS` 或执行一次 `admin:grant`。
+
 ## 测试与质量门禁
 
 ```bash
@@ -70,7 +76,10 @@ pnpm typecheck
 pnpm build
 ```
 
-集成测试启动前会迁移 `TEST_DATABASE_URL` 指向的库（[test/global-setup.ts](../test/global-setup.ts)），测试会清空该库数据，因此必须指向独立的测试库，不要使用开发库。CI 步骤见 [.github/workflows/quality.yml](../.github/workflows/quality.yml)；仓库 <https://github.com/XYXBlAcG/Secho>（private）的 Actions 已跑通同一套门禁。
+集成测试必须显式设置 `TEST_DATABASE_URL`，不会回退 `DATABASE_URL`：连接串协议必须是 `postgres`/`postgresql`、库名以 `_test` 结尾，且不能与 `DATABASE_URL` 指向同一个库（host + port + 库名相同即拒绝）。校验先于迁移与清库执行，缺少或混用连接时直接失败且不连接数据库；规则唯一来源为 [test/database-safety.ts](../test/database-safety.ts)，入口是 [test/global-setup.ts](../test/global-setup.ts) 与各 `*.integration.test.ts`。测试库会被清空，必须独立于开发库。CI 步骤见 [.github/workflows/quality.yml](../.github/workflows/quality.yml)；仓库 <https://github.com/XYXBlAcG/Secho>（private）的 Actions 已跑通同一套门禁。
+
+- `scripts/eval-memory-persona.ts` 写入的临时数据同样只允许测试库，复用上述 guard。
+- `scripts/e2e-real-signals.ts` 是真实端到端验收（启动 server、真实模型），沿用开发库 `DATABASE_URL`、不清库，不受 `_test` 约束。
 
 ## Docker Compose
 
@@ -83,6 +92,8 @@ docker compose up -d
 
 浏览器访问 <http://localhost:3000>：server 同时托管 web 构建产物（`WEB_DIST_DIR=/app/apps/web/dist`）。服务编排见 [docker-compose.yml](../docker-compose.yml)，镜像定义见 [Dockerfile](../Dockerfile)，多阶段构建 web，运行阶段用系统 Node 直接执行 TypeScript 源码。
 
+镜像安装层的输入必须覆盖 `package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`vendor/` 与全部 workspace 清单，之后才 `COPY . .` 并构建 web（[Dockerfile](../Dockerfile)）。新增 `apps/*`、`packages/*` workspace、`file:` 本地依赖或 `.npmrc` 时，同步登记到安装层 COPY 清单，否则构建在 `pnpm install` 阶段失败；[.dockerignore](../.dockerignore) 只排除构建无关目录，不得排除 `vendor/`。CI 的 `docker` job 在每次 PR 与 push 到 main 时构建镜像，并在容器内加载 server 应用依赖图做冒烟（不连接数据库），见 [quality.yml](../.github/workflows/quality.yml)。
+
 - Compose 会强制容器内 `DATABASE_URL` 为 `postgres://secho:secho@db:5432/secho`；`.env` 中的 `DATABASE_URL` 只对宿主机进程（`pnpm dev`、`pnpm db:migrate`）生效。
 - `env_file: .env` 要求 `.env` 已存在，先复制再执行 Compose。
 - 数据库未映射到宿主机端口；需要 psql 时用 `docker compose exec db psql -U secho -d secho`。
@@ -92,7 +103,9 @@ docker compose up -d
 **推荐在 Web 设置页（/settings）配置**：每个用户可保存自己的 Provider（OpenAI 兼容 / Ollama / fake）、Base URL、模型和 API Key；未配置时回退到服务端环境变量默认值。API Key 用 AES-256-GCM 加密存库，接口只返回末 4 位提示，明文永不离开服务端（见 [ADR 0006](./adr/0006-model-credentials.md)、[服务实现](../packages/core/src/llm-settings-service.ts)）。
 
 - 加密密钥：生产建议在 `.env.local` 显式配置 `APP_ENCRYPTION_KEY`（`openssl rand -base64 32`）；未配置时从 `BETTER_AUTH_SECRET` 派生并在启动日志告警。更换该密钥会导致已保存的 Key 无法解密，需要重新保存。
-- Web 配置远程 Base URL 必须 HTTPS；本地 Ollama（`http://127.0.0.1:11434/v1`）允许 http。
+- Web 配置的 Base URL 有服务端 SSRF 边界（[llm-settings-service.ts](../packages/core/src/llm-settings-service.ts)）：只允许 http/https，远程必须 HTTPS；主机名会做 DNS 解析，命中私网、回环、link-local、ULA、多播、`0.0.0.0` 等地址默认拒绝；Provider 请求禁止跟随重定向（[provider.ts](../packages/llm/src/provider.ts)）。保存、连接测试与每次解析都会重新校验，历史数据同样受约束。
+- 本地 Ollama 例外：普通用户配置 `ollama` 时允许 `localhost`/`127.0.0.1` 等回环地址（Ollama 由部署者自行部署）；其他 Provider 的私网目标一律拒绝。
+- `LLM_ALLOW_PRIVATE_BASE_URLS=true` 只用于受信的单用户部署：放开全部私网目标（远程仍要求 HTTPS）。开启后等于把服务端网络访问能力交给用户，多用户或公开注册实例不要开启；普通用户默认不可用，见 [.env.example](../.env.example)。
 - 服务端默认值（可选）：`LLM_PROVIDER`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，未配置 Provider 的用户会使用它；变量与校验规则见 [.env.example](../.env.example) 与 [packages/config](../packages/config)。
 
 ## 敏感信息（密钥/Token）约定
@@ -103,7 +116,7 @@ docker compose up -d
 
 ## Telegram（M3）
 
-- Bot Token 只由你本人从 BotFather 复制后填入 Web 设置页（`/settings`），不要通过对话、日志或代码传递明文。服务端用 AES-256-GCM 加密存入 `telegram_bot_settings`（单例），接口只返回末 4 位提示，明文不会出现在响应与日志中。实现见 [telegram.ts](../apps/server/src/routes/telegram.ts)、[telegram-settings-service.ts](../packages/core/src/telegram-settings-service.ts)。
+- Bot Token 是全站单例配置，仅实例管理员可查看/保存/清除（权限见「[实例管理员与权限](#实例管理员与权限)」）；普通用户只管理自己的绑定。管理员从 BotFather 复制后填入 Web 设置页（`/settings`），不要通过对话、日志或代码传递明文。服务端用 AES-256-GCM 加密存入 `telegram_bot_settings`（单例），接口只返回末 4 位提示，明文不会出现在响应与日志中。实现见 [telegram.ts](../apps/server/src/routes/telegram.ts)、[telegram-settings-service.ts](../packages/core/src/telegram-settings-service.ts)。
 - 绑定流程：BotFather 创建 Bot → 复制 Token → Web 设置页保存 → 生成 6 位绑定码（10 分钟有效，未过期未使用的码会复用）→ 在 Telegram 对 Bot 发送 `/start <绑定码>` → Web 查看/解绑。
 - 保存 Token 后 server 启动时自动启用 long polling（`TELEGRAM_POLLING_ENABLED=false` 可关闭），无需 Webhook 与公网入口；Token 未配置时网关每 5 秒轮询一次配置，不建立 Bot 客户端。实现见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts)。
 - Bot 命令：`/start <绑定码>` 绑定、`/help` 查看用法、`/unbind` 解绑；私聊文字消息进入绑定账号最近一次对话，回复按 Telegram 单条 4096 字符分片发送，同一 chat 2 秒内只处理一条。网关只在 [main.ts](../apps/server/src/main.ts) 启动，`buildApp` 不启动轮询。

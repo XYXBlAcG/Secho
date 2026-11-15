@@ -2,11 +2,14 @@ import { loadConfig } from "@secho/config";
 import { createTelegramClient } from "@secho/telegram";
 import { buildApp } from "./app.ts";
 import { createAppContext } from "./context.ts";
+import { promoteConfiguredAdmins } from "./instance-admin.ts";
 import { TelegramGateway } from "./telegram-gateway.ts";
 
 const config = loadConfig();
 const context = createAppContext(config);
+const promotedAdmins = await promoteConfiguredAdmins(context.database.pool, config.adminEmails);
 const app = await buildApp({ config, context });
+if (promotedAdmins > 0) app.log.info({ count: promotedAdmins }, "已按 ADMIN_EMAILS 提升实例管理员");
 const telegramGateway = config.telegramPollingEnabled
   ? new TelegramGateway({
       getToken: () => context.services.telegramSettings.getToken(),

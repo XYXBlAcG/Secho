@@ -16,6 +16,14 @@ export type ParsedLoreEntry = Omit<LoreEntryDraft, "id">;
 const MAX_LORE_ENTRIES = 100;
 const MAX_LORE_CONTENT = 4000;
 
+const PNG_TEXT_MAX_BYTES = 4 * 1024 * 1024;
+const PNG_TEXT_TOTAL_MAX_BYTES = 8 * 1024 * 1024;
+const PNG_TEXT_MAX_CHARS = 4 * 1024 * 1024;
+
+const CARD_TEXT_KEYWORDS = ["chara", "ccv3"] as const;
+
+type CardTextKeyword = (typeof CARD_TEXT_KEYWORDS)[number];
+
 export type CharacterCardSpec = "v1" | "chara_card_v2" | "chara_card_v3";
 
 export interface ParsedCharacterCard {
@@ -63,58 +71,93 @@ function decodeText(bytes: Uint8Array, label: string): string {
   }
 }
 
-interface PngTextEntry {
-  keyword: string;
+function decodeCardText(bytes: Uint8Array, label: string): string {
+  const text = decodeText(bytes, label);
+  if (text.length > PNG_TEXT_MAX_CHARS)
+    throw new CharacterCardError("invalid_png", `${label} 文本体积超限`);
+  return text;
+}
+
+function readCardKeyword(data: Uint8Array): { keyword: CardTextKeyword; separator: number } | null {
+  const separator = data.indexOf(0);
+  if (separator <= 0) return null;
+  for (const keyword of CARD_TEXT_KEYWORDS) {
+    if (separator !== keyword.length) continue;
+    let matched = true;
+    for (let index = 0; index < keyword.length; index += 1) {
+      if (data[index] !== keyword.charCodeAt(index)) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return { keyword, separator };
+  }
+  return null;
+}
+
+interface PngTextScanState {
+  totalInflatedBytes: number;
+}
+
+function inflateCardText(
+  compressed: Uint8Array,
+  label: string,
+  state: PngTextScanState,
+): Uint8Array {
+  let inflated: Uint8Array;
+  try {
+    inflated = inflateSync(compressed, { maxOutputLength: PNG_TEXT_MAX_BYTES });
+  } catch (error) {
+    if (error instanceof RangeError || (isRecord(error) && error.code === "ERR_BUFFER_TOO_LARGE"))
+      throw new CharacterCardError("invalid_png", `${label} 解压体积超限`);
+    throw new CharacterCardError("invalid_png", `${label} 解压失败`);
+  }
+  state.totalInflatedBytes += inflated.length;
+  if (state.totalInflatedBytes > PNG_TEXT_TOTAL_MAX_BYTES)
+    throw new CharacterCardError("invalid_png", "PNG 文本块累计解压体积超限");
+  return inflated;
+}
+
+interface CardTextChunk {
+  keyword: CardTextKeyword;
   text: string;
 }
 
-function parseTEXt(data: Uint8Array): PngTextEntry | null {
-  const separator = data.indexOf(0);
-  if (separator <= 0) return null;
-  const keyword = decodeText(data.slice(0, separator), "tEXt 关键字");
-  return { keyword, text: decodeText(data.slice(separator + 1), keyword) };
-}
-
-function parseZTXt(data: Uint8Array): PngTextEntry | null {
-  const separator = data.indexOf(0);
-  if (separator <= 0) return null;
-  const keyword = decodeText(data.slice(0, separator), "zTXt 关键字");
-  const method = data[separator + 1];
-  if (method !== 0)
-    throw new CharacterCardError("invalid_png", `zTXt ${keyword} 使用了不支持的压缩方式`);
-  const compressed = data.slice(separator + 2);
-  try {
-    return { keyword, text: decodeText(inflateSync(compressed), keyword) };
-  } catch (error) {
-    if (error instanceof CharacterCardError) throw error;
-    throw new CharacterCardError("invalid_png", `zTXt ${keyword} 解压失败`);
+function parsePngTextChunk(
+  type: "tEXt" | "zTXt" | "iTXt",
+  data: Uint8Array,
+  state: PngTextScanState,
+): CardTextChunk | null {
+  const match = readCardKeyword(data);
+  if (match === null) return null;
+  const { keyword, separator } = match;
+  const label = `${type} ${keyword}`;
+  if (type === "tEXt")
+    return { keyword, text: decodeCardText(data.subarray(separator + 1), label) };
+  if (type === "zTXt") {
+    if (data[separator + 1] !== 0)
+      throw new CharacterCardError("invalid_png", `${label} 使用了不支持的压缩方式`);
+    return {
+      keyword,
+      text: decodeCardText(inflateCardText(data.subarray(separator + 2), label, state), label),
+    };
   }
-}
-
-function parseITXt(data: Uint8Array): PngTextEntry | null {
-  const keywordEnd = data.indexOf(0);
-  if (keywordEnd <= 0) return null;
-  const keyword = decodeText(data.slice(0, keywordEnd), "iTXt 关键字");
-  const compressionFlag = data[keywordEnd + 1];
-  const compressionMethod = data[keywordEnd + 2];
-  let cursor = keywordEnd + 3;
-  const languageEnd = data.indexOf(0, cursor);
-  if (languageEnd < 0) throw new CharacterCardError("invalid_png", `iTXt ${keyword} 缺少语言标记`);
-  cursor = languageEnd + 1;
-  const translatedEnd = data.indexOf(0, cursor);
-  if (translatedEnd < 0)
-    throw new CharacterCardError("invalid_png", `iTXt ${keyword} 缺少翻译关键字`);
-  cursor = translatedEnd + 1;
-  const payload = data.slice(cursor);
-  if (compressionFlag === 1 && compressionMethod === 0) {
-    try {
-      return { keyword, text: decodeText(inflateSync(payload), keyword) };
-    } catch (error) {
-      if (error instanceof CharacterCardError) throw error;
-      throw new CharacterCardError("invalid_png", `iTXt ${keyword} 解压失败`);
-    }
+  const compressionFlag = data[separator + 1];
+  const compressionMethod = data[separator + 2];
+  const languageEnd = data.indexOf(0, separator + 3);
+  if (languageEnd < 0) throw new CharacterCardError("invalid_png", `${label} 缺少语言标记`);
+  const translatedEnd = data.indexOf(0, languageEnd + 1);
+  if (translatedEnd < 0) throw new CharacterCardError("invalid_png", `${label} 缺少翻译关键字`);
+  const payload = data.subarray(translatedEnd + 1);
+  if (compressionFlag === 1) {
+    if (compressionMethod !== 0)
+      throw new CharacterCardError("invalid_png", `${label} 使用了不支持的压缩方式`);
+    return {
+      keyword,
+      text: decodeCardText(inflateCardText(payload, label, state), label),
+    };
   }
-  return { keyword, text: decodeText(payload, keyword) };
+  return { keyword, text: decodeCardText(payload, label) };
 }
 
 function decodeCardPayload(text: string, warnings: string[]): unknown {
@@ -143,6 +186,7 @@ export function extractCharacterCardJsonFromPng(bytes: Uint8Array): {
       throw new CharacterCardError("invalid_png", "文件不是合法 PNG");
   }
   const warnings: string[] = [];
+  const scanState: PngTextScanState = { totalInflatedBytes: 0 };
   let charaPayload: string | null = null;
   let ccv3Payload: string | null = null;
   let offset = 8;
@@ -154,9 +198,7 @@ export function extractCharacterCardJsonFromPng(bytes: Uint8Array): {
     if (dataEnd + 4 > bytes.length)
       throw new CharacterCardError("invalid_png", `PNG 数据块 ${type} 越界`);
     if (type === "tEXt" || type === "zTXt" || type === "iTXt") {
-      const data = bytes.slice(dataStart, dataEnd);
-      const entry =
-        type === "tEXt" ? parseTEXt(data) : type === "zTXt" ? parseZTXt(data) : parseITXt(data);
+      const entry = parsePngTextChunk(type, bytes.subarray(dataStart, dataEnd), scanState);
       if (entry?.keyword === "ccv3") ccv3Payload = entry.text;
       else if (entry?.keyword === "chara") charaPayload = entry.text;
     }

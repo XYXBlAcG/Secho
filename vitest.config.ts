@@ -1,13 +1,15 @@
 import { defineConfig } from "vitest/config";
 
+const sharedExclude = ["**/node_modules/**", "**/.git/**", "**/.tmp/**"];
+
 export default defineConfig({
   test: {
     projects: [
       {
         test: {
           name: "unit",
-          include: ["packages/*/src/**/*.test.ts", "apps/*/src/**/*.test.ts"],
-          exclude: ["**/*.integration.test.ts", "**/node_modules/**"],
+          include: ["packages/*/src/**/*.test.ts", "apps/*/src/**/*.test.ts", "test/**/*.test.ts"],
+          exclude: [...sharedExclude, "**/*.integration.test.ts"],
           environment: "node",
         },
       },
@@ -15,6 +17,7 @@ export default defineConfig({
         test: {
           name: "integration",
           include: ["**/*.integration.test.ts"],
+          exclude: sharedExclude,
           environment: "node",
           globalSetup: ["./test/global-setup.ts"],
           fileParallelism: false,

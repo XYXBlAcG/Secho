@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildDedupeKey,
-  isLikelyDuplicate,
-  jaccardSimilarity,
-  normalizeMemoryContent,
-} from "./dedupe.ts";
+import { buildMemoryDedupeKey, normalizeMemoryContent } from "@secho/core";
+import { isLikelyDuplicate, jaccardSimilarity } from "./dedupe.ts";
 
 describe("normalizeMemoryContent", () => {
   it("trims, collapses whitespace, lowercases English and strips edge punctuation", () => {
@@ -21,13 +17,13 @@ describe("normalizeMemoryContent", () => {
   });
 });
 
-describe("buildDedupeKey", () => {
+describe("buildMemoryDedupeKey", () => {
   it("is stable for equivalent content", () => {
-    expect(buildDedupeKey("用户喜欢喝咖啡。")).toBe(buildDedupeKey(" 用户喜欢喝咖啡 "));
+    expect(buildMemoryDedupeKey("用户喜欢喝咖啡。")).toBe(buildMemoryDedupeKey(" 用户喜欢喝咖啡 "));
   });
 
   it("truncates normalized content to 500 characters", () => {
-    expect(buildDedupeKey("啊".repeat(600))).toHaveLength(500);
+    expect(buildMemoryDedupeKey("啊".repeat(600))).toHaveLength(500);
   });
 });
 

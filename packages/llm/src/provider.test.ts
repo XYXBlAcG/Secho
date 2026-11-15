@@ -67,6 +67,7 @@ describe("createLlmProvider", () => {
 
     expect(result.text).toBe("你好");
     expect(requests[0]?.url).toBe("http://127.0.0.1:11434/v1/chat/completions");
+    expect(requests[0]?.init.redirect).toBe("error");
     expect(headers.get("authorization")).toBe("Bearer ollama");
   });
 
@@ -98,6 +99,7 @@ describe("createLlmProvider", () => {
     const secondHeaders = new Headers(requests[1]?.init.headers);
 
     expect(requests[0]?.url).toBe("https://opencode.ai/inference/go/openai/v1/chat/completions");
+    expect(requests[0]?.init.redirect).toBe("error");
     expect(firstHeaders.get("authorization")).toBe("Bearer oc_sk_test");
     expect(firstHeaders.get("user-agent")).toBe("secho/0.1");
     expect(firstHeaders.get("x-opencode-session")).toMatch(/^ses_secho_[0-9a-f]{24}$/);

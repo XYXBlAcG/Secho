@@ -13,6 +13,7 @@ import type {
   MemoryDraft,
   MemoryQuery,
   MemoryRepository,
+  MemoryUpdatePatch,
   Message,
   MessageRepository,
   ProfileReview,
@@ -141,22 +142,15 @@ export class InMemoryMemoryRepository implements MemoryRepository {
           item.userId === query.userId &&
           item.characterId === query.characterId &&
           statuses.includes(item.status) &&
-          (query.kinds === undefined || query.kinds.includes(item.kind)),
+          (query.kinds === undefined || query.kinds.includes(item.kind)) &&
+          (query.visibleInConversationId === undefined ||
+            item.scope !== "conversation" ||
+            item.conversationId === query.visibleInConversationId),
       )
       .slice(0, query.limit ?? 500);
   }
 
-  async update(
-    memoryId: string,
-    patch: {
-      content?: string;
-      importance?: number;
-      status?: Memory["status"];
-      dedupeKey?: string;
-      embedding?: number[] | null;
-    },
-    updatedAt: Date,
-  ): Promise<Memory> {
+  async update(memoryId: string, patch: MemoryUpdatePatch, updatedAt: Date): Promise<Memory> {
     const index = this.items.findIndex((item) => item.id === memoryId);
     const current = this.items[index];
     if (!current) throw new Error(`memory ${memoryId} 不存在`);

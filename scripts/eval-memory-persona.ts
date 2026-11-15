@@ -1,4 +1,4 @@
-import { loadEnvironment, parseConfig } from "@secho/config";
+import { loadEnvironment } from "@secho/config";
 import { curatedAttributes, validateAttributeDefinitions } from "@secho/attributes";
 import {
   PersonaEvolutionService,
@@ -12,6 +12,7 @@ import {
 } from "@secho/core";
 import { createDatabase, createRepositories, runMigrations } from "@secho/db";
 import { createMemoryRetriever } from "../packages/memory/src/retriever.ts";
+import { resolveTestDatabaseUrl } from "../test/database-safety.ts";
 import { renderAssertionTable, writeEvalReportSection, type EvalAssertion } from "./eval-report.ts";
 
 const SEED_FACTS: ReadonlyArray<{ keyword: string; content: string }> = [
@@ -83,13 +84,12 @@ function traitSignal(
 
 async function main(): Promise<void> {
   loadEnvironment();
-  const config = parseConfig(process.env);
-  const databaseUrl =
-    process.env["TEST_DATABASE_URL"] ?? config.testDatabaseUrl ?? config.databaseUrl;
+  const databaseUrl = resolveTestDatabaseUrl(process.env);
   validateAttributeDefinitions(curatedAttributes);
   const database = createDatabase(databaseUrl);
   const repositories = createRepositories(database.db);
   const ids = createIdGenerator();
+  const retrievalConversationId = ids.next();
   const clock = createSystemClock();
   const retriever = createMemoryRetriever({
     repository: repositories.memory,
@@ -219,6 +219,7 @@ async function main(): Promise<void> {
       const results = await retriever.retrieve({
         userId: userId ?? "",
         characterId: charA.id,
+        conversationId: retrievalConversationId,
         query,
       });
       recallRows.push({ keyword: fact.keyword, hit: results.some((m) => m.id === fact.memoryId) });
@@ -231,6 +232,7 @@ async function main(): Promise<void> {
       const results = await retriever.retrieve({
         userId: userId ?? "",
         characterId: charA.id,
+        conversationId: retrievalConversationId,
         query,
       });
       for (const memory of results) {
@@ -241,6 +243,7 @@ async function main(): Promise<void> {
     const secretProbe = await retriever.retrieve({
       userId: userId ?? "",
       characterId: charA.id,
+      conversationId: retrievalConversationId,
       query: `还记得${SECRET_FACT.keyword}吗`,
     });
     if (secretProbe.some((memory) => memory.id === secretMemory.id)) secretReturns += 1;

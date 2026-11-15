@@ -26,12 +26,12 @@ import {
 } from "@secho/contracts";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { resolveTestDatabaseUrl } from "../../../test/database-safety.ts";
 import { buildApp } from "./app.ts";
 import { createAppContext, type AppContext } from "./context.ts";
 import { banamiPreset } from "./presets/banami.ts";
 
-const databaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-if (!databaseUrl) throw new Error("集成测试需要 TEST_DATABASE_URL 指向真实 Postgres");
+const databaseUrl = resolveTestDatabaseUrl(process.env);
 
 const config = parseConfig({
   NODE_ENV: "test",
@@ -40,6 +40,7 @@ const config = parseConfig({
   BETTER_AUTH_URL: "http://127.0.0.1:3000",
   WEB_ORIGINS: "http://127.0.0.1:3000,http://localhost:5173",
   LLM_PROVIDER: "fake",
+  LLM_ALLOW_PRIVATE_BASE_URLS: "true",
   LOG_LEVEL: "silent",
 });
 

@@ -57,9 +57,16 @@ function pngChunk(type: string, data: Uint8Array): Uint8Array {
   return chunk;
 }
 
-function buildPng(
-  entries: Array<{ keyword: string; text: string; kind: "tEXt" | "zTXt" }>,
-): Uint8Array {
+type PngTextKind = "tEXt" | "zTXt" | "iTXt";
+
+interface PngTextEntry {
+  keyword: string;
+  text: string;
+  kind: PngTextKind;
+  compressed?: boolean;
+}
+
+function buildPng(entries: PngTextEntry[]): Uint8Array {
   const signature = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const ihdrData = new Uint8Array(13);
   const ihdr = pngChunk("IHDR", ihdrData);
@@ -70,7 +77,16 @@ function buildPng(
     const data =
       entry.kind === "tEXt"
         ? new Uint8Array([...keyword, ...payload])
-        : new Uint8Array([...keyword, 0, ...deflateSync(payload)]);
+        : entry.kind === "zTXt"
+          ? new Uint8Array([...keyword, 0, ...deflateSync(payload)])
+          : new Uint8Array([
+              ...keyword,
+              entry.compressed === false ? 0 : 1,
+              0,
+              0,
+              0,
+              ...(entry.compressed === false ? payload : deflateSync(payload)),
+            ]);
     return pngChunk(entry.kind, data);
   });
   const iend = pngChunk("IEND", new Uint8Array(0));
@@ -87,6 +103,18 @@ function buildPng(
 
 function encodeCard(card: unknown): string {
   return Buffer.from(JSON.stringify(card), "utf8").toString("base64");
+}
+
+const MIB = 1024 * 1024;
+
+function catchCharacterCardError(run: () => void): CharacterCardError {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof CharacterCardError) return error;
+    throw error;
+  }
+  throw new Error("预期抛出 CharacterCardError");
 }
 
 describe("parseCharacterCard", () => {
@@ -225,6 +253,65 @@ describe("extractCharacterCardJsonFromPng", () => {
     const png = buildPng([{ keyword: "chara", text: JSON.stringify(cardV2), kind: "tEXt" }]);
     const result = extractCharacterCardJsonFromPng(png);
     expect(result.warnings.join("")).toContain("未编码 JSON");
+  });
+
+  it("extracts compressed and uncompressed payloads from iTXt chunks", () => {
+    const compressed = buildPng([
+      { keyword: "chara", text: encodeCard(cardV2), kind: "iTXt", compressed: true },
+    ]);
+    expect(parseCharacterCard(extractCharacterCardJsonFromPng(compressed).card).name).toBe(
+      "沈见微",
+    );
+    const plain = buildPng([
+      { keyword: "ccv3", text: encodeCard(cardV3), kind: "iTXt", compressed: false },
+    ]);
+    expect(parseCharacterCard(extractCharacterCardJsonFromPng(plain).card).spec).toBe(
+      "chara_card_v3",
+    );
+  });
+
+  it("rejects a zTXt compression bomb on the chara keyword", () => {
+    const png = buildPng([{ keyword: "chara", text: "A".repeat(8 * MIB), kind: "zTXt" }]);
+    const error = catchCharacterCardError(() => extractCharacterCardJsonFromPng(png));
+    expect(error.code).toBe("invalid_png");
+    expect(error.message).toContain("体积超限");
+  });
+
+  it("rejects an iTXt compression bomb on the ccv3 keyword", () => {
+    const png = buildPng([
+      { keyword: "ccv3", text: "A".repeat(8 * MIB), kind: "iTXt", compressed: true },
+    ]);
+    const error = catchCharacterCardError(() => extractCharacterCardJsonFromPng(png));
+    expect(error.code).toBe("invalid_png");
+    expect(error.message).toContain("体积超限");
+  });
+
+  it("rejects decompressed text exceeding the cumulative budget", () => {
+    const png = buildPng([
+      { keyword: "chara", text: "A".repeat(3 * MIB), kind: "zTXt" },
+      { keyword: "chara", text: "A".repeat(3 * MIB), kind: "zTXt" },
+      { keyword: "chara", text: "A".repeat(3 * MIB), kind: "zTXt" },
+    ]);
+    const error = catchCharacterCardError(() => extractCharacterCardJsonFromPng(png));
+    expect(error.code).toBe("invalid_png");
+    expect(error.message).toContain("累计");
+  });
+
+  it("ignores compressed bombs under unrelated keywords", () => {
+    const png = buildPng([
+      { keyword: "Comment", text: "A".repeat(8 * MIB), kind: "zTXt" },
+      { keyword: "Description", text: "A".repeat(8 * MIB), kind: "iTXt", compressed: true },
+      { keyword: "chara", text: encodeCard(cardV2), kind: "tEXt" },
+    ]);
+    const result = extractCharacterCardJsonFromPng(png);
+    expect(parseCharacterCard(result.card).name).toBe("沈见微");
+  });
+
+  it("rejects oversized uncompressed tEXt payloads", () => {
+    const png = buildPng([{ keyword: "chara", text: "A".repeat(4 * MIB + 1), kind: "tEXt" }]);
+    const error = catchCharacterCardError(() => extractCharacterCardJsonFromPng(png));
+    expect(error.code).toBe("invalid_png");
+    expect(error.message).toContain("体积超限");
   });
 
   it("rejects files that are not card PNGs", () => {

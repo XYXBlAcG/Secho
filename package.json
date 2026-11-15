@@ -18,6 +18,7 @@
     "db:generate": "pnpm --filter @secho/db db:generate",
     "db:migrate": "pnpm --filter @secho/db db:migrate",
     "verify:vendor": "node scripts/verify-vendor.ts",
+    "admin:grant": "node scripts/admin-grant.ts",
     "eval:persona": "node scripts/eval-persona-blind-test.ts",
     "typecheck:root": "tsc --noEmit -p tsconfig.json",
     "eval:memory": "node scripts/eval-memory-persona.ts",

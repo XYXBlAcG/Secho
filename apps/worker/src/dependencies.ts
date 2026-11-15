@@ -40,6 +40,7 @@ export function createWorkerDependencies(config: AppConfig): WorkerDependencies 
     settings: repositories.llmSettings,
     ids,
     clock,
+    allowPrivateBaseUrls: config.llmAllowPrivateBaseUrls,
   });
   const embeddingProvider =
     config.embedding === null

@@ -9,6 +9,7 @@ function build(fixture: ReturnType<typeof createCoreFixture>) {
   return {
     characters: new CharacterService({
       characters: fixture.repositories.characters,
+      lore: fixture.repositories.lore,
       addresses: fixture.repositories.addresses,
       ids: fixture.ids,
       clock: fixture.clock,

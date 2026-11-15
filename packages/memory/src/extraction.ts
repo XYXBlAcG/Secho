@@ -15,13 +15,15 @@ import type {
   TraitSignal,
 } from "@secho/core";
 import { formatConversationTranscript } from "./consolidation.ts";
-import { buildDedupeKey, isLikelyDuplicate } from "./dedupe.ts";
+import { buildMemoryDedupeKey } from "@secho/core";
+import { isLikelyDuplicate } from "./dedupe.ts";
 
 export const MEMORY_EXTRACTION_PROMPT_VERSION = "m2-v2";
 
 const MIN_NEW_MESSAGES = 6;
 const WINDOW_SIZE = 12;
 const CONTEXT_SIZE = 2;
+const MAX_BATCHES_PER_RUN = 5;
 const MAX_EXTRACTED_MEMORIES = 8;
 const MAX_TRAIT_SIGNALS = 4;
 const MAX_EXISTING_FOR_PROMPT = 20;
@@ -89,6 +91,14 @@ const extractionPayloadSchema = z.object({
 const RELATIONSHIP_METRICS = ["familiarity", "trust", "affection", "tension"] as const;
 
 const relationshipMetricSchema = z.number();
+
+function mergeRelationshipSignals(total: RelationshipSignals, next: RelationshipSignals): void {
+  for (const metric of RELATIONSHIP_METRICS) {
+    const value = next[metric];
+    if (value === undefined) continue;
+    total[metric] = (total[metric] ?? 0) + value;
+  }
+}
 
 type ExtractedMemory = z.infer<typeof extractedMemorySchema>;
 
@@ -237,76 +247,78 @@ export class MemoryExtractionService {
       conversation.memoryCursorMessageId === null
         ? -1
         : path.findIndex((message) => message.id === conversation.memoryCursorMessageId);
-    const newMessages = path.slice(cursorIndex + 1);
-    if (newMessages.length < MIN_NEW_MESSAGES)
-      return {
-        status: "skipped",
-        messageCount: newMessages.length,
-        inserted: 0,
-        duplicates: 0,
-        relationshipSignals: {},
-        traitSignals: [],
-      };
-    const window = newMessages.slice(-WINDOW_SIZE);
-    const windowStart = newMessages.length - window.length;
-    const context = newMessages.slice(Math.max(0, windowStart - CONTEXT_SIZE), windowStart);
-    const existing = await repositories.memory.list({
-      userId: input.userId,
-      characterId: input.characterId,
-      statuses: ["active"],
-      limit: MAX_EXISTING_FOR_DEDUPE,
-    });
-    const runtime = await this.deps.llmResolver.resolve(input.userId, input.conversationId);
-    const result = await runtime.provider.generateText({
-      ...buildExtractionRequest({ context, window, existing }),
-      model: runtime.model,
-    });
-    const payload = parseExtractionPayload(result.text);
-    const accepted: AcceptedMemory[] = [];
-    let duplicates = 0;
-    for (const candidate of payload.memories) {
-      const dedupeKey = buildDedupeKey(candidate.content);
-      if (dedupeKey.length === 0) continue;
-      if (accepted.some((item) => item.dedupeKey === dedupeKey)) {
-        duplicates += 1;
-        continue;
-      }
-      const stored = await repositories.memory.findByDedupeKey(
-        input.userId,
-        input.characterId,
-        dedupeKey,
-      );
-      if (stored) {
-        duplicates += 1;
-        continue;
-      }
-      const knownContents = [
-        ...existing.map((memory) => memory.content),
-        ...accepted.map((item) => item.memory.content),
-      ];
-      if (knownContents.some((content) => isLikelyDuplicate(content, candidate.content))) {
-        duplicates += 1;
-        continue;
-      }
-      accepted.push({ memory: candidate, dedupeKey });
-    }
-    const now = this.deps.clock.now();
-    const embeddings = await this.embed(accepted);
-    for (const [index, item] of accepted.entries())
-      await repositories.memory.insert(
-        this.toDraft(input, conversation.id, window, item, embeddings[index] ?? null, now),
-      );
-    const lastMessage = window.at(-1);
-    if (!lastMessage) throw new Error("记忆抽取窗口为空");
-    await repositories.conversations.setMemoryCursor(input.conversationId, lastMessage.id);
-    return {
-      status: "extracted",
-      messageCount: newMessages.length,
-      inserted: accepted.length,
-      duplicates,
-      relationshipSignals: payload.relationshipSignals,
-      traitSignals: payload.traitSignals,
+    let nextIndex = cursorIndex + 1;
+    const result: MemoryExtractionResult = {
+      status: "skipped",
+      messageCount: path.length - nextIndex,
+      inserted: 0,
+      duplicates: 0,
+      relationshipSignals: {},
+      traitSignals: [],
     };
+    let batches = 0;
+    while (batches < MAX_BATCHES_PER_RUN && path.length - nextIndex >= MIN_NEW_MESSAGES) {
+      const window = path.slice(nextIndex, nextIndex + WINDOW_SIZE);
+      const context = path.slice(Math.max(0, nextIndex - CONTEXT_SIZE), nextIndex);
+      const existing = await repositories.memory.list({
+        userId: input.userId,
+        characterId: input.characterId,
+        statuses: ["active"],
+        limit: MAX_EXISTING_FOR_DEDUPE,
+      });
+      const runtime = await this.deps.llmResolver.resolve(input.userId, input.conversationId);
+      const generation = await runtime.provider.generateText({
+        ...buildExtractionRequest({ context, window, existing }),
+        model: runtime.model,
+      });
+      const payload = parseExtractionPayload(generation.text);
+      const accepted: AcceptedMemory[] = [];
+      let duplicates = 0;
+      for (const candidate of payload.memories) {
+        const dedupeKey = buildMemoryDedupeKey(candidate.content);
+        if (dedupeKey.length === 0) continue;
+        if (accepted.some((item) => item.dedupeKey === dedupeKey)) {
+          duplicates += 1;
+          continue;
+        }
+        const stored = await repositories.memory.findByDedupeKey(
+          input.userId,
+          input.characterId,
+          dedupeKey,
+        );
+        if (stored) {
+          duplicates += 1;
+          continue;
+        }
+        const knownContents = [
+          ...existing.map((memory) => memory.content),
+          ...accepted.map((item) => item.memory.content),
+        ];
+        if (knownContents.some((content) => isLikelyDuplicate(content, candidate.content))) {
+          duplicates += 1;
+          continue;
+        }
+        accepted.push({ memory: candidate, dedupeKey });
+      }
+      const now = this.deps.clock.now();
+      const embeddings = await this.embed(accepted);
+      for (const [index, item] of accepted.entries())
+        await repositories.memory.insert(
+          this.toDraft(input, conversation.id, window, item, embeddings[index] ?? null, now),
+        );
+      const lastMessage = window.at(-1);
+      if (!lastMessage) throw new Error("记忆抽取窗口为空");
+      await repositories.conversations.setMemoryCursor(input.conversationId, lastMessage.id);
+      nextIndex += window.length;
+      batches += 1;
+      result.status = "extracted";
+      result.messageCount = nextIndex - cursorIndex - 1;
+      result.inserted += accepted.length;
+      result.duplicates += duplicates;
+      mergeRelationshipSignals(result.relationshipSignals, payload.relationshipSignals);
+      result.traitSignals.push(...payload.traitSignals);
+    }
+    return result;
   }
 
   private async embed(accepted: AcceptedMemory[]): Promise<Array<number[] | null>> {

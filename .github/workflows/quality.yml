@@ -55,3 +55,11 @@ jobs:
           BETTER_AUTH_SECRET: ci-only-secret-0123456789abcdefghijklmnop
           BETTER_AUTH_URL: http://localhost:3000
           WEB_ORIGINS: http://localhost:3000
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t secho:ci .
+      - run: docker run --rm secho:ci node --input-type=module -e "await import('./apps/server/src/app.ts')"

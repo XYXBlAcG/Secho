@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { MemoryKind, MemorySensitivity } from "@secho/contracts";
+import type { MemoryKind, MemorySensitivity, MemoryScope } from "@secho/contracts";
 import type { EmbeddingProvider, Memory } from "@secho/core";
-import { buildDedupeKey } from "./dedupe.ts";
+import { buildMemoryDedupeKey } from "@secho/core";
 import { createMemoryRetriever } from "./retriever.ts";
 import { InMemoryMemoryRepository, createFixedClock } from "./testing/in-memory.ts";
 
 const USER_ID = "user-1";
 const CHARACTER_ID = "character-1";
+const CONVERSATION_ID = "conversation-1";
+const OTHER_CONVERSATION_ID = "conversation-2";
 const NOW = new Date("2026-02-15T00:00:00.000Z");
 
 interface MemoryInput {
@@ -15,6 +17,10 @@ interface MemoryInput {
   importance?: number;
   kind?: MemoryKind;
   sensitivity?: MemorySensitivity;
+  scope?: MemoryScope;
+  conversationId?: string | null;
+  userId?: string;
+  characterId?: string;
   embedding?: number[] | null;
   updatedAt?: Date;
 }
@@ -26,10 +32,10 @@ async function seedMemory(
   const updatedAt = input.updatedAt ?? NOW;
   return repository.insert({
     id: input.id,
-    userId: USER_ID,
-    characterId: CHARACTER_ID,
-    conversationId: null,
-    scope: "character_user",
+    userId: input.userId ?? USER_ID,
+    characterId: input.characterId ?? CHARACTER_ID,
+    conversationId: input.conversationId ?? null,
+    scope: input.scope ?? "character_user",
     kind: input.kind ?? "fact",
     content: input.content,
     importance: input.importance ?? 5,
@@ -37,7 +43,7 @@ async function seedMemory(
     sensitivity: input.sensitivity ?? "normal",
     sourceMessageIds: [],
     extractorVersion: "m2-v1",
-    dedupeKey: buildDedupeKey(input.content),
+    dedupeKey: buildMemoryDedupeKey(input.content),
     embedding: input.embedding ?? null,
     createdAt: updatedAt,
     updatedAt,
@@ -70,6 +76,7 @@ describe("createMemoryRetriever", () => {
     const memories = await createRetriever(repository).retrieve({
       userId: USER_ID,
       characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
       query: "咖啡",
     });
 
@@ -88,6 +95,7 @@ describe("createMemoryRetriever", () => {
     const memories = await createRetriever(repository).retrieve({
       userId: USER_ID,
       characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
       query: "咖啡 密码",
     });
 
@@ -126,6 +134,7 @@ describe("createMemoryRetriever", () => {
     const memories = await createRetriever(repository, { minScore: 0.95 }).retrieve({
       userId: USER_ID,
       characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
       query: "咖啡",
     });
 
@@ -160,7 +169,12 @@ describe("createMemoryRetriever", () => {
     const memories = await createRetriever(repository, {
       embeddingProvider,
       maxResults: 2,
-    }).retrieve({ userId: USER_ID, characterId: CHARACTER_ID, query: "推荐话题" });
+    }).retrieve({
+      userId: USER_ID,
+      characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
+      query: "推荐话题",
+    });
 
     expect(memories.map((memory) => memory.id)).toEqual(["alpha", "gamma"]);
   });
@@ -173,6 +187,7 @@ describe("createMemoryRetriever", () => {
     const memories = await createRetriever(repository, { minScore: 0.6 }).retrieve({
       userId: USER_ID,
       characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
       query: "咖啡",
     });
 
@@ -191,6 +206,7 @@ describe("createMemoryRetriever", () => {
     const memories = await createRetriever(repository, { maxResults: 3 }).retrieve({
       userId: USER_ID,
       characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
       query: "咖啡",
     });
 
@@ -204,6 +220,7 @@ describe("createMemoryRetriever", () => {
     await createRetriever(repository).retrieve({
       userId: USER_ID,
       characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
       query: "咖啡",
     });
 
@@ -221,9 +238,144 @@ describe("createMemoryRetriever", () => {
     const memories = await createRetriever(failing).retrieve({
       userId: USER_ID,
       characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
       query: "咖啡",
     });
 
     expect(memories.map((memory) => memory.id)).toEqual(["visited"]);
+  });
+});
+
+describe("createMemoryRetriever conversation scope", () => {
+  it("returns character_user memories regardless of their source conversation", async () => {
+    const repository = new InMemoryMemoryRepository();
+    await seedMemory(repository, {
+      id: "from-other-conversation",
+      content: "用户喜欢喝咖啡",
+      conversationId: OTHER_CONVERSATION_ID,
+    });
+    await seedMemory(repository, {
+      id: "from-current-conversation",
+      content: "用户喜欢喝茶",
+      conversationId: CONVERSATION_ID,
+    });
+    await seedMemory(repository, { id: "without-conversation", content: "用户住在北京" });
+
+    const memories = await createRetriever(repository, { maxResults: 5 }).retrieve({
+      userId: USER_ID,
+      characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
+      query: "用户",
+    });
+
+    expect(memories.map((memory) => memory.id).sort()).toEqual([
+      "from-current-conversation",
+      "from-other-conversation",
+      "without-conversation",
+    ]);
+  });
+
+  it("returns conversation summaries only for the current conversation", async () => {
+    const repository = new InMemoryMemoryRepository();
+    await seedMemory(repository, {
+      id: "current-summary",
+      content: "用户最近在准备咖啡考试",
+      kind: "summary",
+      scope: "conversation",
+      conversationId: CONVERSATION_ID,
+      importance: 6,
+    });
+    await seedMemory(repository, {
+      id: "other-summary",
+      content: "用户最近在准备咖啡考试",
+      kind: "summary",
+      scope: "conversation",
+      conversationId: OTHER_CONVERSATION_ID,
+      importance: 6,
+    });
+    await seedMemory(repository, {
+      id: "global-memory",
+      content: "用户最近在准备咖啡考试",
+      scope: "user_global",
+      importance: 6,
+    });
+    await seedMemory(repository, {
+      id: "character-memory",
+      content: "用户最近在准备咖啡考试",
+      kind: "preference",
+      importance: 6,
+    });
+
+    const memories = await createRetriever(repository, { maxResults: 10 }).retrieve({
+      userId: USER_ID,
+      characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
+      query: "咖啡考试",
+    });
+
+    expect(memories.map((memory) => memory.id).sort()).toEqual([
+      "character-memory",
+      "current-summary",
+      "global-memory",
+    ]);
+  });
+
+  it("never returns a secret conversation summary of the current conversation", async () => {
+    const repository = new InMemoryMemoryRepository();
+    await seedMemory(repository, {
+      id: "secret-summary",
+      content: "用户最近在准备咖啡考试",
+      kind: "summary",
+      scope: "conversation",
+      conversationId: CONVERSATION_ID,
+      sensitivity: "secret",
+    });
+    await seedMemory(repository, {
+      id: "public-summary",
+      content: "用户最近在准备咖啡考试",
+      kind: "summary",
+      scope: "conversation",
+      conversationId: CONVERSATION_ID,
+    });
+
+    const memories = await createRetriever(repository, { maxResults: 10 }).retrieve({
+      userId: USER_ID,
+      characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
+      query: "咖啡考试",
+    });
+
+    expect(memories.map((memory) => memory.id)).toEqual(["public-summary"]);
+  });
+
+  it("keeps other users and characters isolated", async () => {
+    const repository = new InMemoryMemoryRepository();
+    await seedMemory(repository, { id: "own", content: "用户喜欢喝咖啡" });
+    await seedMemory(repository, {
+      id: "other-user",
+      content: "用户喜欢喝咖啡",
+      userId: "user-2",
+    });
+    await seedMemory(repository, {
+      id: "other-character",
+      content: "用户喜欢喝咖啡",
+      characterId: "character-2",
+    });
+    await seedMemory(repository, {
+      id: "other-conversation-summary",
+      content: "用户喜欢喝咖啡",
+      kind: "summary",
+      scope: "conversation",
+      conversationId: OTHER_CONVERSATION_ID,
+    });
+
+    const memories = await createRetriever(repository, { maxResults: 10 }).retrieve({
+      userId: USER_ID,
+      characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
+      query: "咖啡",
+    });
+
+    expect(memories.map((memory) => memory.id)).toEqual(["own"]);
   });
 });

@@ -7,13 +7,13 @@ import type {
 } from "@secho/core";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { resolveTestDatabaseUrl } from "../../../test/database-safety.ts";
 import { createDatabase } from "./client.ts";
 import type { Database } from "./client.ts";
 import { createRepositories } from "./repositories.ts";
 import { telegramBotSettings, users } from "./schema/index.ts";
 
-const databaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-if (!databaseUrl) throw new Error("集成测试需要 TEST_DATABASE_URL 指向真实 Postgres");
+const databaseUrl = resolveTestDatabaseUrl(process.env);
 
 let db: Database;
 let pool: Pool;

@@ -15,6 +15,7 @@ export interface LlmSettingsRuntimeInput {
   settings: LlmProviderSettingsRepository;
   ids: IdGenerator;
   clock: Clock;
+  allowPrivateBaseUrls: boolean;
 }
 
 export function createLlmSettingsRuntime(input: LlmSettingsRuntimeInput): LlmSettingsService {
@@ -46,5 +47,6 @@ export function createLlmSettingsRuntime(input: LlmSettingsRuntimeInput): LlmSet
       model: input.llm.model,
       hasApiKey: input.llm.apiKey !== null,
     },
+    allowPrivateBaseUrls: input.allowPrivateBaseUrls,
   });
 }

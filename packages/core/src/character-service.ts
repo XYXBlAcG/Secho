@@ -19,11 +19,13 @@ import type {
   CharacterRepository,
   Clock,
   IdGenerator,
+  LoreEntryRepository,
   UserCharacterAddressRepository,
 } from "./ports.ts";
 
 export interface CharacterServiceDependencies {
   characters: CharacterRepository;
+  lore: LoreEntryRepository;
   addresses: UserCharacterAddressRepository;
   ids: IdGenerator;
   clock: Clock;
@@ -92,11 +94,18 @@ export class CharacterService {
     const character = await this.deps.characters.findById(characterId);
     if (!character || character.ownerId !== ownerId)
       throw new ChatServiceError("character_not_found", "角色不存在");
+    const sourceVersion = character.currentVersion;
+    const sourceLore = await this.deps.lore.listByCharacterVersion(sourceVersion.id);
     const record = await this.deps.characters.addVersion({
       characterId,
       versionId: this.deps.ids.next(),
       core: input.core,
       attributeWeights: input.attributeWeights,
+      sourceCard: structuredClone(sourceVersion.sourceCard),
+      loreEntries: structuredClone(sourceLore).map((entry) => ({
+        ...entry,
+        id: this.deps.ids.next(),
+      })),
       createdBy: ownerId,
       createdAt: this.deps.clock.now(),
     });

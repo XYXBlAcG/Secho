@@ -1,20 +1,13 @@
-import type {
-  AttributeDefinition,
-  AttributePlan,
-  AttributeWeights,
-  CharacterCore,
-  LlmProvider,
-  PromptPlan,
-} from "@secho/contracts";
+import type { AttributeDefinition, AttributePlan, LlmProvider, PromptPlan } from "@secho/contracts";
 import type {
   CharacterRecord,
   CharacterVersion,
+  CharacterVersionSnapshot,
   Conversation,
   ConversationMode,
   ConversationWithLastMessage,
   LlmProviderSettingsRecord,
   LoreEntry,
-  LoreEntryDraft,
   Memory,
   MemoryDraft,
   Message,
@@ -31,24 +24,18 @@ import type {
   UserCharacterAddress,
 } from "./entities.ts";
 
-export interface CreateCharacterRecord {
+export interface CreateCharacterRecord extends CharacterVersionSnapshot {
   id: string;
   ownerId: string;
   name: string;
   nickname: string | null;
   versionId: string;
-  core: CharacterCore;
-  attributeWeights: AttributeWeights;
-  sourceCard: Record<string, unknown>;
-  loreEntries: LoreEntryDraft[];
   createdAt: Date;
 }
 
-export interface AddCharacterVersionRecord {
+export interface AddCharacterVersionRecord extends CharacterVersionSnapshot {
   characterId: string;
   versionId: string;
-  core: CharacterCore;
-  attributeWeights: AttributeWeights;
   createdBy: string;
   createdAt: Date;
 }
@@ -112,6 +99,7 @@ export interface MemoryQuery {
   characterId: string;
   statuses?: ReadonlyArray<Memory["status"]>;
   kinds?: ReadonlyArray<Memory["kind"]>;
+  visibleInConversationId?: string;
   limit?: number;
 }
 
@@ -123,6 +111,7 @@ export interface RelationshipRepository {
 export interface TraitRepository {
   appendEvidence(evidence: TraitEvidence): Promise<void>;
   appendUpdates(updates: TraitUpdate[]): Promise<void>;
+  aggregateDeltas(userId: string, characterId: string): Promise<Record<string, number>>;
   listEvidence(userId: string, characterId: string, limit: number): Promise<TraitEvidence[]>;
   listUpdates(userId: string, characterId: string, limit: number): Promise<TraitUpdate[]>;
   findUpdate(updateId: string): Promise<TraitUpdate | null>;
@@ -144,22 +133,20 @@ export interface TraitAdaptationProjector {
   offsets(userId: string, characterId: string): Promise<Record<string, number>>;
 }
 
+export interface MemoryUpdatePatch {
+  content?: string;
+  importance?: number;
+  status?: Memory["status"];
+  dedupeKey?: string;
+  embedding?: number[] | null;
+}
+
 export interface MemoryRepository {
   insert(memory: MemoryDraft): Promise<Memory>;
   findById(memoryId: string): Promise<Memory | null>;
   findByDedupeKey(userId: string, characterId: string, dedupeKey: string): Promise<Memory | null>;
   list(query: MemoryQuery): Promise<Memory[]>;
-  update(
-    memoryId: string,
-    patch: {
-      content?: string;
-      importance?: number;
-      status?: Memory["status"];
-      dedupeKey?: string;
-      embedding?: number[] | null;
-    },
-    updatedAt: Date,
-  ): Promise<Memory>;
+  update(memoryId: string, patch: MemoryUpdatePatch, updatedAt: Date): Promise<Memory>;
   touchAccessed(memoryIds: string[], at: Date): Promise<void>;
 }
 
@@ -182,6 +169,7 @@ export interface EmbeddingProvider {
 export interface MemoryRetrievalInput {
   userId: string;
   characterId: string;
+  conversationId: string;
   query: string;
   limit?: number;
   relationshipFit?: number;

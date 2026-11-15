@@ -38,6 +38,7 @@ export function createMemoryRetriever(deps: MemoryRetrieverDependencies): Memory
         userId: input.userId,
         characterId: input.characterId,
         statuses: ["active"],
+        visibleInConversationId: input.conversationId,
         limit: CANDIDATE_LIMIT,
       });
       const eligible = memories.filter((memory) => memory.sensitivity !== "secret");

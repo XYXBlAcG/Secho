@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { curatedAttributes } from "@secho/attributes";
+import type { LlmProvider, LlmRequest, LlmTextResult, LlmUsage } from "@secho/contracts";
 import type { EmbeddingProvider, Memory, Message } from "@secho/core";
-import { buildDedupeKey } from "./dedupe.ts";
+import { buildMemoryDedupeKey } from "@secho/core";
 import { MEMORY_EXTRACTION_PROMPT_VERSION, MemoryExtractionService } from "./extraction.ts";
 import type { MemoryExtractionResult } from "./extraction.ts";
 import {
@@ -18,6 +19,13 @@ const CHARACTER_ID = "character-1";
 const CONVERSATION_ID = "conversation-1";
 const NOW = new Date("2026-02-15T00:00:00.000Z");
 
+const DEFAULT_USAGE: LlmUsage = {
+  inputTokens: 10,
+  outputTokens: 5,
+  totalTokens: 15,
+  latencyMs: 5,
+};
+
 interface Fixture {
   memory: InMemoryMemoryRepository;
   conversations: InMemoryConversationRepository;
@@ -32,9 +40,30 @@ function createFixture(): Fixture {
   };
 }
 
+class ScriptedLlmProvider implements LlmProvider {
+  readonly requests: LlmRequest[] = [];
+  private readonly script: Array<string | Error>;
+
+  constructor(script: Array<string | Error>) {
+    this.script = [...script];
+  }
+
+  async generateText(request: LlmRequest): Promise<LlmTextResult> {
+    this.requests.push(request);
+    const next = this.script.shift();
+    if (next === undefined) throw new Error("测试脚本已耗尽");
+    if (next instanceof Error) throw next;
+    return { text: next, usage: DEFAULT_USAGE };
+  }
+
+  async generateObject(): Promise<never> {
+    throw new Error("ScriptedLlmProvider 不支持 generateObject");
+  }
+}
+
 function createService(
   fixture: Fixture,
-  llm: StubLlmProvider,
+  llm: LlmProvider,
   embeddingProvider: EmbeddingProvider | null = null,
 ): MemoryExtractionService {
   return new MemoryExtractionService({
@@ -101,7 +130,7 @@ async function seedMemory(fixture: Fixture, content: string): Promise<Memory> {
     sensitivity: "normal",
     sourceMessageIds: [],
     extractorVersion: "m2-v1",
-    dedupeKey: buildDedupeKey(content),
+    dedupeKey: buildMemoryDedupeKey(content),
     embedding: null,
     createdAt: NOW,
     updatedAt: NOW,
@@ -110,6 +139,34 @@ async function seedMemory(fixture: Fixture, content: string): Promise<Memory> {
 
 function extractionResponse(memories: unknown[], extra: Record<string, unknown> = {}): string {
   return JSON.stringify({ memories, ...extra });
+}
+
+function memoryCandidate(content: string) {
+  return {
+    kind: "fact",
+    content,
+    importance: 5,
+    confidence: 0.8,
+    sensitivity: "normal",
+  };
+}
+
+function requestWindowIds(request: LlmRequest | undefined): string[] {
+  const content = request?.messages[0]?.content ?? "";
+  const match = content.match(/窗口消息 ID：(.+)$/);
+  return match?.[1]?.split(", ") ?? [];
+}
+
+function requestContext(request: LlmRequest | undefined): string {
+  const content = request?.messages[0]?.content ?? "";
+  const markerIndex = content.indexOf("待抽取窗口：");
+  return markerIndex < 0 ? "" : content.slice(0, markerIndex);
+}
+
+function requestWindow(request: LlmRequest | undefined): string {
+  const content = request?.messages[0]?.content ?? "";
+  const markerIndex = content.indexOf("待抽取窗口：");
+  return markerIndex < 0 ? "" : content.slice(markerIndex);
 }
 
 async function extract(service: MemoryExtractionService): Promise<MemoryExtractionResult> {
@@ -189,14 +246,14 @@ describe("MemoryExtractionService.extract", () => {
       extractorVersion: MEMORY_EXTRACTION_PROMPT_VERSION,
       embedding: null,
     });
-    expect(fixture.memory.items[0]?.dedupeKey).toBe(buildDedupeKey("用户喜欢在晚上喝咖啡"));
+    expect(fixture.memory.items[0]?.dedupeKey).toBe(buildMemoryDedupeKey("用户喜欢在晚上喝咖啡"));
     expect(llm.requests).toHaveLength(1);
     const request = llm.requests[0];
     expect(request?.system).toContain("不要记住");
     expect(request?.system).toContain('"memories"');
     expect(request?.messages[0]?.content).toContain("用户：");
     expect(request?.messages[0]?.content).toContain("角色：");
-    expect(request?.messages[0]?.content).toContain("message-6");
+    expect(requestWindowIds(request)).toEqual(messageIds);
   });
 
   it("skips candidates already stored for the same user and character", async () => {
@@ -259,26 +316,138 @@ describe("MemoryExtractionService.extract", () => {
     expect(fixture.memory.items).toHaveLength(1);
   });
 
-  it("advances the cursor even when nothing is extracted and only reads the latest window", async () => {
+  it("processes the earliest backlog batch first and keeps consuming until fewer than six remain", async () => {
     const fixture = createFixture();
-    await seedConversation(fixture, 16);
-    const llm = new StubLlmProvider(extractionResponse([]));
+    const messageIds = await seedConversation(fixture, 20);
+    const llm = new ScriptedLlmProvider([extractionResponse([]), extractionResponse([])]);
 
     const result = await extract(createService(fixture, llm));
 
     expect(result).toEqual({
       status: "extracted",
-      messageCount: 16,
+      messageCount: 20,
       inserted: 0,
       duplicates: 0,
       relationshipSignals: {},
       traitSignals: [],
     });
-    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-16");
-    const prompt = llm.requests[0]?.messages[0]?.content ?? "";
-    expect(prompt).toContain("第3条消息");
-    expect(prompt).toContain("第16条消息");
-    expect(prompt).not.toContain("第1条消息");
+    expect(llm.requests).toHaveLength(2);
+    expect(requestWindowIds(llm.requests[0])).toEqual(messageIds.slice(0, 12));
+    expect(requestContext(llm.requests[0])).toBe("");
+    expect(requestWindowIds(llm.requests[1])).toEqual(messageIds.slice(12));
+    expect(requestContext(llm.requests[1])).toContain("第11条消息");
+    expect(requestContext(llm.requests[1])).toContain("第12条消息");
+    expect(requestWindow(llm.requests[1])).not.toContain("第11条消息");
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-20");
+  });
+
+  it("resumes from the stored cursor after a restart", async () => {
+    const fixture = createFixture();
+    const messageIds = await seedConversation(fixture, 20);
+    await fixture.conversations.setMemoryCursor(CONVERSATION_ID, "message-12");
+    const llm = new StubLlmProvider(extractionResponse([]));
+
+    const result = await extract(createService(fixture, llm));
+
+    expect(result).toMatchObject({ status: "extracted", messageCount: 8 });
+    expect(llm.requests).toHaveLength(1);
+    expect(requestWindowIds(llm.requests[0])).toEqual(messageIds.slice(12));
+    expect(requestContext(llm.requests[0])).toContain("第11条消息");
+    expect(requestContext(llm.requests[0])).toContain("第12条消息");
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-20");
+  });
+
+  it("consumes at most five batches per run and leaves the rest to the next run", async () => {
+    const fixture = createFixture();
+    await seedConversation(fixture, 70);
+    const firstLlm = new ScriptedLlmProvider(
+      Array.from({ length: 5 }, () => extractionResponse([])),
+    );
+
+    const first = await extract(createService(fixture, firstLlm));
+
+    expect(firstLlm.requests).toHaveLength(5);
+    expect(first).toMatchObject({ status: "extracted", messageCount: 60 });
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-60");
+
+    const secondLlm = new ScriptedLlmProvider([extractionResponse([])]);
+    const second = await extract(createService(fixture, secondLlm));
+
+    expect(secondLlm.requests).toHaveLength(1);
+    expect(second).toMatchObject({ status: "extracted", messageCount: 10 });
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-70");
+  });
+
+  it("starts from the first unprocessed position when the cursor is not on the active path", async () => {
+    const fixture = createFixture();
+    const messageIds = await seedConversation(fixture, 6);
+    await fixture.conversations.setMemoryCursor(CONVERSATION_ID, "message-not-on-path");
+    const llm = new StubLlmProvider(extractionResponse([]));
+
+    await extract(createService(fixture, llm));
+
+    expect(requestWindowIds(llm.requests[0])).toEqual(messageIds);
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-6");
+  });
+
+  it("keeps the cursor at the last committed batch when a later batch fails", async () => {
+    const fixture = createFixture();
+    const messageIds = await seedConversation(fixture, 20);
+    const failing = new ScriptedLlmProvider([
+      extractionResponse([memoryCandidate("用户住在北京")]),
+      new Error("提供商不可用"),
+    ]);
+
+    await expect(extract(createService(fixture, failing))).rejects.toThrow("提供商不可用");
+
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-12");
+    expect(fixture.memory.items.map((memory) => memory.content)).toEqual(["用户住在北京"]);
+
+    const retry = new ScriptedLlmProvider([extractionResponse([])]);
+    await extract(createService(fixture, retry));
+
+    expect(requestWindowIds(retry.requests[0])).toEqual(messageIds.slice(12));
+    expect(fixture.conversations.items[0]?.memoryCursorMessageId).toBe("message-20");
+  });
+
+  it("aggregates relationship and trait signals across batches", async () => {
+    const fixture = createFixture();
+    await seedConversation(fixture, 20);
+    const firstSignals = {
+      relationshipSignals: { familiarity: 2, trust: 1 },
+      traitSignals: [
+        {
+          attributeId: "tsundere",
+          direction: 1,
+          strength: 5,
+          kind: "explicit_preference",
+          confidence: 0.8,
+          note: "第一批证据",
+        },
+      ],
+    };
+    const secondSignals = {
+      relationshipSignals: { familiarity: 3, affinity: 9, tension: -1 },
+      traitSignals: [
+        {
+          attributeId: "gentle",
+          direction: 1,
+          strength: 3,
+          kind: "praise",
+          confidence: 0.7,
+          note: "第二批证据",
+        },
+      ],
+    };
+    const llm = new ScriptedLlmProvider([
+      extractionResponse([], firstSignals),
+      extractionResponse([], secondSignals),
+    ]);
+
+    const result = await extract(createService(fixture, llm));
+
+    expect(result.relationshipSignals).toEqual({ familiarity: 5, trust: 1, tension: -1 });
+    expect(result.traitSignals.map((signal) => signal.note)).toEqual(["第一批证据", "第二批证据"]);
   });
 
   it("embeds all inserted contents in a single provider call", async () => {

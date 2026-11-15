@@ -1,21 +1,5 @@
+import { buildMemoryDedupeKey } from "@secho/core";
 import { tokenizeForRelevance } from "./scoring.ts";
-
-const WHITESPACE_PATTERN = /\s+/g;
-const EDGE_PUNCTUATION_PATTERN = /^[\p{P}\p{S}\s]+|[\p{P}\p{S}\s]+$/gu;
-const DEDUPE_KEY_LIMIT = 500;
-
-export function normalizeMemoryContent(content: string): string {
-  return content
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(WHITESPACE_PATTERN, " ")
-    .replace(EDGE_PUNCTUATION_PATTERN, "")
-    .trim();
-}
-
-export function buildDedupeKey(content: string): string {
-  return normalizeMemoryContent(content).slice(0, DEDUPE_KEY_LIMIT);
-}
 
 export function jaccardSimilarity(left: string, right: string): number {
   const leftTokens = new Set(tokenizeForRelevance(left));
@@ -31,6 +15,6 @@ export function isLikelyDuplicate(
   candidateContent: string,
   threshold = 0.85,
 ): boolean {
-  if (buildDedupeKey(existingContent) === buildDedupeKey(candidateContent)) return true;
+  if (buildMemoryDedupeKey(existingContent) === buildMemoryDedupeKey(candidateContent)) return true;
   return jaccardSimilarity(existingContent, candidateContent) >= threshold;
 }

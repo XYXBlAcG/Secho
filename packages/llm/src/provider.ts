@@ -23,6 +23,10 @@ function withRequestHeaders(
   };
 }
 
+function withoutRedirects(fetchImpl: typeof fetch): typeof fetch {
+  return async (input, init) => fetchImpl(input, { ...init, redirect: "error" });
+}
+
 export function createLlmProvider(config: LlmConfig, sessionKey?: string): LlmProvider {
   if (config.provider === "fake") return new FakeLlmProvider();
   const baseUrl =
@@ -36,10 +40,12 @@ export function createLlmProvider(config: LlmConfig, sessionKey?: string): LlmPr
       apiKey,
       model: config.model,
       timeoutMs: config.timeoutMs,
-      fetch: withRequestHeaders(globalThis.fetch, {
-        "x-opencode-session": opencodeSessionId(sessionKey ?? "server-default"),
-        "User-Agent": "secho/0.1",
-      }),
+      fetch: withoutRedirects(
+        withRequestHeaders(globalThis.fetch, {
+          "x-opencode-session": opencodeSessionId(sessionKey ?? "server-default"),
+          "User-Agent": "secho/0.1",
+        }),
+      ),
     });
   }
   return new OpenAICompatibleProvider({
@@ -47,5 +53,6 @@ export function createLlmProvider(config: LlmConfig, sessionKey?: string): LlmPr
     apiKey,
     model: config.model,
     timeoutMs: config.timeoutMs,
+    fetch: withoutRedirects(globalThis.fetch),
   });
 }

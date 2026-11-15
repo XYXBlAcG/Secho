@@ -55,15 +55,26 @@ async function streamReply(
   raw.flushHeaders();
   raw.socket?.setNoDelay(true);
   const controller = new AbortController();
-  const onClose = () => {
-    if (!raw.writableEnded) controller.abort();
+  let streaming = true;
+  let heartbeat: ReturnType<typeof setInterval> | null = null;
+  const stopHeartbeat = () => {
+    if (heartbeat === null) return;
+    clearInterval(heartbeat);
+    heartbeat = null;
   };
-  request.raw.once("close", onClose);
-  const heartbeat = setInterval(() => {
-    if (!raw.writableEnded) raw.write(": ping\n\n");
+  const onClose = () => {
+    if (!streaming || raw.writableFinished) return;
+    request.log.info("chat stream closed before completion, aborting generation");
+    controller.abort();
+    stopHeartbeat();
+  };
+  raw.once("close", onClose);
+  heartbeat = setInterval(() => {
+    if (!raw.destroyed && !raw.writableEnded) raw.write(": ping\n\n");
   }, HEARTBEAT_INTERVAL_MS);
   const write = (event: ChatStreamEvent) => {
-    if (!raw.writableEnded) raw.write(encodeChatStreamEvent(event));
+    if (raw.destroyed || raw.writableEnded) return;
+    raw.write(encodeChatStreamEvent(event));
   };
   try {
     for await (const event of createEvents(controller.signal)) {
@@ -80,9 +91,10 @@ async function streamReply(
       }
     }
   } finally {
-    clearInterval(heartbeat);
-    request.raw.off("close", onClose);
-    if (!raw.writableEnded) raw.end();
+    streaming = false;
+    stopHeartbeat();
+    raw.off("close", onClose);
+    if (!raw.destroyed && !raw.writableEnded) raw.end();
   }
 }
 

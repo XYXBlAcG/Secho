@@ -17,7 +17,6 @@ import type {
 } from "./ports.ts";
 
 const OFFSET_LIMIT = 25;
-const OFFSET_LOOKBACK = 500;
 const TIMELINE_LIMIT = 100;
 
 const STEP_LIMITS: Record<TraitSignalKind, number> = {
@@ -358,27 +357,16 @@ export class PersonaEvolutionService implements TraitAdaptationProjector {
   }
 
   private async projectOffsets(character: CharacterRecord): Promise<Record<string, number>> {
-    const updates = await this.deps.traits.listUpdates(
-      character.ownerId,
-      character.id,
-      OFFSET_LOOKBACK,
-    );
-    const sums = new Map<string, number>();
-    for (const update of updates) {
-      sums.set(
-        update.attributeId,
-        (sums.get(update.attributeId) ?? 0) + (update.afterWeight - update.beforeWeight),
-      );
-    }
+    const deltas = await this.deps.traits.aggregateDeltas(character.ownerId, character.id);
     const weights = character.currentVersion.attributeWeights;
-    const attributeIds = new Set(sums.keys());
+    const attributeIds = new Set(Object.keys(deltas));
     for (const [attributeId, setting] of Object.entries(weights)) {
       if (setting.locked) attributeIds.add(attributeId);
     }
     const offsets: Record<string, number> = {};
     for (const attributeId of [...attributeIds].sort()) {
       offsets[attributeId] =
-        weights[attributeId]?.locked === true ? 0 : clampOffset(sums.get(attributeId) ?? 0);
+        weights[attributeId]?.locked === true ? 0 : clampOffset(deltas[attributeId] ?? 0);
     }
     return offsets;
   }

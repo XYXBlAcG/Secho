@@ -8,6 +8,7 @@ export * from "./entities.ts";
 export * from "./errors.ts";
 export * from "./llm-settings-service.ts";
 export * from "./lorebook.ts";
+export * from "./memory-dedupe.ts";
 export * from "./memory-service.ts";
 export * from "./ids.ts";
 export * from "./relationship-state.ts";

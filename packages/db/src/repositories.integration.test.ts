@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { compilePrompt } from "@secho/contracts";
 import type { CharacterCore, PromptPlan } from "@secho/contracts";
+import { CharacterService, parseCharacterCard } from "@secho/core";
 import type {
   CharacterRecord,
   Conversation,
@@ -20,6 +21,7 @@ import type {
 import { asc, eq } from "drizzle-orm";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { resolveTestDatabaseUrl } from "../../../test/database-safety.ts";
 import { createDatabase } from "./client.ts";
 import type { Database } from "./client.ts";
 import { createRepositories } from "./repositories.ts";
@@ -27,6 +29,7 @@ import {
   characterVersions,
   characters,
   conversations,
+  loreEntries,
   memories,
   outbox,
   relationshipStates,
@@ -37,8 +40,7 @@ import {
 } from "./schema/index.ts";
 import { createUnitOfWork } from "./unit-of-work.ts";
 
-const databaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-if (!databaseUrl) throw new Error("集成测试需要 TEST_DATABASE_URL 指向真实 Postgres");
+const databaseUrl = resolveTestDatabaseUrl(process.env);
 
 const core: CharacterCore = {
   description: "安静的女仆，记得用户说过的话。",
@@ -1033,6 +1035,71 @@ describe("memory repository", () => {
       repositories.memory.findByDedupeKey(otherOwnerId, otherCharacter.id, "fact:city"),
     ).resolves.toEqual(third);
   });
+
+  it("filters conversation-scoped memories by the visible conversation only", async () => {
+    const ownerId = await createUser("memory-visibility");
+    const character = await createCharacter(ownerId);
+    const currentConversation = await createConversation(ownerId, character);
+    const otherConversation = await createConversation(ownerId, character);
+    const characterMemory = await repositories.memory.insert(
+      buildMemoryDraft({
+        userId: ownerId,
+        characterId: character.id,
+        dedupeKey: "fact:city",
+        conversationId: otherConversation.id,
+        updatedAt: new Date("2026-11-02T00:00:00.000Z"),
+      }),
+    );
+    const globalMemory = await repositories.memory.insert(
+      buildMemoryDraft({
+        userId: ownerId,
+        characterId: character.id,
+        dedupeKey: "fact:job",
+        scope: "user_global",
+        updatedAt: new Date("2026-11-03T00:00:00.000Z"),
+      }),
+    );
+    const currentSummary = await repositories.memory.insert(
+      buildMemoryDraft({
+        userId: ownerId,
+        characterId: character.id,
+        dedupeKey: `summary:${currentConversation.id}`,
+        scope: "conversation",
+        kind: "summary",
+        conversationId: currentConversation.id,
+        updatedAt: new Date("2026-11-04T00:00:00.000Z"),
+      }),
+    );
+    const otherSummary = await repositories.memory.insert(
+      buildMemoryDraft({
+        userId: ownerId,
+        characterId: character.id,
+        dedupeKey: `summary:${otherConversation.id}`,
+        scope: "conversation",
+        kind: "summary",
+        conversationId: otherConversation.id,
+        updatedAt: new Date("2026-11-05T00:00:00.000Z"),
+      }),
+    );
+
+    await expect(
+      repositories.memory.list({
+        userId: ownerId,
+        characterId: character.id,
+        visibleInConversationId: currentConversation.id,
+      }),
+    ).resolves.toEqual([currentSummary, globalMemory, characterMemory]);
+    await expect(
+      repositories.memory.list({ userId: ownerId, characterId: character.id }),
+    ).resolves.toEqual([otherSummary, currentSummary, globalMemory, characterMemory]);
+    await expect(
+      repositories.memory.list({
+        userId: ownerId,
+        characterId: character.id,
+        visibleInConversationId: otherConversation.id,
+      }),
+    ).resolves.toEqual([otherSummary, globalMemory, characterMemory]);
+  });
 });
 
 describe("outbox repository", () => {
@@ -1444,5 +1511,143 @@ describe("trait repository", () => {
     await expect(repositories.traits.listUpdates(ownerId, otherCharacter.id, 10)).resolves.toEqual(
       [],
     );
+  });
+});
+
+const snapshotCard = {
+  spec: "chara_card_v2",
+  spec_version: "2.0",
+  data: {
+    name: "沈见微",
+    description: core.description,
+    personality: core.personality,
+    scenario: core.scenario,
+    first_mes: core.firstMessage,
+    mes_example: core.exampleDialogue,
+    tags: ["傲娇"],
+    extensions: { source: "audit-r07" },
+    character_book: {
+      entries: [
+        {
+          keys: ["书店"],
+          content: "书店在旧城区。",
+          insertion_order: 1,
+          position: "before_char",
+          name: "书店",
+        },
+        {
+          keys: [],
+          content: "旧城区常年下雨。",
+          constant: true,
+          name: "天气",
+        },
+      ],
+    },
+  },
+};
+
+describe("character version snapshot", () => {
+  it("persists the inherited source card and lore entries for a new version", async () => {
+    const ownerId = await createUser("snapshot-owner");
+    const characterId = newId();
+    const firstVersionId = newId();
+    const parsed = parseCharacterCard(snapshotCard);
+    const character = await repositories.characters.createWithVersion({
+      id: characterId,
+      ownerId,
+      name: parsed.name,
+      nickname: parsed.nickname,
+      versionId: firstVersionId,
+      core: parsed.core,
+      attributeWeights: {},
+      sourceCard: parsed.sourceCard,
+      loreEntries: parsed.loreEntries.map((entry) => ({ ...entry, id: newId() })),
+      createdAt: baseTime,
+    });
+    const firstLore = await repositories.lore.listByCharacterVersion(firstVersionId);
+    expect(firstLore).toHaveLength(2);
+
+    const secondVersionId = newId();
+    const secondCore: CharacterCore = { ...parsed.core, description: "会在打烊后留一盏灯。" };
+    const createdAt = new Date(baseTime.getTime() + 1000);
+    const record = await repositories.characters.addVersion({
+      characterId,
+      versionId: secondVersionId,
+      core: secondCore,
+      attributeWeights: { tsundere: { weight: 85, locked: false } },
+      sourceCard: character.currentVersion.sourceCard,
+      loreEntries: firstLore.map((entry) => ({ ...entry, id: newId() })),
+      createdBy: ownerId,
+      createdAt,
+    });
+
+    expect(record.currentVersion).toEqual({
+      id: secondVersionId,
+      characterId,
+      version: 2,
+      core: secondCore,
+      attributeWeights: { tsundere: { weight: 85, locked: false } },
+      sourceCard: parsed.sourceCard,
+      createdAt,
+    });
+    const versionRows = await db
+      .select()
+      .from(characterVersions)
+      .where(eq(characterVersions.characterId, characterId))
+      .orderBy(asc(characterVersions.version));
+    expect(versionRows.map((row) => row.version)).toEqual([1, 2]);
+    expect(versionRows[1]?.sourceCard).toEqual(parsed.sourceCard);
+
+    const secondLore = await repositories.lore.listByCharacterVersion(secondVersionId);
+    expect(secondLore).toHaveLength(2);
+    expect(secondLore.map((entry) => entry.characterVersionId)).toEqual([
+      secondVersionId,
+      secondVersionId,
+    ]);
+    expect(secondLore.map((entry) => entry.name)).toEqual(["天气", "书店"]);
+    expect(secondLore[1]).toMatchObject({ keys: ["书店"], content: "书店在旧城区。" });
+    expect(secondLore.map((entry) => entry.id)).not.toEqual(firstLore.map((entry) => entry.id));
+    await expect(repositories.lore.listByCharacterVersion(firstVersionId)).resolves.toEqual(
+      firstLore,
+    );
+  });
+
+  it("keeps the world book and extensions across import, version save and export", async () => {
+    const ownerId = await createUser("card-snapshot-owner");
+    const charactersService = new CharacterService({
+      characters: repositories.characters,
+      lore: repositories.lore,
+      addresses: repositories.addresses,
+      ids: { next: () => newId() },
+      clock: { now: () => new Date("2026-11-15T09:00:00.000Z") },
+    });
+    const parsed = parseCharacterCard(snapshotCard);
+    const imported = await charactersService.importCard(ownerId, parsed);
+    const editedCore: CharacterCore = { ...parsed.core, description: "会在打烊后留一盏灯。" };
+    const updated = await charactersService.createVersion(ownerId, imported.id, {
+      core: editedCore,
+      attributeWeights: { tsundere: { weight: 85, locked: false } },
+    });
+
+    const exported = await charactersService.exportCard(ownerId, imported.id, "v2");
+    expect(exported.data.character_book).toEqual(snapshotCard.data.character_book);
+    expect(exported.data.extensions).toEqual(snapshotCard.data.extensions);
+    expect(exported.data.description).toBe(editedCore.description);
+
+    const rows = await db
+      .select()
+      .from(loreEntries)
+      .where(eq(loreEntries.characterVersionId, updated.currentVersion.id))
+      .orderBy(asc(loreEntries.insertionOrder));
+    expect(rows.map((row) => row.name)).toEqual(["天气", "书店"]);
+    expect(rows.map((row) => row.characterVersionId)).toEqual([
+      updated.currentVersion.id,
+      updated.currentVersion.id,
+    ]);
+    const firstVersionRows = await db
+      .select()
+      .from(loreEntries)
+      .where(eq(loreEntries.characterVersionId, imported.currentVersion.id));
+    expect(firstVersionRows).toHaveLength(2);
   });
 });

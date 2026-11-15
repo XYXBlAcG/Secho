@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppContext } from "../context.ts";
 import { parseBody, parseParams } from "../parsers.ts";
-import { authenticate } from "../session.ts";
+import { authenticate, requireAdmin } from "../session.ts";
 
 const telegramLinkParamsSchema = z.object({ id: z.uuid() });
 
@@ -11,12 +11,14 @@ export function registerTelegramRoutes(app: FastifyInstance, context: AppContext
   app.get("/api/settings/telegram", async (request, reply) => {
     const user = await authenticate(context, request, reply);
     if (!user) return reply;
+    await requireAdmin(context, user);
     return context.services.telegramSettings.get();
   });
 
   app.put("/api/settings/telegram", async (request, reply) => {
     const user = await authenticate(context, request, reply);
     if (!user) return reply;
+    await requireAdmin(context, user);
     const input = parseBody(request, saveTelegramSettingsInputSchema);
     return context.services.telegramSettings.save(input, user.id);
   });
@@ -24,6 +26,7 @@ export function registerTelegramRoutes(app: FastifyInstance, context: AppContext
   app.delete("/api/settings/telegram", async (request, reply) => {
     const user = await authenticate(context, request, reply);
     if (!user) return reply;
+    await requireAdmin(context, user);
     await context.services.telegramSettings.clear();
     return reply.code(204).send();
   });
