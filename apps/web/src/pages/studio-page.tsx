@@ -26,6 +26,7 @@ import {
   useCreateCharacterVersion,
   usePreviewPersona,
 } from "../lib/queries.ts";
+import { formatDateTime } from "../lib/time.ts";
 
 const SCENARIOS = [
   { id: "first_meet", label: "初见", text: "你好，初次见面。我叫林夕，今天刚搬到你隔壁。" },
@@ -36,17 +37,6 @@ const SCENARIOS = [
 type ScenarioId = (typeof SCENARIOS)[number]["id"];
 
 const EMPTY_WEIGHTS: AttributeWeights = {};
-
-const VERSION_TIME_FORMAT = new Intl.DateTimeFormat("zh-CN", {
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-function formatVersionTime(iso: string): string {
-  return VERSION_TIME_FORMAT.format(new Date(iso));
-}
 
 interface WeightDraft {
   versionId: string;
@@ -502,7 +492,7 @@ function StudioPage({ characterId }: { characterId: string }) {
                       v{version.version}
                     </span>
                     <span className="text-[11px] text-muted/60">
-                      {formatVersionTime(version.createdAt)}
+                      {formatDateTime(version.createdAt)}
                     </span>
                     {isCurrent ? (
                       <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[11px] text-accent">

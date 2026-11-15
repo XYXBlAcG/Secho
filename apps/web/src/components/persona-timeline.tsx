@@ -5,9 +5,9 @@ import {
   PERSONA_APPROVED_BY_LABELS,
   deltaTone,
   formatDelta,
-  formatRelationshipTime,
   sortTimeline,
 } from "../lib/relationship.ts";
+import { formatDateTime } from "../lib/time.ts";
 
 interface PersonaTimelineProps {
   entries: TraitTimelineEntryDto[];
@@ -93,7 +93,7 @@ export function PersonaTimeline({
               </div>
               <p className="mt-0.5 truncate text-[11px] text-muted">
                 {entry.reason} · {PERSONA_APPROVED_BY_LABELS[entry.approvedBy]} ·{" "}
-                {formatRelationshipTime(entry.createdAt)}
+                {formatDateTime(entry.createdAt)}
               </p>
             </li>
           ))}

@@ -5,6 +5,8 @@ import type {
   CharacterDto,
   ConversationDto,
   MemoryListDto,
+  ProfileReviewDto,
+  ProfileReviewListDto,
   RollbackPersonaInput,
   SaveCharacterAddressInput,
   UpdateCharacterVersionInput,
@@ -12,12 +14,14 @@ import type {
   UpdateRelationshipInput,
 } from "@secho/contracts";
 import {
+  acceptProfileReview,
   activateCharacterVersion,
   clearLlmSettings,
   createCharacter,
   createCharacterVersion,
   createConversation,
   deleteMemory,
+  dismissProfileReview,
   fetchAttributeCatalog,
   fetchCharacter,
   fetchCharacterAddress,
@@ -31,6 +35,7 @@ import {
   fetchMessageSnapshot,
   fetchMessages,
   fetchPersonaState,
+  fetchProfileReviews,
   fetchRelationship,
   importCharacterCard,
   previewPersona,
@@ -52,6 +57,7 @@ export const queryKeys = {
   characterAddress: (characterId: string) => ["characters", characterId, "address"] as const,
   characterVersions: (characterId: string) => ["characters", characterId, "versions"] as const,
   memories: (characterId: string) => ["characters", characterId, "memories"] as const,
+  profileReviews: (characterId: string) => ["characters", characterId, "profile-reviews"] as const,
   relationship: (characterId: string) => ["characters", characterId, "relationship"] as const,
   personaState: (characterId: string) => ["characters", characterId, "persona-state"] as const,
   personaPreview: (characterId: string, weightsKey: string, scenario: string) =>
@@ -146,6 +152,38 @@ export function useDeleteMemory(characterId: string) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.memories(characterId) });
     },
   });
+}
+
+export function useProfileReviews(characterId: string) {
+  return useQuery({
+    queryKey: queryKeys.profileReviews(characterId),
+    queryFn: () => fetchProfileReviews(characterId),
+  });
+}
+
+function useProfileReviewDecision(
+  characterId: string,
+  decide: (reviewId: string) => Promise<ProfileReviewDto>,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: decide,
+    onSuccess: (review) => {
+      queryClient.setQueryData<ProfileReviewListDto>(
+        queryKeys.profileReviews(characterId),
+        (current) => current?.filter((item) => item.id !== review.id),
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.profileReviews(characterId) });
+    },
+  });
+}
+
+export function useAcceptProfileReview(characterId: string) {
+  return useProfileReviewDecision(characterId, acceptProfileReview);
+}
+
+export function useDismissProfileReview(characterId: string) {
+  return useProfileReviewDecision(characterId, dismissProfileReview);
 }
 
 export function useRelationship(characterId: string) {

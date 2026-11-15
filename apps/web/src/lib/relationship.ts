@@ -82,17 +82,6 @@ export const DELTA_TONE_CLASS: Record<DeltaTone, string> = {
   flat: "text-muted/60",
 };
 
-const TIME_FORMAT = new Intl.DateTimeFormat("zh-CN", {
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-export function formatRelationshipTime(iso: string): string {
-  return TIME_FORMAT.format(new Date(iso));
-}
-
 export function sortTimeline(entries: TraitTimelineEntryDto[]): TraitTimelineEntryDto[] {
   return [...entries].sort(
     (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt),

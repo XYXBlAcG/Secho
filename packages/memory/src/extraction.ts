@@ -14,6 +14,7 @@ import type {
   Repositories,
   TraitSignal,
 } from "@secho/core";
+import { formatConversationTranscript } from "./consolidation.ts";
 import { buildDedupeKey, isLikelyDuplicate } from "./dedupe.ts";
 
 export const MEMORY_EXTRACTION_PROMPT_VERSION = "m2-v2";
@@ -96,12 +97,6 @@ interface ExtractionPayload {
   relationshipSignals: RelationshipSignals;
   traitSignals: TraitSignal[];
 }
-
-const SENDER_LABELS: Record<Message["senderType"], string> = {
-  user: "用户",
-  character: "角色",
-  system: "系统",
-};
 
 export interface MemoryExtractionInput {
   conversationId: string;
@@ -188,12 +183,6 @@ function parseExtractionPayload(text: string): ExtractionPayload {
   };
 }
 
-function formatTranscript(messages: Message[]): string {
-  return messages
-    .map((message) => `${SENDER_LABELS[message.senderType]}：${message.content}`)
-    .join("\n");
-}
-
 function buildExtractionRequest(input: {
   context: Message[];
   window: Message[];
@@ -201,8 +190,10 @@ function buildExtractionRequest(input: {
 }): LlmRequest {
   const sections: string[] = [];
   if (input.context.length > 0)
-    sections.push(`前文上下文（仅供理解，不抽取）：\n${formatTranscript(input.context)}`);
-  sections.push(`待抽取窗口：\n${formatTranscript(input.window)}`);
+    sections.push(
+      `前文上下文（仅供理解，不抽取）：\n${formatConversationTranscript(input.context)}`,
+    );
+  sections.push(`待抽取窗口：\n${formatConversationTranscript(input.window)}`);
   if (input.existing.length > 0)
     sections.push(
       `已有记忆（避免重复）：\n${input.existing

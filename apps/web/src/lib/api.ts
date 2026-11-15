@@ -16,6 +16,8 @@ import {
   personaEditResultSchema,
   personaStateSchema,
   previewPersonaResultSchema,
+  profileReviewListSchema,
+  profileReviewSchema,
   promptSnapshotDetailSchema,
   relationshipSchema,
   type AttributeCatalogDto,
@@ -40,6 +42,8 @@ import {
   type PersonaStateDto,
   type PreviewPersonaInput,
   type PreviewPersonaResult,
+  type ProfileReviewDto,
+  type ProfileReviewListDto,
   type PromptSnapshotDetailDto,
   type RelationshipDto,
   type RollbackPersonaInput,
@@ -307,6 +311,29 @@ export function updateMemory(memoryId: string, input: UpdateMemoryInput): Promis
 
 export async function deleteMemory(memoryId: string): Promise<void> {
   await requestNoContent(`/api/memories/${encodeURIComponent(memoryId)}`, { method: "DELETE" });
+}
+
+export function fetchProfileReviews(characterId: string): Promise<ProfileReviewListDto> {
+  return requestJson(
+    `/api/profile-reviews?characterId=${encodeURIComponent(characterId)}`,
+    profileReviewListSchema,
+  );
+}
+
+export function acceptProfileReview(reviewId: string): Promise<ProfileReviewDto> {
+  return requestJson(
+    `/api/profile-reviews/${encodeURIComponent(reviewId)}/accept`,
+    profileReviewSchema,
+    { method: "POST" },
+  );
+}
+
+export function dismissProfileReview(reviewId: string): Promise<ProfileReviewDto> {
+  return requestJson(
+    `/api/profile-reviews/${encodeURIComponent(reviewId)}/dismiss`,
+    profileReviewSchema,
+    { method: "POST" },
+  );
 }
 
 export function fetchRelationship(characterId: string): Promise<RelationshipDto> {

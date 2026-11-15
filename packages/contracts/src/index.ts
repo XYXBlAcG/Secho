@@ -8,6 +8,7 @@ export * from "./llm-settings.ts";
 export * from "./memory.ts";
 export * from "./messages.ts";
 export * from "./persona-edit.ts";
+export * from "./profile-review.ts";
 export * from "./prompt.ts";
 export * from "./relationship.ts";
 

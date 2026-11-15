@@ -20,6 +20,7 @@ import type { DbExecutor } from "./executor.ts";
 import { PostgresUserCharacterAddressRepository } from "./address-repository.ts";
 import { PostgresLlmProviderSettingsRepository } from "./llm-settings-repository.ts";
 import { PostgresLoreEntryRepository } from "./lore-repository.ts";
+import { PostgresProfileReviewRepository } from "./profile-review-repository.ts";
 import { PostgresMemoryRepository } from "./memory-repository.ts";
 import { PostgresOutboxRepository } from "./outbox-repository.ts";
 import { PostgresRelationshipRepository } from "./relationship-repository.ts";
@@ -476,6 +477,7 @@ export function createRepositories(executor: DbExecutor): Repositories {
     usage: new PostgresUsageRepository(executor),
     llmSettings: new PostgresLlmProviderSettingsRepository(executor),
     lore: new PostgresLoreEntryRepository(executor),
+    profileReviews: new PostgresProfileReviewRepository(executor),
     addresses: new PostgresUserCharacterAddressRepository(executor),
     memory: new PostgresMemoryRepository(executor),
     outbox: new PostgresOutboxRepository(executor),

@@ -9,6 +9,7 @@ import {
   PersonaEditService,
   PersonaEvolutionService,
   PersonaPreviewService,
+  ProfileReviewService,
   RelationshipService,
   createIdGenerator,
   createSystemClock,
@@ -49,6 +50,7 @@ export interface AppContext {
     memory: MemoryService;
     relationship: RelationshipService;
     personaEvolution: PersonaEvolutionService;
+    profileReviews: ProfileReviewService;
   };
   attributeCatalog: AttributeCatalogDto;
   ping: () => Promise<void>;
@@ -88,6 +90,11 @@ export function createAppContext(config: AppConfig): AppContext {
     clock,
   });
   const traitAdaptations = personaEvolution;
+  const profileReviews = new ProfileReviewService({
+    characters: repositories.characters,
+    profileReviews: repositories.profileReviews,
+    clock,
+  });
   const composer = new ChatPromptComposer();
   const embeddingProvider =
     config.embedding === null
@@ -167,6 +174,7 @@ export function createAppContext(config: AppConfig): AppContext {
       memory,
       relationship,
       personaEvolution,
+      profileReviews,
     },
     attributeCatalog: {
       definitions: curatedAttributes,

@@ -8,6 +8,7 @@ import { dispatchOutbox } from "./outbox-dispatcher.ts";
 const OUTBOX_QUEUE = "outbox.dispatch";
 const MEMORY_EXTRACT_QUEUE = "memory.extract.requested";
 const PERSONA_DECAY_QUEUE = "persona.decay";
+const PROFILE_REVIEW_QUEUE = "profile.review";
 
 const memoryExtractPayloadSchema = z.object({
   conversationId: z.uuid(),
@@ -77,6 +78,18 @@ async function registerQueues(): Promise<void> {
   });
   await boss.schedule(PERSONA_DECAY_QUEUE, "0 3 * * *", null, { tz: "UTC" });
 
+  await boss.createQueue(PROFILE_REVIEW_QUEUE, { retryLimit: 2, expireInSeconds: 300 });
+  await boss.work(PROFILE_REVIEW_QUEUE, { batchSize: 1 }, async () => {
+    const pairs = await dependencies.repositories.traits.listPairs();
+    let generated = 0;
+    for (const pair of pairs) {
+      const result = await dependencies.profileReviews.generateWeekly(pair);
+      if (result.status === "generated") generated += 1;
+    }
+    logger.info({ pairs: pairs.length, generated }, "每周画像审阅生成完成");
+  });
+  await boss.schedule(PROFILE_REVIEW_QUEUE, "0 4 * * 1", null, { tz: "UTC" });
+
   await boss.work(MEMORY_EXTRACT_QUEUE, { batchSize: 1 }, async ([job]) => {
     const parsed = memoryExtractPayloadSchema.safeParse(job?.data);
     if (!parsed.success) {
@@ -99,7 +112,11 @@ async function registerQueues(): Promise<void> {
           [],
         );
     }
-    logger.info({ conversationId: parsed.data.conversationId, ...result }, "记忆/信号抽取完成");
+    const summary = await dependencies.summaries.autoSummarize(parsed.data);
+    logger.info(
+      { conversationId: parsed.data.conversationId, ...result, summaryStatus: summary.status },
+      "记忆/信号抽取完成",
+    );
   });
 
   await boss.schedule(OUTBOX_QUEUE, "* * * * *", null, { tz: "UTC" });

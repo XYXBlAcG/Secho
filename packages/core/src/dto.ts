@@ -4,6 +4,7 @@ import type {
   ConversationDto,
   MemoryDto,
   MessageDto,
+  ProfileReviewDto,
   PromptSnapshotDetailDto,
 } from "@secho/contracts";
 import type {
@@ -12,6 +13,7 @@ import type {
   Conversation,
   Memory,
   Message,
+  ProfileReview,
   PromptSnapshot,
 } from "./entities.ts";
 
@@ -89,5 +91,16 @@ export function toMemoryDto(memory: Memory): MemoryDto {
     sourceMessageIds: memory.sourceMessageIds,
     createdAt: memory.createdAt.toISOString(),
     updatedAt: memory.updatedAt.toISOString(),
+  };
+}
+
+export function toProfileReviewDto(review: ProfileReview): ProfileReviewDto {
+  return {
+    id: review.id,
+    characterId: review.characterId,
+    content: review.content,
+    status: review.status,
+    createdAt: review.createdAt.toISOString(),
+    reviewedAt: review.reviewedAt === null ? null : review.reviewedAt.toISOString(),
   };
 }

@@ -21,6 +21,7 @@ import type {
   MemoryDraft,
   Message,
   OutboxEvent,
+  ProfileReview,
   PromptSnapshot,
   UsageEvent,
   UserCharacterAddress,
@@ -42,6 +43,7 @@ import type {
   MemoryRepository,
   MemoryRetriever,
   OutboxRepository,
+  ProfileReviewRepository,
   RelationshipRepository,
   TraitAdaptationProjector,
   TraitRepository,
@@ -487,6 +489,34 @@ export function createTraitAdaptationProjector(
   return { offsets: async () => offsets };
 }
 
+export class InMemoryProfileReviewRepository implements ProfileReviewRepository {
+  readonly items: ProfileReview[] = [];
+  async insert(review: ProfileReview): Promise<ProfileReview> {
+    this.items.push(review);
+    return review;
+  }
+  async findById(reviewId: string): Promise<ProfileReview | null> {
+    return this.items.find((item) => item.id === reviewId) ?? null;
+  }
+  async listPending(userId: string, characterId: string): Promise<ProfileReview[]> {
+    return this.items.filter(
+      (item) =>
+        item.userId === userId && item.characterId === characterId && item.status === "pending",
+    );
+  }
+  async updateStatus(
+    reviewId: string,
+    status: ProfileReview["status"],
+    reviewedAt: Date,
+  ): Promise<ProfileReview> {
+    const item = this.items.find((entry) => entry.id === reviewId);
+    if (!item) throw new Error("画像审阅不存在");
+    item.status = status;
+    item.reviewedAt = reviewedAt;
+    return item;
+  }
+}
+
 export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly lore = new InMemoryLoreEntryRepository();
   readonly characters = new InMemoryCharacterRepository(this.lore.items);
@@ -500,6 +530,7 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly outbox = new InMemoryOutboxRepository();
   readonly relationships = new InMemoryRelationshipRepository();
   readonly traits = new InMemoryTraitRepository();
+  readonly profileReviews = new InMemoryProfileReviewRepository();
 
   async run<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
     return work(this);

@@ -2,12 +2,14 @@ import * as authSchema from "./auth.ts";
 import * as characterSchema from "./characters.ts";
 import * as conversationSchema from "./conversations.ts";
 import * as memorySchema from "./memories.ts";
+import * as profileReviewSchema from "./profile-reviews.ts";
 import * as relationshipSchema from "./relationships.ts";
 
 export * from "./auth.ts";
 export * from "./characters.ts";
 export * from "./conversations.ts";
 export * from "./memories.ts";
+export * from "./profile-reviews.ts";
 export * from "./relationships.ts";
 
 export const schema = {
@@ -15,5 +17,6 @@ export const schema = {
   ...characterSchema,
   ...conversationSchema,
   ...memorySchema,
+  ...profileReviewSchema,
   ...relationshipSchema,
 };

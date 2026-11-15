@@ -2,13 +2,18 @@ import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
 import { MemoryItem } from "../components/memory-item.tsx";
+import { ProfileReviewPanel } from "../components/profile-review-panel.tsx";
 import { isUnauthorizedError } from "../lib/api-error.ts";
 import { groupMemoriesByKind } from "../lib/memory.ts";
+import { visibleProfileReviews } from "../lib/profile-review.ts";
 import {
+  useAcceptProfileReview,
   useCharacter,
   useCreateConversation,
   useDeleteMemory,
+  useDismissProfileReview,
   useMemories,
+  useProfileReviews,
   useUpdateMemory,
 } from "../lib/queries.ts";
 
@@ -22,11 +27,18 @@ function MemoryPage({ characterId }: { characterId: string }) {
   const navigate = useNavigate();
   const character = useCharacter(characterId);
   const memories = useMemories(characterId);
+  const profileReviews = useProfileReviews(characterId);
   const createConversation = useCreateConversation();
   const updateMemory = useUpdateMemory(characterId);
   const deleteMemory = useDeleteMemory(characterId);
+  const acceptProfileReview = useAcceptProfileReview(characterId);
+  const dismissProfileReview = useDismissProfileReview(characterId);
 
-  if (isUnauthorizedError(character.error) || isUnauthorizedError(memories.error)) {
+  if (
+    isUnauthorizedError(character.error) ||
+    isUnauthorizedError(memories.error) ||
+    isUnauthorizedError(profileReviews.error)
+  ) {
     return <Navigate to="/login" replace />;
   }
 
@@ -42,6 +54,14 @@ function MemoryPage({ characterId }: { characterId: string }) {
   };
 
   const groups = groupMemoriesByKind(memories.data ?? []);
+  const pendingReviews = visibleProfileReviews(profileReviews.data ?? []);
+  const reviewingId =
+    (acceptProfileReview.isPending
+      ? acceptProfileReview.variables
+      : dismissProfileReview.isPending
+        ? dismissProfileReview.variables
+        : null) ?? null;
+  const profileReviewError = acceptProfileReview.error ?? dismissProfileReview.error;
 
   return (
     <main className="min-h-dvh pb-16">
@@ -79,6 +99,25 @@ function MemoryPage({ characterId }: { characterId: string }) {
             <ErrorBar message={createConversation.error.message} />
           </div>
         )}
+
+        {profileReviewError !== null && (
+          <div className="pt-3">
+            <ErrorBar
+              message={profileReviewError.message}
+              onClose={() => {
+                acceptProfileReview.reset();
+                dismissProfileReview.reset();
+              }}
+            />
+          </div>
+        )}
+
+        <ProfileReviewPanel
+          reviews={pendingReviews}
+          reviewingId={reviewingId}
+          onAccept={acceptProfileReview.mutate}
+          onDismiss={dismissProfileReview.mutate}
+        />
 
         {memories.isPending ? (
           <div className="flex justify-center py-24 text-muted">

@@ -11,3 +11,4 @@
 - [人设权重盲测报告（2026-11-14）](./eval/2026-11-14-persona-blind-test.md)：M1 验收用三组权重盲测，真实 Provider，准确率 100%。
 - [ADR 0007](./adr/0007-memory-pipeline.md)：记忆流水线（Outbox 触发/去重/混合检索/隐私）。
 - [ADR 0008](./adr/0008-account-deletion-cascade.md)：账号删除的外键级联策略。
+- [记忆与人格评测（2026-11-15）](./eval/2026-11-15-memory-persona-eval.md)：30 条种子事实召回 100%、跨角色泄漏 0、人格有界/锁/回滚/衰减、真实模型信号 E2E。

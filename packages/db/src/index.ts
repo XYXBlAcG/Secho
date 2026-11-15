@@ -5,6 +5,7 @@ export * from "./llm-settings-repository.ts";
 export * from "./lore-repository.ts";
 export * from "./memory-repository.ts";
 export * from "./migrate.ts";
+export * from "./profile-review-repository.ts";
 export * from "./outbox-repository.ts";
 export * from "./relationship-repository.ts";
 export * from "./repositories.ts";

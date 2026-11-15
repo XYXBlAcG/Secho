@@ -4,7 +4,12 @@ import type { OutboxRepository, Repositories } from "@secho/core";
 import { createDatabase, createRepositories } from "@secho/db";
 import type { DatabaseHandle } from "@secho/db";
 import { createEmbeddingProvider, createLlmSettingsRuntime } from "@secho/llm";
-import { MemoryExtractionService } from "@secho/memory";
+import {
+  ConversationSummaryService,
+  DailyReflectionService,
+  MemoryExtractionService,
+  ProfileReviewService as ProfileReviewGenerationService,
+} from "@secho/memory";
 import type { LlmSettingsService } from "@secho/core";
 import { PersonaEvolutionService, RelationshipService } from "@secho/core";
 import { curatedAttributes } from "@secho/attributes";
@@ -17,6 +22,9 @@ export interface WorkerDependencies {
   extraction: MemoryExtractionService;
   relationship: RelationshipService;
   personaEvolution: PersonaEvolutionService;
+  summaries: ConversationSummaryService;
+  reflection: DailyReflectionService;
+  profileReviews: ProfileReviewGenerationService;
   close: () => Promise<void>;
 }
 
@@ -61,6 +69,29 @@ export function createWorkerDependencies(config: AppConfig): WorkerDependencies 
     attributeDefinitions: curatedAttributes,
     clock,
   });
+  const summaries = new ConversationSummaryService({
+    conversations: repositories.conversations,
+    messages: repositories.messages,
+    memory: repositories.memory,
+    llmResolver: llmSettings,
+    ids,
+    clock,
+  });
+  const reflection = new DailyReflectionService({
+    characters: repositories.characters,
+    memory: repositories.memory,
+    llmResolver: llmSettings,
+    ids,
+    clock,
+  });
+  const profileReviews = new ProfileReviewGenerationService({
+    characters: repositories.characters,
+    memory: repositories.memory,
+    profileReviews: repositories.profileReviews,
+    llmResolver: llmSettings,
+    ids,
+    clock,
+  });
   return {
     database,
     repositories,
@@ -69,6 +100,9 @@ export function createWorkerDependencies(config: AppConfig): WorkerDependencies 
     extraction,
     relationship,
     personaEvolution,
+    summaries,
+    reflection,
+    profileReviews,
     close: async () => {
       await database.pool.end();
     },

@@ -13,6 +13,7 @@ export * from "./ids.ts";
 export * from "./relationship-state.ts";
 export * from "./relationship-service.ts";
 export * from "./ports.ts";
+export * from "./profile-review-service.ts";
 export * from "./persona-edit-service.ts";
 export * from "./persona-evolution-service.ts";
 export * from "./persona-preview-service.ts";

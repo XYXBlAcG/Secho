@@ -18,6 +18,7 @@ import type {
   MemoryDraft,
   Message,
   OutboxEvent,
+  ProfileReview,
   PromptSnapshot,
   RelationshipState,
   TraitEvidence,
@@ -124,6 +125,17 @@ export interface TraitRepository {
   listPairs(): Promise<Array<{ userId: string; characterId: string }>>;
 }
 
+export interface ProfileReviewRepository {
+  insert(review: ProfileReview): Promise<ProfileReview>;
+  findById(reviewId: string): Promise<ProfileReview | null>;
+  listPending(userId: string, characterId: string): Promise<ProfileReview[]>;
+  updateStatus(
+    reviewId: string,
+    status: ProfileReview["status"],
+    reviewedAt: Date,
+  ): Promise<ProfileReview>;
+}
+
 export interface TraitAdaptationProjector {
   offsets(userId: string, characterId: string): Promise<Record<string, number>>;
 }
@@ -194,6 +206,7 @@ export interface Repositories {
   outbox: OutboxRepository;
   relationships: RelationshipRepository;
   traits: TraitRepository;
+  profileReviews: ProfileReviewRepository;
 }
 
 export interface UnitOfWork {

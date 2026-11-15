@@ -1,6 +1,7 @@
 import type {
   AttributePlan,
   RelationshipIntent,
+  ProfileReviewStatus,
   RelationshipStage,
   TraitSignalKind,
   AttributeWeights,
@@ -237,4 +238,15 @@ export interface TraitUpdate {
   evidenceIds: string[];
   approvedBy: "auto" | "user";
   createdAt: Date;
+}
+
+export interface ProfileReview {
+  id: string;
+  userId: string;
+  characterId: string;
+  content: string;
+  memoryIds: string[];
+  status: ProfileReviewStatus;
+  createdAt: Date;
+  reviewedAt: Date | null;
 }

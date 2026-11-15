@@ -1,5 +1,8 @@
 import type { LlmProvider, LlmRequest, LlmTextResult, LlmUsage } from "@secho/contracts";
 import type {
+  CharacterRecord,
+  CharacterRepository,
+  CharacterVersion,
   Clock,
   Conversation,
   ConversationRepository,
@@ -11,6 +14,8 @@ import type {
   MemoryRepository,
   Message,
   MessageRepository,
+  ProfileReview,
+  ProfileReviewRepository,
 } from "@secho/core";
 
 const DEFAULT_USAGE: LlmUsage = {
@@ -203,4 +208,85 @@ export function createSequentialIds(prefix = "id"): IdGenerator {
       return `${prefix}-${count}`;
     },
   };
+}
+
+export function createCharacterRecord(
+  id: string,
+  ownerId: string,
+  createdAt: Date,
+  name = "小夏",
+): CharacterRecord {
+  const currentVersion: CharacterVersion = {
+    id: `${id}-version-1`,
+    characterId: id,
+    version: 1,
+    core: {
+      description: `${name}的角色设定`,
+      personality: "",
+      scenario: "",
+      firstMessage: "",
+      exampleDialogue: "",
+    },
+    attributeWeights: {},
+    sourceCard: {},
+    createdAt,
+  };
+  return {
+    id,
+    ownerId,
+    name,
+    nickname: null,
+    visibility: "private",
+    currentVersionId: currentVersion.id,
+    currentVersion,
+    createdAt,
+  };
+}
+
+export class InMemoryCharacterRepository implements Pick<CharacterRepository, "findById"> {
+  readonly items: CharacterRecord[] = [];
+
+  insert(character: CharacterRecord): CharacterRecord {
+    this.items.push(character);
+    return character;
+  }
+
+  async findById(id: string): Promise<CharacterRecord | null> {
+    return this.items.find((character) => character.id === id) ?? null;
+  }
+}
+
+export class InMemoryProfileReviewRepository implements ProfileReviewRepository {
+  readonly items: ProfileReview[] = [];
+
+  async insert(review: ProfileReview): Promise<ProfileReview> {
+    this.items.push({ ...review });
+    return review;
+  }
+
+  async findById(reviewId: string): Promise<ProfileReview | null> {
+    return this.items.find((review) => review.id === reviewId) ?? null;
+  }
+
+  async listPending(userId: string, characterId: string): Promise<ProfileReview[]> {
+    return this.items.filter(
+      (review) =>
+        review.userId === userId &&
+        review.characterId === characterId &&
+        review.status === "pending",
+    );
+  }
+
+  async updateStatus(
+    reviewId: string,
+    status: ProfileReview["status"],
+    reviewedAt: Date,
+  ): Promise<ProfileReview> {
+    const index = this.items.findIndex((review) => review.id === reviewId);
+    const current = this.items[index];
+    if (!current) throw new Error(`profile review ${reviewId} 不存在`);
+    const next: ProfileReview = { ...current, status, reviewedAt };
+    this.items[index] = next;
+    return next;
+  }
 }

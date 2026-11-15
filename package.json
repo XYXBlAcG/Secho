@@ -19,7 +19,9 @@
     "db:migrate": "pnpm --filter @secho/db db:migrate",
     "verify:vendor": "node scripts/verify-vendor.ts",
     "eval:persona": "node scripts/eval-persona-blind-test.ts",
-    "typecheck:root": "tsc --noEmit -p tsconfig.json"
+    "typecheck:root": "tsc --noEmit -p tsconfig.json",
+    "eval:memory": "node scripts/eval-memory-persona.ts",
+    "eval:signals": "node scripts/e2e-real-signals.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

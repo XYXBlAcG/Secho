@@ -3,10 +3,10 @@ import {
   RELATIONSHIP_INTENT_LABELS,
   RELATIONSHIP_INTENT_ORDER,
   RELATIONSHIP_STAGE_LABELS,
-  formatRelationshipTime,
   metricPercent,
   relationshipMetrics,
 } from "../lib/relationship.ts";
+import { formatDateTime } from "../lib/time.ts";
 
 interface RelationshipCardProps {
   relationship: RelationshipDto;
@@ -30,7 +30,7 @@ export function RelationshipCard({
         <p className="text-[11px] text-muted">
           {relationship.lastInteractionAt === null
             ? "还没有互动"
-            : `${relationship.interactionCount} 次互动 · 最后 ${formatRelationshipTime(relationship.lastInteractionAt)}`}
+            : `${relationship.interactionCount} 次互动 · 最后 ${formatDateTime(relationship.lastInteractionAt)}`}
         </p>
       </div>
 
