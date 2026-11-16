@@ -13,6 +13,7 @@ import type {
   CharacterVersion,
   Conversation,
   ConversationWithLastMessage,
+  RecentlyActiveConversation,
   LlmProviderSettingsRecord,
   LoreEntry,
   RelationshipState,
@@ -256,6 +257,42 @@ export class InMemoryConversationRepository implements ConversationRepository {
   async setMemoryCursor(conversationId: string, messageId: string | null): Promise<void> {
     const conversation = this.items.find((item) => item.id === conversationId);
     if (conversation) conversation.memoryCursorMessageId = messageId;
+  }
+
+  async listRecentlyActive(limit: number): Promise<RecentlyActiveConversation[]> {
+    const messages = this.messages?.items ?? [];
+    const latestActivity = new Map<
+      string,
+      { entry: RecentlyActiveConversation; activityAt: number }
+    >();
+    for (const conversation of this.items) {
+      const latest = messages
+        .filter((message) => message.conversationId === conversation.id)
+        .reduce<Message | null>(
+          (current, message) =>
+            current === null || message.createdAt > current.createdAt ? message : current,
+          null,
+        );
+      const entry: RecentlyActiveConversation = {
+        ownerId: conversation.ownerId,
+        characterId: conversation.characterId,
+        conversationId: conversation.id,
+        lastMessageAt: latest?.createdAt ?? null,
+      };
+      const activityAt = (entry.lastMessageAt ?? conversation.createdAt).getTime();
+      const key = `${conversation.ownerId}:${conversation.characterId}`;
+      const existing = latestActivity.get(key);
+      if (existing === undefined || activityAt > existing.activityAt)
+        latestActivity.set(key, { entry, activityAt });
+    }
+    return [...latestActivity.values()]
+      .sort(
+        (left, right) =>
+          right.activityAt - left.activityAt ||
+          left.entry.conversationId.localeCompare(right.entry.conversationId),
+      )
+      .slice(0, limit)
+      .map((item) => item.entry);
   }
 
   async setActiveLeaf(conversationId: string, messageId: string): Promise<void> {
@@ -876,6 +913,32 @@ export class InMemoryProactiveTriggerRepository implements ProactiveTriggerRepos
     if (!trigger) return null;
     trigger.messageId = messageId;
     return trigger;
+  }
+
+  async countSentSince(userId: string, characterId: string, since: Date): Promise<number> {
+    return this.items.filter(
+      (item) =>
+        item.userId === userId &&
+        item.characterId === characterId &&
+        item.status === "sent" &&
+        item.sentAt !== null &&
+        item.sentAt.getTime() >= since.getTime(),
+    ).length;
+  }
+
+  async lastSentAt(userId: string, characterId: string): Promise<Date | null> {
+    let latest: Date | null = null;
+    for (const item of this.items) {
+      if (
+        item.userId !== userId ||
+        item.characterId !== characterId ||
+        item.status !== "sent" ||
+        item.sentAt === null
+      )
+        continue;
+      if (latest === null || item.sentAt.getTime() > latest.getTime()) latest = item.sentAt;
+    }
+    return latest;
   }
 }
 

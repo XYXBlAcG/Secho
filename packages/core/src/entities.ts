@@ -75,6 +75,13 @@ export interface ConversationWithLastMessage extends Conversation {
   lastMessage: ConversationLastMessage | null;
 }
 
+export interface RecentlyActiveConversation {
+  ownerId: string;
+  characterId: string;
+  conversationId: string;
+  lastMessageAt: Date | null;
+}
+
 export interface CharacterPreset {
   id: string;
   name: string;

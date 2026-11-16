@@ -1,7 +1,7 @@
 # 计划：主动对话引擎（M3）
 
-- 状态：M3 地基已交付（2026-11-16）；worker 定时生成与投递、Web/Telegram 主动 UI 由后续批次接入
-- 关联：[实施计划](../plan.md) 4.6、[迁移 0016](../../packages/db/drizzle/0016_open_dark_beast.sql)、[契约](../../packages/contracts/src/proactive.ts)、[数据模型](../../packages/db/src/schema/proactive.ts)、[策略](../../packages/core/src/proactive-policy.ts)、[偏好服务](../../packages/core/src/proactive-preferences-service.ts)、[反馈与审计服务](../../packages/core/src/proactive-feedback-service.ts)、[API](../../apps/server/src/routes/proactive.ts)
+- 状态：M3 地基与 worker 定时生成/投递已交付（2026-11-16）；剩余 Web 设置/反馈 UI、Telegram 真实 Bot 下发验证
+- 关联：[实施计划](../plan.md) 4.6、[迁移 0016](../../packages/db/drizzle/0016_open_dark_beast.sql)、[契约](../../packages/contracts/src/proactive.ts)、[数据模型](../../packages/db/src/schema/proactive.ts)、[策略](../../packages/core/src/proactive-policy.ts)、[偏好服务](../../packages/core/src/proactive-preferences-service.ts)、[反馈与审计服务](../../packages/core/src/proactive-feedback-service.ts)、[API](../../apps/server/src/routes/proactive.ts)、[生成服务](../../packages/core/src/proactive-message-service.ts)、[worker tick](../../apps/worker/src/proactive-tick.ts)
 
 ## 1. 目标与边界
 
@@ -67,17 +67,17 @@
 - 关闭（`enabled=false`）阻止未来触发；静默/暂停只抑制发送；频率上限按已发送计数；历史审计与反馈永久保留供追溯。
 - 「为什么没发」同样重要：worker 对拒绝的决策写入 `status=skipped` 的触发记录（reason 即拒绝原因），保证主动系统可审计。
 
-## 5. 投递架构（待 worker 批次接入）
+## 5. 投递架构
 
-建议流程（pg-boss 定时任务，仿照现有 `persona.decay`/`profile.review`）：
+实现：[apps/worker/src/proactive-tick.ts](../../apps/worker/src/proactive-tick.ts)（pg-boss 队列 `proactive.tick`，每 5 分钟）、[ProactiveMessageService](../../packages/core/src/proactive-message-service.ts)。
 
-1. 扫描有会话的 `(user, character)` 组合，读取偏好（无记录时用默认值）、最后用户/助手消息时间、最近记忆摘要、关系状态。
-2. `getLocalTime` 得到本地小时，`buildTriggerCandidates` 生成候选，聚合 `recentProactiveCount24h`/`lastProactiveAt` 后调用 `selectCandidate`。
-3. 拒绝：`proactiveTriggers.insert({ status: "skipped", reason, score })` 留审计（可按产品需要采样）。
-4. 接受：`insert({ status: "pending", reason, score })` → 生成主动消息 → 投递（Web 写消息；Telegram 走外发 Outbox）→ 写 `messages.proactive_trigger_id` → `updateMessageId` + `markStatus("sent")`。
-5. 生成/投递失败：`markStatus("failed")`，下一 tick 重新评估（不追加重试计数；失败原因写日志）。
+1. `ConversationRepository.listRecentlyActive(200)` 取每个 `(user, character)` 最近活跃会话，tick 最多处理 20 对；读取偏好（无记录用默认值）、活跃分支最后用户/助手消息、最近 episode/promise 记忆、关系状态、`countSentSince`/`lastSentAt`。
+2. `getLocalTime` 得到本地小时，`buildTriggerCandidates` 生成候选，聚合频率计数后调用 `selectCandidate`。
+3. 拒绝：若存在候选则写 `proactive_triggers(status = skipped, reason, score)` 留审计；同 kind 6 小时内不重复写。
+4. 接受：写 `pending` → 生成主动消息（无用户输入，复用人物/记忆/关系上下文）→ 写会话 assistant 消息（`proactive_trigger_id`、`promptSnapshotId=null`）并推进 active leaf → 有 active Telegram 绑定时分段写外发 Outbox → `updateMessageId` + `markStatus("sent")`。
+5. 生成/投递失败：`markStatus("failed")`，下一 tick 重新评估；单对异常不阻塞其他对。
 
-接入点：`repositories.proactivePreferences.find`、`repositories.proactiveTriggers.{insert,listByCharacter,updateMessageId,markStatus}`、`repositories.proactiveFeedback`、`createDefaultProactivePreferences`、`proactive-policy` 全部导出函数、`ProactivePreferencesService`/`ProactiveFeedbackService`。
+详细投递规则、频率与审计语义见 [docs/dev.md](../dev.md) 的「主动消息 worker」小节（唯一信息源）。
 
 ## 6. API
 
@@ -93,6 +93,13 @@
 ## 7. 验收标准
 
 - 契约/策略/服务单测覆盖：IANA 时区换算与跨午夜静默、暂停边界、频率上限与最小间隔、评分衰减与 0.5 阈值、候选优先级、偏好默认/合并/归属校验、反馈的 404/400 分支。
-- 真实 Postgres 集成：迁移 0016 可重复执行；偏好默认/更新/租户隔离；触发倒序与 limit；反馈成功/重复/非主动/他人消息；外键 `set null`/级联行为。
+- 真实 Postgres 集成：迁移 0016 可重复执行；偏好默认/更新/租户隔离；触发倒序与 limit、`countSentSince`/`lastSentAt`；反馈成功/重复/非主动/他人消息；外键 `set null`/级联行为；`listRecentlyActive` 每对取最近活跃会话并按活动倒序。
+- worker：tick 单测覆盖关闭/暂停/静默、频率上限与最小间隔、接受→消息+trigger sent、Telegram 绑定→Outbox 分段、生成失败→failed、单对异常继续、skipped 审计去重；真实 E2E 覆盖生成落库/trigger sent/关闭与静默 skipped/恢复发送，见 [报告](../eval/2026-11-16-proactive-e2e.md)。
 - 全仓 typecheck、unit、真实 PG 集成、eslint、prettier 全绿。
-- 下一批（worker）完成后再验收 7 天模拟：静默时段零发送、日上限与最小间隔合规、关闭后不再新增触发、无重复投递、429 恢复。
+- 剩余验收（Web/真实 Bot 批次）：7 天模拟静默时段零发送、日上限与最小间隔合规、关闭后不再新增触发、无重复投递、Telegram 429 恢复。
+
+## 8. 后续批次
+
+- Web 设置与反馈 UI（开关/频率/静默/时区/暂停、审计列表、消息反馈）。
+- Telegram 真实 Bot 主动下发端到端验证（当前仅验证 Outbox 入队）。
+- 反馈驱动评分调整、群聊场景的主动消息。

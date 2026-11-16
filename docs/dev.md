@@ -248,6 +248,16 @@ pnpm test -- --project unit packages/attributes
 - 关系指标每轮互动 +熟悉度并尝试升级阶段；人格证据与偏移由 worker 在记忆抽取时一并产生（m2-v2），偏移上限 ±25、locked 属性不漂移、硬冲突会被拒绝，变更全部追加式可回滚；每日 03:00 UTC 自动向基础人格缓慢回落。
 - 实现见 [relationship-service.ts](../packages/core/src/relationship-service.ts)、[persona-evolution-service.ts](../packages/core/src/persona-evolution-service.ts)。
 
+## 主动消息 worker（M3）
+
+- 调度：worker 注册 pg-boss 队列 `proactive.tick`，`*/5 * * * *`（UTC）执行一次 `runProactiveTick`；每 tick 扫描最近活跃的 200 个 (用户, 角色) 组合、最多处理 20 对，单对异常不阻塞其他对。实现见 [proactive-tick.ts](../apps/worker/src/proactive-tick.ts)，接线见 [apps/worker/src/main.ts](../apps/worker/src/main.ts)。
+- 候选与评分：纯策略唯一来源 [proactive-policy.ts](../packages/core/src/proactive-policy.ts)；输入为会话活跃分支最后用户/助手消息、episode/promise 记忆（`memory.updatedAt` 近似来源时间）、关系状态、`proactive_triggers` 的 24h 已发计数与上次发送时间。`relationshipFit` 与未回复惩罚、0.5 阈值、静默/暂停/日上限/最小间隔均按策略执行。
+- 生成：[ProactiveMessageService](../packages/core/src/proactive-message-service.ts) 无用户消息、复用与 ChatService 相同的人格/记忆/关系/称呼/世界书上下文；固定 temperature 0.95、maxOutputTokens 200，`splitChatReply(allowMultiple:false)` 净化后写入会话 assistant 消息（`promptSnapshotId=null`、`proactiveTriggerId=触发记录`）并推进 active leaf。
+- 投递：消息始终落 Web 会话；用户存在 active Telegram 绑定时额外经 `splitChatReply(allowMultiple:true)` 分段写入 Telegram 外发 Outbox（每段间隔 400ms，由网关外发队列发送）；无绑定则只出现在 Web。
+- 审计与关闭：接受写 `pending`，成功后 `sent`（关联 `message_id`/`sent_at`），生成或投递失败 `failed`；策略拒绝写 `skipped`（`reason` 即可读原因，同 kind 6 小时内不重复写）。关闭/暂停/静默/频率上限都进入 skipped 审计，关闭不删除历史审计与反馈。
+- 模型：worker 复用服务端默认 LLM 配置与用户 Web 设置里保存的 Provider；server 与 worker 需相同的 `APP_ENCRYPTION_KEY`（或 `BETTER_AUTH_SECRET`）才能解密用户密钥。
+- 测试：策略与生成单测，[tick 单测](../apps/worker/src/proactive-tick.test.ts) 覆盖关闭/暂停/静默、频率上限与最小间隔、接受、生成失败、单对异常、Telegram Outbox 分段与跳过审计去重；真实 E2E 见下。
+
 ## 评测（人设盲测）
 
 ```bash
@@ -269,6 +279,16 @@ pnpm eval:naturalness
 - 约 12 次生成 + 2 次评审调用，会产生少量真实模型费用；要求 `DATABASE_URL` 可连接且 admin 已配置非 fake Provider，运行结束后临时用户级联删除。
 - 平均自然度 <4.0、OOC >1/6、展示文本括号动作率 >0 或 Telegram 平均分段 <1.2 时退出码为 1；报告写入 [docs/eval/2026-11-16-chat-native-eval.md](./eval/2026-11-16-chat-native-eval.md)，复跑覆盖本报告的对应小节。
 - 实现见 [scripts/eval-chat-naturalness.ts](../scripts/eval-chat-naturalness.ts)。
+
+## 评测（主动消息真实 E2E）
+
+```bash
+pnpm eval:proactive
+```
+
+- 直接调用生产 repositories / [ProactiveMessageService](../packages/core/src/proactive-message-service.ts) / [runProactiveTick](../apps/worker/src/proactive-tick.ts)（不启动 server 与 worker）：临时用户 3 天前会话 + 2 天前 episode 记忆命中 `memory_followup`/`reconnect`，断言主动消息落库（`proactive_trigger_id`）、trigger `sent`、内容净化，再覆盖关闭/静默的 skipped 审计与解除静默后的恢复发送。
+- 使用 `DATABASE_URL`（开发库）并复制 `admin@example.com` 已保存的非 fake Provider；脚本自建临时用户并在结束时级联删除，候选发现限定临时用户以免触碰开发库历史账号。
+- 约 2 次真实模型调用；报告写入 [docs/eval/2026-11-16-proactive-e2e.md](./eval/2026-11-16-proactive-e2e.md)，实现见 [scripts/e2e-proactive.ts](../scripts/e2e-proactive.ts)。
 
 ## 常见问题
 

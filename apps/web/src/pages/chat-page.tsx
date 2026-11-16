@@ -1,4 +1,4 @@
-import type { ChatStreamEvent, MessageDto } from "@secho/contracts";
+import type { ChatStreamEvent, MessageDto, ProactiveFeedbackRating } from "@secho/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
@@ -12,14 +12,22 @@ import {
   useConversationOverview,
   useMessageBranches,
   useMessages,
+  useSubmitProactiveFeedback,
   useSwitchActiveLeaf,
 } from "../lib/queries.ts";
+import {
+  IDLE_PROACTIVE_FEEDBACK,
+  transitionProactiveFeedback,
+  type ProactiveFeedbackState,
+} from "../lib/proactive.ts";
 import { ThemeToggle } from "../components/theme-toggle.tsx";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
 import { ConversationSwitcher } from "../components/conversation-switcher.tsx";
 import { MessageBranchNav } from "../components/message-branch-nav.tsx";
 import { MessageSnapshotDrawer } from "../components/message-snapshot-drawer.tsx";
+import { ProactiveFeedback } from "../components/proactive-feedback.tsx";
+import { ProactivePanel } from "../components/proactive-panel.tsx";
 
 const EMPTY_MESSAGES: MessageDto[] = [];
 
@@ -40,6 +48,9 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
   const [typing, setTyping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [snapshotMessageId, setSnapshotMessageId] = useState<string | null>(null);
+  const [proactiveOpen, setProactiveOpen] = useState(false);
+  const [feedbackStates, setFeedbackStates] = useState<Record<string, ProactiveFeedbackState>>({});
+  const submitProactiveFeedback = useSubmitProactiveFeedback();
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const messagesKey = queryKeys.messages(conversationId);
@@ -171,6 +182,37 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
     );
   };
 
+  const sendProactiveFeedback = (messageId: string, rating: ProactiveFeedbackRating) => {
+    const current = feedbackStates[messageId] ?? IDLE_PROACTIVE_FEEDBACK;
+    if (current.status === "submitting" || current.status === "recorded") return;
+    setFeedbackStates((states) => ({
+      ...states,
+      [messageId]: transitionProactiveFeedback(current, { type: "submit", rating }),
+    }));
+    submitProactiveFeedback.mutate(
+      { messageId, rating },
+      {
+        onSuccess: () => {
+          setFeedbackStates((states) => ({
+            ...states,
+            [messageId]: transitionProactiveFeedback(states[messageId] ?? IDLE_PROACTIVE_FEEDBACK, {
+              type: "recorded",
+            }),
+          }));
+        },
+        onError: (error) => {
+          setFeedbackStates((states) => ({
+            ...states,
+            [messageId]: transitionProactiveFeedback(states[messageId] ?? IDLE_PROACTIVE_FEEDBACK, {
+              type: "failed",
+              message: error instanceof Error ? error.message : "反馈失败，请重试",
+            }),
+          }));
+        },
+      },
+    );
+  };
+
   const switchBranch = (direction: BranchDirection) => {
     const window = branches.data;
     if (window === undefined || switchLeaf.isPending) return;
@@ -194,6 +236,8 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
 
   useEffect(() => {
     setSnapshotMessageId(null);
+    setProactiveOpen(false);
+    setFeedbackStates({});
   }, [conversationId]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -231,6 +275,16 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
           <ConversationSwitcher characterId={characterId} conversationId={conversationId} />
         )}
         {characterId.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setProactiveOpen(true)}
+            aria-label="主动消息"
+            className="shrink-0 rounded-full px-3 py-1.5 text-xs text-muted transition-colors hover:bg-panel hover:text-ink"
+          >
+            主动消息
+          </button>
+        )}
+        {characterId.length > 0 && (
           <Link
             to={`/memory/${characterId}`}
             className="shrink-0 rounded-full px-3 py-1.5 text-xs text-muted transition-colors hover:bg-panel hover:text-ink"
@@ -261,7 +315,12 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
             <>
               {messages.map((message) => (
                 <Fragment key={message.id}>
-                  <MessageBubble message={message} onShowSnapshot={setSnapshotMessageId} />
+                  <MessageBubble
+                    message={message}
+                    onShowSnapshot={setSnapshotMessageId}
+                    feedbackState={feedbackStates[message.id] ?? IDLE_PROACTIVE_FEEDBACK}
+                    onFeedback={sendProactiveFeedback}
+                  />
                   {message.id === lastMessage?.id &&
                     branches.data !== undefined &&
                     branches.data.total > 1 && (
@@ -347,6 +406,14 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
         messageId={snapshotMessageId}
         onClose={() => setSnapshotMessageId(null)}
       />
+
+      {characterId.length > 0 && (
+        <ProactivePanel
+          characterId={characterId}
+          open={proactiveOpen}
+          onClose={() => setProactiveOpen(false)}
+        />
+      )}
     </main>
   );
 }
@@ -354,9 +421,13 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
 function MessageBubble({
   message,
   onShowSnapshot,
+  feedbackState,
+  onFeedback,
 }: {
   message: MessageDto;
   onShowSnapshot: (messageId: string) => void;
+  feedbackState: ProactiveFeedbackState;
+  onFeedback: (messageId: string, rating: ProactiveFeedbackRating) => void;
 }) {
   if (message.senderType === "user") {
     return (
@@ -374,6 +445,12 @@ function MessageBubble({
       <div className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-panel px-3.5 py-2 text-[15px] leading-relaxed text-ink">
         {message.content.length === 0 ? <LoadingDots className="py-1 text-muted" /> : text}
       </div>
+      {message.proactiveTriggerId != null && (
+        <ProactiveFeedback
+          state={feedbackState}
+          onSubmit={(rating) => onFeedback(message.id, rating)}
+        />
+      )}
       {message.promptSnapshotId !== null && (
         <button
           type="button"

@@ -5,12 +5,14 @@ import type {
   CharacterDto,
   ConversationDto,
   MemoryListDto,
+  ProactiveFeedbackRating,
   ProfileReviewDto,
   ProfileReviewListDto,
   RollbackPersonaInput,
   SaveCharacterAddressInput,
   UpdateCharacterVersionInput,
   UpdateMemoryInput,
+  UpdateProactivePreferencesInput,
   UpdateRelationshipInput,
 } from "@secho/contracts";
 import {
@@ -40,6 +42,8 @@ import {
   fetchMessageSnapshot,
   fetchMessages,
   fetchPersonaState,
+  fetchProactivePreferences,
+  fetchProactiveTriggers,
   fetchProfileReviews,
   fetchRelationship,
   fetchTelegramLinks,
@@ -51,15 +55,18 @@ import {
   rollbackPersona,
   saveCharacterAddress,
   saveLlmSettings,
+  submitProactiveFeedback,
   suggestPersonaEdit,
   switchActiveLeaf,
   testLlmSettings,
   updateMemory,
+  updateProactivePreferences,
   updateRelationshipIntent,
   updateTelegramSettings,
 } from "./api.ts";
 import { characterCardFileName, downloadBlob } from "./character-card.ts";
 import { serializeWeights } from "./persona.ts";
+import { PROACTIVE_TRIGGER_LIST_LIMIT } from "./proactive.ts";
 
 export const queryKeys = {
   characters: ["characters"] as const,
@@ -70,6 +77,10 @@ export const queryKeys = {
   profileReviews: (characterId: string) => ["characters", characterId, "profile-reviews"] as const,
   relationship: (characterId: string) => ["characters", characterId, "relationship"] as const,
   personaState: (characterId: string) => ["characters", characterId, "persona-state"] as const,
+  proactivePreferences: (characterId: string) =>
+    ["characters", characterId, "proactive-preferences"] as const,
+  proactiveTriggers: (characterId: string) =>
+    ["characters", characterId, "proactive-triggers"] as const,
   personaPreview: (characterId: string, weightsKey: string, scenario: string) =>
     ["characters", characterId, "preview", weightsKey, scenario] as const,
   characterPresets: ["character-presets"] as const,
@@ -270,6 +281,48 @@ export function useRollbackPersona(characterId: string) {
       queryClient.setQueryData(queryKeys.personaState(characterId), state);
       void queryClient.invalidateQueries({ queryKey: queryKeys.personaState(characterId) });
     },
+  });
+}
+
+function usePersistProactivePreferences(characterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateProactivePreferencesInput) =>
+      updateProactivePreferences(characterId, input),
+    onSuccess: (preferences) => {
+      queryClient.setQueryData(queryKeys.proactivePreferences(characterId), preferences);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.proactivePreferences(characterId) });
+    },
+  });
+}
+
+export function useProactivePreferences(characterId: string) {
+  return useQuery({
+    queryKey: queryKeys.proactivePreferences(characterId),
+    queryFn: () => fetchProactivePreferences(characterId),
+  });
+}
+
+export function useUpdateProactivePreferences(characterId: string) {
+  return usePersistProactivePreferences(characterId);
+}
+
+export function useSetProactivePause(characterId: string) {
+  return usePersistProactivePreferences(characterId);
+}
+
+export function useProactiveTriggers(characterId: string) {
+  return useQuery({
+    queryKey: queryKeys.proactiveTriggers(characterId),
+    queryFn: () => fetchProactiveTriggers(characterId, PROACTIVE_TRIGGER_LIST_LIMIT),
+    staleTime: 0,
+  });
+}
+
+export function useSubmitProactiveFeedback() {
+  return useMutation({
+    mutationFn: ({ messageId, rating }: { messageId: string; rating: ProactiveFeedbackRating }) =>
+      submitProactiveFeedback(messageId, { rating }),
   });
 }
 

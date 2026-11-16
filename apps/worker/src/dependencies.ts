@@ -3,15 +3,16 @@ import { createIdGenerator, createSecretCipher, createSystemClock } from "@secho
 import type { OutboxRepository, Repositories } from "@secho/core";
 import { createDatabase, createRepositories, createUnitOfWork } from "@secho/db";
 import type { DatabaseHandle } from "@secho/db";
-import { createEmbeddingProvider, createLlmSettingsRuntime } from "@secho/llm";
+import { ChatPromptComposer, createEmbeddingProvider, createLlmSettingsRuntime } from "@secho/llm";
 import {
   ConversationSummaryService,
   DailyReflectionService,
   MemoryExtractionService,
   ProfileReviewService as ProfileReviewGenerationService,
+  createMemoryRetriever,
 } from "@secho/memory";
 import type { Clock, LlmSettingsService, UnitOfWork } from "@secho/core";
-import { PersonaEvolutionService, RelationshipService } from "@secho/core";
+import { PersonaEvolutionService, ProactiveMessageService, RelationshipService } from "@secho/core";
 import { curatedAttributes } from "@secho/attributes";
 
 export interface WorkerDependencies {
@@ -27,6 +28,7 @@ export interface WorkerDependencies {
   summaries: ConversationSummaryService;
   reflection: DailyReflectionService;
   profileReviews: ProfileReviewGenerationService;
+  proactiveMessages: ProactiveMessageService;
   close: () => Promise<void>;
 }
 
@@ -98,6 +100,29 @@ export function createWorkerDependencies(config: AppConfig): WorkerDependencies 
     ids,
     clock,
   });
+  const composer = new ChatPromptComposer();
+  const memoryRetriever = createMemoryRetriever({
+    repository: repositories.memory,
+    embeddingProvider,
+    clock,
+  });
+  const proactiveMessages = new ProactiveMessageService({
+    repositories,
+    composer,
+    attributeDefinitions: curatedAttributes,
+    llmResolver: llmSettings,
+    memoryRetriever,
+    traitAdaptations: personaEvolution,
+    model: {
+      model: config.llm.model,
+      contextWindow: config.llm.contextWindow,
+      reservedOutput: config.llm.reservedOutput,
+      maxOutputTokens: config.llm.maxOutputTokens,
+      temperature: config.llm.temperature,
+    },
+    clock,
+    ids,
+  });
   return {
     database,
     repositories,
@@ -111,6 +136,7 @@ export function createWorkerDependencies(config: AppConfig): WorkerDependencies 
     summaries,
     reflection,
     profileReviews,
+    proactiveMessages,
     close: async () => {
       await database.pool.end();
     },

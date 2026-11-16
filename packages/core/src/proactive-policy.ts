@@ -128,11 +128,15 @@ function isGreetingHour(localHour: number): boolean {
   return (localHour >= 8 && localHour <= 10) || (localHour >= 21 && localHour <= 22);
 }
 
+export function isMemoryFollowupWindow(sourceMessageAt: Date, now: Date): boolean {
+  const age = hoursBetween(sourceMessageAt, now);
+  return age >= 24 && age <= 72;
+}
+
 export function buildTriggerCandidates(input: BuildTriggerCandidatesInput): ProactiveCandidate[] {
   const candidates: ProactiveCandidate[] = [];
   if (input.recentMemory !== null) {
-    const age = hoursBetween(input.recentMemory.sourceMessageAt, input.now);
-    if (age >= 24 && age <= 72) {
+    if (isMemoryFollowupWindow(input.recentMemory.sourceMessageAt, input.now)) {
       candidates.push({
         kind: "memory_followup",
         reason: `记忆回访：${input.recentMemory.summary}`,

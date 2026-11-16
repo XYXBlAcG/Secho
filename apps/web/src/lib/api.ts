@@ -18,6 +18,9 @@ import {
   personaEditResultSchema,
   personaStateSchema,
   previewPersonaResultSchema,
+  proactiveFeedbackSchema,
+  proactivePreferencesSchema,
+  proactiveTriggerListSchema,
   profileReviewListSchema,
   profileReviewSchema,
   promptSnapshotDetailSchema,
@@ -49,6 +52,10 @@ import {
   type PersonaStateDto,
   type PreviewPersonaInput,
   type PreviewPersonaResult,
+  type ProactiveFeedbackDto,
+  type ProactiveFeedbackInput,
+  type ProactivePreferencesDto,
+  type ProactiveTriggerListDto,
   type ProfileReviewDto,
   type ProfileReviewListDto,
   type PromptSnapshotDetailDto,
@@ -63,6 +70,7 @@ import {
   type TelegramSettingsDto,
   type UpdateCharacterVersionInput,
   type UpdateMemoryInput,
+  type UpdateProactivePreferencesInput,
   type UpdateRelationshipInput,
 } from "@secho/contracts";
 import { readApiError } from "./api-error.ts";
@@ -433,4 +441,43 @@ export async function revokeTelegramLink(linkId: string): Promise<void> {
   await requestNoContent(`/api/telegram/links/${encodeURIComponent(linkId)}`, {
     method: "DELETE",
   });
+}
+
+export function fetchProactivePreferences(characterId: string): Promise<ProactivePreferencesDto> {
+  return requestJson(
+    `/api/characters/${encodeURIComponent(characterId)}/proactive-preferences`,
+    proactivePreferencesSchema,
+  );
+}
+
+export function updateProactivePreferences(
+  characterId: string,
+  input: UpdateProactivePreferencesInput,
+): Promise<ProactivePreferencesDto> {
+  return requestJson(
+    `/api/characters/${encodeURIComponent(characterId)}/proactive-preferences`,
+    proactivePreferencesSchema,
+    { method: "PUT", body: input },
+  );
+}
+
+export function fetchProactiveTriggers(
+  characterId: string,
+  limit: number,
+): Promise<ProactiveTriggerListDto> {
+  return requestJson(
+    `/api/characters/${encodeURIComponent(characterId)}/proactive-triggers?limit=${limit}`,
+    proactiveTriggerListSchema,
+  );
+}
+
+export function submitProactiveFeedback(
+  messageId: string,
+  input: ProactiveFeedbackInput,
+): Promise<ProactiveFeedbackDto> {
+  return requestJson(
+    `/api/messages/${encodeURIComponent(messageId)}/proactive-feedback`,
+    proactiveFeedbackSchema,
+    { method: "POST", body: input },
+  );
 }

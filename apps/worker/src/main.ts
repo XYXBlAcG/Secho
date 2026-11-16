@@ -1,17 +1,19 @@
 import { curatedAttributes } from "@secho/attributes";
 import { loadConfig } from "@secho/config";
-import { PersonaEvolutionService, RelationshipService } from "@secho/core";
+import { PersonaEvolutionService, RelationshipService, createIdGenerator } from "@secho/core";
 import { applyExtractionRun } from "@secho/memory";
 import { z } from "zod";
 import { PgBoss } from "pg-boss";
 import { pino } from "pino";
 import { createWorkerDependencies } from "./dependencies.ts";
 import { dispatchOutbox } from "./outbox-dispatcher.ts";
+import { runProactiveTick } from "./proactive-tick.ts";
 
 const OUTBOX_QUEUE = "outbox.dispatch";
 const MEMORY_EXTRACT_QUEUE = "memory.extract.requested";
 const PERSONA_DECAY_QUEUE = "persona.decay";
 const PROFILE_REVIEW_QUEUE = "profile.review";
+const PROACTIVE_TICK_QUEUE = "proactive.tick";
 
 const memoryExtractPayloadSchema = z.object({
   conversationId: z.uuid(),
@@ -92,6 +94,21 @@ async function registerQueues(): Promise<void> {
     logger.info({ pairs: pairs.length, generated }, "每周画像审阅生成完成");
   });
   await boss.schedule(PROFILE_REVIEW_QUEUE, "0 4 * * 1", null, { tz: "UTC" });
+
+  await boss.createQueue(PROACTIVE_TICK_QUEUE, { retryLimit: 1, expireInSeconds: 300 });
+  await boss.work(PROACTIVE_TICK_QUEUE, { batchSize: 1 }, async () => {
+    const summary = await runProactiveTick({
+      repositories: dependencies.repositories,
+      proactiveMessages: dependencies.proactiveMessages,
+      clock: dependencies.clock,
+      ids: createIdGenerator(),
+    });
+    if (summary.attempted + summary.sent + summary.skipped + summary.failed === 0)
+      logger.debug(summary, "主动消息 tick 无候选");
+    else logger.info(summary, "主动消息 tick 完成");
+    for (const failure of summary.errors) logger.warn({ ...failure }, "主动消息处理失败");
+  });
+  await boss.schedule(PROACTIVE_TICK_QUEUE, "*/5 * * * *", null, { tz: "UTC" });
 
   await boss.work(MEMORY_EXTRACT_QUEUE, { batchSize: 1 }, async ([job]) => {
     const parsed = memoryExtractPayloadSchema.safeParse(job?.data);

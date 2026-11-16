@@ -424,6 +424,80 @@ describe("conversation repository", () => {
     ).resolves.toMatchObject([{ ...otherConversation, lastMessage: null }]);
   });
 
+  it("lists one most recently active conversation per user and character pair", async () => {
+    const ownerA = await createUser("owner-a");
+    const ownerB = await createUser("owner-b");
+    const characterA1 = await createCharacter(ownerA);
+    const characterA2 = await createCharacter(ownerA);
+    const characterB = await createCharacter(ownerB);
+    const idleButNewer = await createConversation(
+      ownerA,
+      characterA1,
+      new Date("2026-11-05T00:00:00.000Z"),
+    );
+    const activeButOlder = await createConversation(
+      ownerA,
+      characterA1,
+      new Date("2026-11-01T00:00:00.000Z"),
+    );
+    const secondCharacterConversation = await createConversation(
+      ownerA,
+      characterA2,
+      new Date("2026-11-03T00:00:00.000Z"),
+    );
+    const otherOwnerConversation = await createConversation(
+      ownerB,
+      characterB,
+      new Date("2026-11-04T00:00:00.000Z"),
+    );
+    const activeAt = new Date("2026-11-06T00:00:00.000Z");
+    await repositories.messages.insert(
+      buildMessage({
+        conversationId: activeButOlder.id,
+        parentId: null,
+        senderType: "user",
+        senderId: ownerA,
+        content: "最近还好吗",
+        createdAt: activeAt,
+      }),
+    );
+    await repositories.messages.insert(
+      buildMessage({
+        conversationId: secondCharacterConversation.id,
+        parentId: null,
+        senderType: "character",
+        senderId: characterA2.id,
+        content: "在的",
+        createdAt: new Date("2026-11-02T00:00:00.000Z"),
+      }),
+    );
+
+    const list = await repositories.conversations.listRecentlyActive(10);
+
+    expect(list.map((item) => item.conversationId)).toEqual([
+      activeButOlder.id,
+      otherOwnerConversation.id,
+      secondCharacterConversation.id,
+    ]);
+    expect(list[0]).toEqual({
+      ownerId: ownerA,
+      characterId: characterA1.id,
+      conversationId: activeButOlder.id,
+      lastMessageAt: activeAt,
+    });
+    expect(list[1]).toEqual({
+      ownerId: ownerB,
+      characterId: characterB.id,
+      conversationId: otherOwnerConversation.id,
+      lastMessageAt: null,
+    });
+    expect(list.some((item) => item.conversationId === idleButNewer.id)).toBe(false);
+    await expect(repositories.conversations.listRecentlyActive(1)).resolves.toMatchObject([
+      { conversationId: activeButOlder.id },
+    ]);
+    await expect(repositories.conversations.listRecentlyActive(0)).resolves.toEqual([]);
+  });
+
   it("moves the memory cursor independently of the active leaf", async () => {
     const ownerId = await createUser("owner");
     const character = await createCharacter(ownerId);

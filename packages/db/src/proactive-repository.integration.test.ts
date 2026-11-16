@@ -220,6 +220,64 @@ describe("proactive trigger repository", () => {
     expect(skipped).toMatchObject({ status: "skipped", decidedAt: skippedAt, sentAt: decidedAt });
   });
 
+  it("counts sent triggers in a window and reports the latest sent time", async () => {
+    const { ownerId, characterId, conversationId } = await createFixture();
+    const firstSentAt = new Date("2026-11-16T01:00:00.000Z");
+    const secondSentAt = new Date("2026-11-16T05:00:00.000Z");
+    const first = buildTrigger({ userId: ownerId, characterId, conversationId });
+    const second = buildTrigger({
+      userId: ownerId,
+      characterId,
+      conversationId,
+      kind: "reconnect",
+    });
+    const pending = buildTrigger({ userId: ownerId, characterId, conversationId });
+    const skipped = buildTrigger({ userId: ownerId, characterId, conversationId });
+    await repositories.proactiveTriggers.insert(first);
+    await repositories.proactiveTriggers.insert(second);
+    await repositories.proactiveTriggers.insert(pending);
+    await repositories.proactiveTriggers.insert(skipped);
+    await repositories.proactiveTriggers.markStatus(first.id, "sent", firstSentAt);
+    await repositories.proactiveTriggers.markStatus(second.id, "sent", secondSentAt);
+    await repositories.proactiveTriggers.markStatus(skipped.id, "skipped", secondSentAt);
+
+    await expect(
+      repositories.proactiveTriggers.countSentSince(
+        ownerId,
+        characterId,
+        new Date("2026-11-16T00:00:00.000Z"),
+      ),
+    ).resolves.toBe(2);
+    await expect(
+      repositories.proactiveTriggers.countSentSince(
+        ownerId,
+        characterId,
+        new Date("2026-11-16T02:00:00.000Z"),
+      ),
+    ).resolves.toBe(1);
+    await expect(
+      repositories.proactiveTriggers.countSentSince(
+        ownerId,
+        characterId,
+        new Date("2026-11-16T06:00:00.000Z"),
+      ),
+    ).resolves.toBe(0);
+    await expect(repositories.proactiveTriggers.lastSentAt(ownerId, characterId)).resolves.toEqual(
+      secondSentAt,
+    );
+    const otherUserId = await createUser("other");
+    await expect(
+      repositories.proactiveTriggers.countSentSince(
+        otherUserId,
+        characterId,
+        new Date("2026-11-16T00:00:00.000Z"),
+      ),
+    ).resolves.toBe(0);
+    await expect(repositories.proactiveTriggers.lastSentAt(otherUserId, characterId)).resolves.toBe(
+      null,
+    );
+  });
+
   it("detaches the message reference when the message is deleted and cascades with the conversation", async () => {
     const { ownerId, characterId, conversationId } = await createFixture();
     const messageId = newId();

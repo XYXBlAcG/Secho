@@ -13,6 +13,7 @@ import type {
   MessageRepository,
   PromptSnapshot,
   PromptSnapshotRepository,
+  RecentlyActiveConversation,
   Repositories,
   UsageEvent,
   UsageRepository,
@@ -92,6 +93,13 @@ interface ConversationWithPreviewRow extends Record<string, unknown> {
   createdAtMs: number;
   lastMessageAtMs: number | null;
   lastMessagePreview: string | null;
+}
+
+interface RecentlyActiveConversationRow extends Record<string, unknown> {
+  ownerId: string;
+  characterId: string;
+  conversationId: string;
+  lastMessageAtMs: number | null;
 }
 
 function toCharacterVersion(row: CharacterVersionRow): CharacterVersion {
@@ -411,6 +419,44 @@ class PostgresConversationRepository implements ConversationRepository {
         lastMessageAtMs === null
           ? null
           : { createdAt: new Date(lastMessageAtMs), preview: lastMessagePreview ?? "" },
+    }));
+  }
+
+  async listRecentlyActive(limit: number): Promise<RecentlyActiveConversation[]> {
+    const result = await this.db.execute<RecentlyActiveConversationRow>(sql`
+      select "ownerId", "characterId", "conversationId", "lastMessageAtMs"
+      from (
+        select
+          c.owner_id as "ownerId",
+          c.character_id as "characterId",
+          c.id as "conversationId",
+          case
+            when latest.created_at is null then null
+            else round(extract(epoch from latest.created_at) * 1000)::double precision
+          end as "lastMessageAtMs",
+          round(extract(epoch from coalesce(latest.created_at, c.created_at)) * 1000)::double precision as "activityAtMs",
+          row_number() over (
+            partition by c.owner_id, c.character_id
+            order by coalesce(latest.created_at, c.created_at) desc, c.created_at desc, c.id desc
+          ) as rank
+        from conversations c
+        left join lateral (
+          select created_at
+          from messages
+          where conversation_id = c.id
+          order by created_at desc, id desc
+          limit 1
+        ) latest on true
+      ) ranked
+      where ranked.rank = 1
+      order by ranked."activityAtMs" desc, ranked."conversationId"
+      limit ${limit}
+    `);
+    return result.rows.map((row) => ({
+      ownerId: row.ownerId,
+      characterId: row.characterId,
+      conversationId: row.conversationId,
+      lastMessageAt: row.lastMessageAtMs === null ? null : new Date(row.lastMessageAtMs),
     }));
   }
 

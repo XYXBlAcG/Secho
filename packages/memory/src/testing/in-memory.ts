@@ -22,6 +22,7 @@ import type {
   MessageRepository,
   ProfileReview,
   ProfileReviewRepository,
+  RecentlyActiveConversation,
 } from "@secho/core";
 
 const DEFAULT_USAGE: LlmUsage = {
@@ -58,6 +59,28 @@ export class InMemoryConversationRepository implements ConversationRepository {
     return this.items
       .filter((conversation) => conversation.ownerId === ownerId)
       .map((conversation) => ({ ...conversation, lastMessage: null }));
+  }
+
+  async listRecentlyActive(limit: number): Promise<RecentlyActiveConversation[]> {
+    const latest = new Map<string, Conversation>();
+    for (const conversation of this.items) {
+      const key = `${conversation.ownerId}:${conversation.characterId}`;
+      const existing = latest.get(key);
+      if (existing === undefined || conversation.createdAt > existing.createdAt)
+        latest.set(key, conversation);
+    }
+    return [...latest.values()]
+      .sort(
+        (left, right) =>
+          right.createdAt.getTime() - left.createdAt.getTime() || left.id.localeCompare(right.id),
+      )
+      .slice(0, limit)
+      .map((conversation) => ({
+        ownerId: conversation.ownerId,
+        characterId: conversation.characterId,
+        conversationId: conversation.id,
+        lastMessageAt: null,
+      }));
   }
 
   async setActiveLeaf(conversationId: string, messageId: string): Promise<void> {

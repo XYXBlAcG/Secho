@@ -6,7 +6,7 @@ import type {
   ProactiveTrigger,
   ProactiveTriggerRepository,
 } from "@secho/core";
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNotNull } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
 import { proactiveFeedback, proactivePreferences, proactiveTriggers } from "./schema/index.ts";
 
@@ -169,6 +169,38 @@ export class PostgresProactiveTriggerRepository implements ProactiveTriggerRepos
       .orderBy(desc(proactiveTriggers.createdAt))
       .limit(limit);
     return rows.map(toProactiveTrigger);
+  }
+
+  async countSentSince(userId: string, characterId: string, since: Date): Promise<number> {
+    const rows = await this.db
+      .select({ total: count() })
+      .from(proactiveTriggers)
+      .where(
+        and(
+          eq(proactiveTriggers.userId, userId),
+          eq(proactiveTriggers.characterId, characterId),
+          eq(proactiveTriggers.status, "sent"),
+          gte(proactiveTriggers.sentAt, since),
+        ),
+      );
+    return rows[0]?.total ?? 0;
+  }
+
+  async lastSentAt(userId: string, characterId: string): Promise<Date | null> {
+    const rows = await this.db
+      .select({ sentAt: proactiveTriggers.sentAt })
+      .from(proactiveTriggers)
+      .where(
+        and(
+          eq(proactiveTriggers.userId, userId),
+          eq(proactiveTriggers.characterId, characterId),
+          eq(proactiveTriggers.status, "sent"),
+          isNotNull(proactiveTriggers.sentAt),
+        ),
+      )
+      .orderBy(desc(proactiveTriggers.sentAt))
+      .limit(1);
+    return rows[0]?.sentAt ?? null;
   }
 
   async markStatus(

@@ -22,6 +22,12 @@ export const CHAT_NATIVE_EVAL_REPORT: EvalReportDefinition = {
   sections: ["overview", "web", "telegram", "limits"],
 };
 
+export const PROACTIVE_EVAL_REPORT: EvalReportDefinition = {
+  path: fileURLToPath(new URL("2026-11-16-proactive-e2e.md", EVAL_DIRECTORY)),
+  title: "# 主动对话 worker 真实 E2E 报告（M3 验收）",
+  sections: ["setup", "cases", "samples", "limits"],
+};
+
 export interface EvalAssertion {
   item: string;
   expectation: string;

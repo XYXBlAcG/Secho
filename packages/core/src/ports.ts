@@ -13,6 +13,7 @@ import type {
   Conversation,
   ConversationMode,
   ConversationWithLastMessage,
+  RecentlyActiveConversation,
   LlmProviderSettingsRecord,
   LoreEntry,
   Memory,
@@ -77,6 +78,7 @@ export interface ConversationRepository {
   create(input: CreateConversationRecord): Promise<Conversation>;
   findById(id: string): Promise<Conversation | null>;
   listByOwnerWithPreview(ownerId: string): Promise<ConversationWithLastMessage[]>;
+  listRecentlyActive(limit: number): Promise<RecentlyActiveConversation[]>;
   setActiveLeaf(conversationId: string, messageId: string): Promise<void>;
   setMemoryCursor(conversationId: string, messageId: string | null): Promise<void>;
 }
@@ -270,6 +272,8 @@ export interface ProactiveTriggerRepository {
   insert(trigger: ProactiveTrigger): Promise<ProactiveTrigger>;
   findById(triggerId: string): Promise<ProactiveTrigger | null>;
   listByCharacter(userId: string, characterId: string, limit: number): Promise<ProactiveTrigger[]>;
+  countSentSince(userId: string, characterId: string, since: Date): Promise<number>;
+  lastSentAt(userId: string, characterId: string): Promise<Date | null>;
   markStatus(
     triggerId: string,
     status: ProactiveTriggerStatus,

@@ -5,6 +5,7 @@ import {
   getLocalTime,
   isPaused,
   isWithinQuietHours,
+  isMemoryFollowupWindow,
   minGapHours,
   scoreCandidate,
   selectCandidate,
@@ -272,6 +273,13 @@ describe("buildTriggerCandidates", () => {
         recentMemory: { ...MEMORY, sourceMessageAt: hoursAgo(100) },
       }),
     ).toEqual([]);
+  });
+
+  it("exposes the 1-3 day memory window for worker candidate discovery", () => {
+    expect(isMemoryFollowupWindow(hoursAgo(24), NOW)).toBe(true);
+    expect(isMemoryFollowupWindow(hoursAgo(72), NOW)).toBe(true);
+    expect(isMemoryFollowupWindow(hoursAgo(23), NOW)).toBe(false);
+    expect(isMemoryFollowupWindow(hoursAgo(73), NOW)).toBe(false);
   });
 
   it("orders candidates by priority: memory_followup, reconnect, greeting", () => {
