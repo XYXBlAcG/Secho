@@ -412,3 +412,9 @@ export interface ProactiveFeedback {
   note: string | null;
   createdAt: Date;
 }
+
+export interface ProactiveRecentRating {
+  kind: ProactiveTriggerKind;
+  rating: ProactiveFeedbackRating;
+  createdAt: Date;
+}

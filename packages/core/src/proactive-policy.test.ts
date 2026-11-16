@@ -6,6 +6,7 @@ import {
   isPaused,
   isWithinQuietHours,
   isMemoryFollowupWindow,
+  kindDislikeAdjustment,
   minGapHours,
   scoreCandidate,
   selectCandidate,
@@ -15,6 +16,7 @@ import type {
   ProactiveMemorySignal,
   ProactivePreferencesWindow,
 } from "./proactive-policy.ts";
+import type { ProactiveTriggerKind } from "@secho/contracts";
 
 const NOW = new Date("2026-11-16T12:00:00.000Z");
 
@@ -123,6 +125,17 @@ describe("frequency budgets", () => {
   });
 });
 
+describe("kindDislikeAdjustment", () => {
+  it("converts per-kind dislike counts into a capped penalty", () => {
+    expect(kindDislikeAdjustment("greeting", undefined)).toEqual({ penalty: 0, count: 0 });
+    expect(kindDislikeAdjustment("greeting", { greeting: 1 })).toEqual({ penalty: 0.15, count: 1 });
+    expect(kindDislikeAdjustment("greeting", { greeting: 3 })).toEqual({ penalty: 0.45, count: 3 });
+    expect(kindDislikeAdjustment("greeting", { greeting: 5 })).toEqual({ penalty: 0.45, count: 3 });
+    expect(kindDislikeAdjustment("greeting", { reconnect: 2 })).toEqual({ penalty: 0, count: 0 });
+    expect(kindDislikeAdjustment("greeting", { greeting: -1 })).toEqual({ penalty: 0, count: 0 });
+  });
+});
+
 describe("scoreCandidate", () => {
   const candidate: ProactiveCandidate = { kind: "greeting", reason: "问候", baseScore: 0.8 };
 
@@ -189,6 +202,49 @@ describe("scoreCandidate", () => {
         hasUnansweredUserMessage: false,
       }),
     ).toBe(0.4);
+  });
+
+  it("deducts per-kind dislike penalties after the base and unanswered penalties", () => {
+    expect(
+      scoreCandidate(candidate, {
+        relationshipFit: 1,
+        recentProactiveCount24h: 1,
+        hasUnansweredUserMessage: false,
+        kindDislikes: { greeting: 1 },
+      }),
+    ).toBe(0.45);
+    expect(
+      scoreCandidate(candidate, {
+        relationshipFit: 1,
+        recentProactiveCount24h: 0,
+        hasUnansweredUserMessage: true,
+        kindDislikes: { greeting: 3 },
+      }),
+    ).toBe(0.05);
+  });
+
+  it("does not penalize likes or dislikes of other kinds", () => {
+    const score = scoreCandidate(candidate, {
+      relationshipFit: 1,
+      recentProactiveCount24h: 0,
+      hasUnansweredUserMessage: false,
+    });
+    expect(
+      scoreCandidate(candidate, {
+        relationshipFit: 1,
+        recentProactiveCount24h: 0,
+        hasUnansweredUserMessage: false,
+        kindDislikes: { greeting: 0 },
+      }),
+    ).toBe(score);
+    expect(
+      scoreCandidate(candidate, {
+        relationshipFit: 1,
+        recentProactiveCount24h: 0,
+        hasUnansweredUserMessage: false,
+        kindDislikes: { reconnect: 3, memory_followup: 2 },
+      }),
+    ).toBe(score);
   });
 });
 
@@ -314,6 +370,7 @@ describe("selectCandidate", () => {
       recentProactiveCount24h?: number;
       hasUnansweredUserMessage?: boolean;
       lastProactiveAt?: Date | null;
+      kindDislikes?: Partial<Record<ProactiveTriggerKind, number>>;
     } = {},
   ) {
     return {
@@ -323,6 +380,7 @@ describe("selectCandidate", () => {
       recentProactiveCount24h: overrides.recentProactiveCount24h ?? 0,
       hasUnansweredUserMessage: overrides.hasUnansweredUserMessage ?? false,
       lastProactiveAt: overrides.lastProactiveAt ?? null,
+      ...(overrides.kindDislikes === undefined ? {} : { kindDislikes: overrides.kindDislikes }),
     };
   }
 
@@ -394,5 +452,47 @@ describe("selectCandidate", () => {
     const decision = selectCandidate([greetingCandidate, memoryCandidate], context());
     expect(decision.accepted).toBe(true);
     expect(decision.candidate?.kind).toBe("memory_followup");
+  });
+
+  it("explains the preference adjustment when dislikes lower an accepted score", () => {
+    const decision = selectCandidate(
+      [memoryCandidate],
+      context({ kindDislikes: { memory_followup: 1 } }),
+    );
+    expect(decision.accepted).toBe(true);
+    expect(decision.score).toBe(0.75);
+    expect(decision.reason).toContain("记忆回访");
+    expect(decision.reason).toContain("偏好调整");
+    expect(decision.reason).toContain("近 14 天");
+  });
+
+  it("rejects with the downweighting reason when dislikes push the score below the threshold", () => {
+    const decision = selectCandidate(
+      [greetingCandidate],
+      context({ kindDislikes: { greeting: 1 } }),
+    );
+    expect(decision.accepted).toBe(false);
+    expect(decision.score).toBe(0.45);
+    expect(decision.reason).toContain("近期同类主动消息反馈不佳，已降频");
+  });
+
+  it("keeps the generic threshold reason when the score is below it even without dislikes", () => {
+    const decision = selectCandidate(
+      [greetingCandidate],
+      context({ relationshipFit: 0, kindDislikes: { greeting: 1 } }),
+    );
+    expect(decision.accepted).toBe(false);
+    expect(decision.reason).toContain("阈值");
+    expect(decision.reason).not.toContain("反馈不佳");
+  });
+
+  it("still accepts a high scoring kind when other kinds accumulate dislikes", () => {
+    const decision = selectCandidate(
+      [greetingCandidate, memoryCandidate],
+      context({ kindDislikes: { greeting: 3 } }),
+    );
+    expect(decision.accepted).toBe(true);
+    expect(decision.candidate?.kind).toBe("memory_followup");
+    expect(decision.reason).not.toContain("偏好调整");
   });
 });

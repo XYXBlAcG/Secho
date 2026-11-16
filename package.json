@@ -24,6 +24,7 @@
     "eval:memory": "node scripts/eval-memory-persona.ts",
     "eval:naturalness": "node scripts/eval-chat-naturalness.ts",
     "eval:proactive": "node scripts/e2e-proactive.ts",
+    "eval:proactive-policy": "node scripts/eval-proactive-policy.ts",
     "eval:signals": "node scripts/e2e-real-signals.ts",
     "preset:refresh": "node scripts/refresh-preset.ts"
   },

@@ -3,6 +3,7 @@ import type {
   ProactiveFeedbackRepository,
   ProactivePreferences,
   ProactivePreferencesRepository,
+  ProactiveRecentRating,
   ProactiveTrigger,
   ProactiveTriggerRepository,
 } from "@secho/core";
@@ -275,5 +276,30 @@ export class PostgresProactiveFeedbackRepository implements ProactiveFeedbackRep
       .where(eq(proactiveFeedback.triggerId, triggerId))
       .orderBy(desc(proactiveFeedback.createdAt));
     return rows.map(toProactiveFeedback);
+  }
+
+  async listRecentRatings(
+    userId: string,
+    characterId: string,
+    since: Date,
+  ): Promise<ProactiveRecentRating[]> {
+    const rows = await this.db
+      .select({
+        kind: proactiveTriggers.kind,
+        rating: proactiveFeedback.rating,
+        createdAt: proactiveFeedback.createdAt,
+      })
+      .from(proactiveFeedback)
+      .innerJoin(proactiveTriggers, eq(proactiveFeedback.triggerId, proactiveTriggers.id))
+      .where(
+        and(
+          eq(proactiveFeedback.userId, userId),
+          eq(proactiveFeedback.characterId, characterId),
+          gte(proactiveFeedback.createdAt, since),
+        ),
+      )
+      .orderBy(desc(proactiveFeedback.createdAt))
+      .limit(100);
+    return rows.map((row) => ({ kind: row.kind, rating: row.rating, createdAt: row.createdAt }));
   }
 }

@@ -24,6 +24,7 @@ import type {
   OutboxEvent,
   ProactiveFeedback,
   ProactivePreferences,
+  ProactiveRecentRating,
   ProactiveTrigger,
   ProfileReview,
   PromptSnapshot,
@@ -286,6 +287,11 @@ export interface ProactiveFeedbackRepository {
   insert(feedback: ProactiveFeedback): Promise<ProactiveFeedback>;
   findByMessage(userId: string, messageId: string): Promise<ProactiveFeedback | null>;
   listByTrigger(triggerId: string): Promise<ProactiveFeedback[]>;
+  listRecentRatings(
+    userId: string,
+    characterId: string,
+    since: Date,
+  ): Promise<ProactiveRecentRating[]>;
 }
 
 export interface Repositories {

@@ -46,6 +46,23 @@ docker exec secho-db createdb -U secho secho_test
 
 扩展也在迁移中声明，见 [packages/db/drizzle](../packages/db/drizzle)。
 
+### 开发库迁移历史修复（0016 记录缺失）
+
+若开发库已存在迁移 0016 创建的三张表与 `messages.proactive_trigger_id`，但 `drizzle.__drizzle_migrations` 中缺少 0016 记录（例如曾手工应用过 0016 的 SQL），`pnpm db:migrate` 会重放 0016 并因 `relation already exists` 失败。先核对：迁移记录数应等于 [迁移文件数](../packages/db/drizzle)，少于它且 `proactive_*` 表已存在即命中。
+
+保留数据的修复步骤（人工执行，先备份）：
+
+1. `pg_dump "$DATABASE_URL" > backup-$(date +%Y%m%d%H%M%S).sql`
+2. 清空 0016 创建的三张表并移除消息列：
+   ```sql
+   truncate proactive_feedback, proactive_triggers, proactive_preferences;
+   alter table messages drop column proactive_trigger_id;
+   ```
+3. `pnpm db:migrate` 重新应用 0016 并补写迁移记录。
+4. 校验：迁移记录数等于迁移文件数，`\dt proactive_*` 三表存在。
+
+代价：主动偏好、触发审计与反馈被清空（历史消息保留，但 `proactive_trigger_id` 标记被移除）。不能接受时改为重建开发库（drop/create 后 `pnpm db:migrate`），代价是开发数据全部丢失。
+
 ## 配置与启动
 
 ```bash
@@ -255,8 +272,9 @@ pnpm test -- --project unit packages/attributes
 - 生成：[ProactiveMessageService](../packages/core/src/proactive-message-service.ts) 无用户消息、复用与 ChatService 相同的人格/记忆/关系/称呼/世界书上下文；固定 temperature 0.95、maxOutputTokens 200，`splitChatReply(allowMultiple:false)` 净化后写入会话 assistant 消息（`promptSnapshotId=null`、`proactiveTriggerId=触发记录`）并推进 active leaf。
 - 投递：消息始终落 Web 会话；用户存在 active Telegram 绑定时额外经 `splitChatReply(allowMultiple:true)` 分段写入 Telegram 外发 Outbox（每段间隔 400ms，由网关外发队列发送）；无绑定则只出现在 Web。
 - 审计与关闭：接受写 `pending`，成功后 `sent`（关联 `message_id`/`sent_at`），生成或投递失败 `failed`；策略拒绝写 `skipped`（`reason` 即可读原因，同 kind 6 小时内不重复写）。关闭/暂停/静默/频率上限都进入 skipped 审计，关闭不删除历史审计与反馈。
+- 反馈降频：每 tick 读取近 14 天该用户×角色的反馈（`ProactiveFeedbackRepository.listRecentRatings`，join `proactive_triggers` 取 kind、按 `created_at` 倒序、上限 100 条），按 kind 累计 dislike 数传入 [selectCandidate](../packages/core/src/proactive-policy.ts)；每个 dislike 减 0.15，最多按 3 次计（-0.45），在基础评分与未回复惩罚之后、clamp 0..1 之前扣减。接受时 reason 追加「偏好调整」说明；若该减分使原本达标的候选跌破 0.5 阈值，拒绝 reason 为「近期同类主动消息反馈不佳，已降频」。阈值、频率、静默与暂停规则不变。
 - 模型：worker 复用服务端默认 LLM 配置与用户 Web 设置里保存的 Provider；server 与 worker 需相同的 `APP_ENCRYPTION_KEY`（或 `BETTER_AUTH_SECRET`）才能解密用户密钥。
-- 测试：策略与生成单测，[tick 单测](../apps/worker/src/proactive-tick.test.ts) 覆盖关闭/暂停/静默、频率上限与最小间隔、接受、生成失败、单对异常、Telegram Outbox 分段与跳过审计去重；真实 E2E 见下。
+- 测试：策略与生成单测，[tick 单测](../apps/worker/src/proactive-tick.test.ts) 覆盖关闭/暂停/静默、频率上限与最小间隔、接受、生成失败、单对异常、Telegram Outbox 分段与跳过审计去重、反馈降频与 14 天窗口；真实 E2E 与 7 天策略仿真见下。
 
 ## 评测（人设盲测）
 
@@ -289,6 +307,16 @@ pnpm eval:proactive
 - 直接调用生产 repositories / [ProactiveMessageService](../packages/core/src/proactive-message-service.ts) / [runProactiveTick](../apps/worker/src/proactive-tick.ts)（不启动 server 与 worker）：临时用户 3 天前会话 + 2 天前 episode 记忆命中 `memory_followup`/`reconnect`，断言主动消息落库（`proactive_trigger_id`）、trigger `sent`、内容净化，再覆盖关闭/静默的 skipped 审计与解除静默后的恢复发送。
 - 使用 `DATABASE_URL`（开发库）并复制 `admin@example.com` 已保存的非 fake Provider；脚本自建临时用户并在结束时级联删除，候选发现限定临时用户以免触碰开发库历史账号。
 - 约 2 次真实模型调用；报告写入 [docs/eval/2026-11-16-proactive-e2e.md](./eval/2026-11-16-proactive-e2e.md)，实现见 [scripts/e2e-proactive.ts](../scripts/e2e-proactive.ts)。
+
+## 评测（主动消息策略 7 天仿真）
+
+```bash
+pnpm eval:proactive-policy
+```
+
+- 纯确定性仿真：不连接数据库、不调用模型，直接调用 [buildTriggerCandidates / selectCandidate](../packages/core/src/proactive-policy.ts)，从周一 00:00 UTC 起以 15 分钟步长连续模拟 7 天共 672 个 tick；默认偏好 enabled/normal/静默 23:00–08:00/UTC，`relationshipFit=0.76`，用户不回复主动消息。
+- 场景与断言：基准 7 天、暂停窗口（周三 00:00–周四 00:00 UTC）、关闭（enabled=false）、greeting dislike=2 反馈对照；断言每天 ≤2 条、相邻发送 ≥12 小时、静默时段 0 条、7 天总发送 >0 且 ≤14、同 tick 不重复、暂停窗口 0、关闭 0、反馈降频生效、所有决策 reason 非空，任一失败退出码 1。
+- 报告写入 [docs/eval/2026-11-16-proactive-policy-simulation.md](./eval/2026-11-16-proactive-policy-simulation.md)，实现见 [scripts/eval-proactive-policy.ts](../scripts/eval-proactive-policy.ts)。
 
 ## 常见问题
 

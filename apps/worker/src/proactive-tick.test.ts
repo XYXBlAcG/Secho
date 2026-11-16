@@ -243,6 +243,47 @@ function skippedTriggers(repositories: InMemoryRepositories): ProactiveTrigger[]
   return repositories.proactiveTriggers.items.filter((item) => item.status === "skipped");
 }
 
+interface RatingSeed {
+  kind: ProactiveTrigger["kind"];
+  rating: "like" | "dislike";
+  createdAt: Date;
+}
+
+async function seedRatings(
+  repositories: InMemoryRepositories,
+  ids: ReturnType<typeof createSequentialIds>,
+  pair: SeedPair,
+  seeds: readonly RatingSeed[],
+): Promise<void> {
+  for (const seed of seeds) {
+    const triggerId = ids.next();
+    await repositories.proactiveTriggers.insert({
+      id: triggerId,
+      userId: pair.ownerId,
+      characterId: pair.characterId,
+      conversationId: pair.conversationId,
+      kind: seed.kind,
+      reason: "历史主动消息",
+      score: 0.6,
+      status: "skipped",
+      messageId: null,
+      createdAt: seed.createdAt,
+      decidedAt: seed.createdAt,
+      sentAt: null,
+    });
+    await repositories.proactiveFeedback.insert({
+      id: ids.next(),
+      userId: pair.ownerId,
+      characterId: pair.characterId,
+      messageId: ids.next(),
+      triggerId,
+      rating: seed.rating,
+      note: null,
+      createdAt: seed.createdAt,
+    });
+  }
+}
+
 describe("runProactiveTick", () => {
   it("skips disabled preferences and records the rejection reason", async () => {
     const repositories = new InMemoryRepositories();
@@ -478,6 +519,84 @@ describe("runProactiveTick", () => {
     clock.advance(7 * HOUR_MS);
     await runProactiveTick(deps);
     expect(skippedTriggers(repositories)).toHaveLength(2);
+  });
+
+  it("downweights the liked kind by recent dislikes and explains the preference adjustment", async () => {
+    const repositories = new InMemoryRepositories();
+    const ids = createSequentialIds();
+    const generator = new StubProactiveMessages(repositories);
+    const pair = await createPair(repositories, ids, {
+      lastUserHoursAgo: 2,
+      lastAssistantHoursAgo: 1,
+      memoryUpdatedHoursAgo: 48,
+      preferences: { timezone: "Asia/Shanghai" },
+    });
+    await seedRatings(repositories, ids, pair, [
+      { kind: "memory_followup", rating: "dislike", createdAt: hoursAgo(9) },
+      { kind: "greeting", rating: "dislike", createdAt: hoursAgo(8) },
+      { kind: "greeting", rating: "dislike", createdAt: hoursAgo(7) },
+    ]);
+
+    const summary = await runProactiveTick(createDependencies(repositories, generator));
+
+    expect(summary).toMatchObject({ pairs: 1, sent: 1, skipped: 0, failed: 0 });
+    const sent = repositories.proactiveTriggers.items.find((item) => item.status === "sent");
+    expect(sent).toMatchObject({ kind: "memory_followup", score: 0.525 });
+    expect(sent?.reason).toContain("偏好调整");
+  });
+
+  it("skips a kind whose dislikes push the score below the threshold with a downweighting reason", async () => {
+    const repositories = new InMemoryRepositories();
+    const ids = createSequentialIds();
+    const generator = new StubProactiveMessages(repositories);
+    const pair = await createPair(repositories, ids, {
+      lastUserHoursAgo: 2,
+      lastAssistantHoursAgo: 1,
+      memoryUpdatedHoursAgo: 48,
+      preferences: { timezone: "Asia/Shanghai" },
+    });
+    await seedRatings(repositories, ids, pair, [
+      { kind: "memory_followup", rating: "dislike", createdAt: hoursAgo(9) },
+      { kind: "memory_followup", rating: "dislike", createdAt: hoursAgo(8) },
+    ]);
+
+    const summary = await runProactiveTick(createDependencies(repositories, generator));
+
+    expect(summary).toMatchObject({ pairs: 1, attempted: 0, sent: 0, skipped: 1, failed: 0 });
+    expect(generator.calls).toHaveLength(0);
+    const skipped = skippedTriggers(repositories).filter((item) =>
+      item.reason.includes("近期同类主动消息反馈不佳，已降频"),
+    );
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]?.kind).toBe("memory_followup");
+    expect(skipped[0]?.createdAt).toEqual(NOW);
+  });
+
+  it("ignores likes and dislikes older than the 14 day feedback window", async () => {
+    const repositories = new InMemoryRepositories();
+    const ids = createSequentialIds();
+    const generator = new StubProactiveMessages(repositories);
+    const pair = await createPair(repositories, ids, {
+      lastUserHoursAgo: 2,
+      lastAssistantHoursAgo: 1,
+      memoryUpdatedHoursAgo: 48,
+      preferences: { timezone: "Asia/Shanghai" },
+    });
+    const old = 15 * 24;
+    await seedRatings(repositories, ids, pair, [
+      { kind: "memory_followup", rating: "like", createdAt: hoursAgo(10) },
+      { kind: "memory_followup", rating: "like", createdAt: hoursAgo(9) },
+      { kind: "memory_followup", rating: "like", createdAt: hoursAgo(8) },
+      { kind: "memory_followup", rating: "dislike", createdAt: hoursAgo(old) },
+      { kind: "memory_followup", rating: "dislike", createdAt: hoursAgo(old + 1) },
+    ]);
+
+    const summary = await runProactiveTick(createDependencies(repositories, generator));
+
+    expect(summary).toMatchObject({ pairs: 1, sent: 1, skipped: 0, failed: 0 });
+    const sent = repositories.proactiveTriggers.items.find((item) => item.status === "sent");
+    expect(sent?.score).toBe(0.675);
+    expect(sent?.reason).not.toContain("偏好调整");
   });
 
   it("limits each tick to the configured number of pairs", async () => {

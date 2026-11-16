@@ -27,6 +27,7 @@ import type {
   OutboxEvent,
   ProactiveFeedback,
   ProactivePreferences,
+  ProactiveRecentRating,
   ProactiveTrigger,
   ProfileReview,
   PromptSnapshot,
@@ -944,6 +945,11 @@ export class InMemoryProactiveTriggerRepository implements ProactiveTriggerRepos
 
 export class InMemoryProactiveFeedbackRepository implements ProactiveFeedbackRepository {
   readonly items: ProactiveFeedback[] = [];
+  private readonly triggers: ProactiveTrigger[];
+
+  constructor(triggers: ProactiveTrigger[]) {
+    this.triggers = triggers;
+  }
 
   async insert(feedback: ProactiveFeedback): Promise<ProactiveFeedback> {
     this.items.push({ ...feedback });
@@ -958,6 +964,33 @@ export class InMemoryProactiveFeedbackRepository implements ProactiveFeedbackRep
 
   async listByTrigger(triggerId: string): Promise<ProactiveFeedback[]> {
     return this.items.filter((item) => item.triggerId === triggerId);
+  }
+
+  async listRecentRatings(
+    userId: string,
+    characterId: string,
+    since: Date,
+  ): Promise<ProactiveRecentRating[]> {
+    const ratings: ProactiveRecentRating[] = [];
+    for (const feedback of this.items) {
+      if (
+        feedback.userId !== userId ||
+        feedback.characterId !== characterId ||
+        feedback.triggerId === null ||
+        feedback.createdAt.getTime() < since.getTime()
+      )
+        continue;
+      const trigger = this.triggers.find((item) => item.id === feedback.triggerId);
+      if (trigger === undefined) continue;
+      ratings.push({
+        kind: trigger.kind,
+        rating: feedback.rating,
+        createdAt: feedback.createdAt,
+      });
+    }
+    return ratings
+      .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
+      .slice(0, 100);
   }
 }
 
@@ -979,7 +1012,9 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly profileReviews = new InMemoryProfileReviewRepository();
   readonly proactivePreferences = new InMemoryProactivePreferencesRepository();
   readonly proactiveTriggers = new InMemoryProactiveTriggerRepository();
-  readonly proactiveFeedback = new InMemoryProactiveFeedbackRepository();
+  readonly proactiveFeedback = new InMemoryProactiveFeedbackRepository(
+    this.proactiveTriggers.items,
+  );
   readonly telegram = new InMemoryTelegramRepository();
   readonly telegramGateway = new InMemoryTelegramGatewayRepository();
 

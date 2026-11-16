@@ -1,4 +1,4 @@
-import { splitChatReply } from "@secho/contracts";
+import { splitChatReply, type ProactiveTriggerKind } from "@secho/contracts";
 import {
   buildTriggerCandidates,
   createDefaultProactivePreferences,
@@ -24,6 +24,7 @@ const RECENTLY_ACTIVE_LIMIT = 200;
 const SKIPPED_AUDIT_WINDOW_MS = 6 * 3_600_000;
 const SKIPPED_AUDIT_LOOKBACK = 50;
 const DAILY_WINDOW_MS = 24 * 3_600_000;
+const FEEDBACK_WINDOW_MS = 14 * 24 * 3_600_000;
 const TELEGRAM_SEGMENT_DELAY_MS = 400;
 
 export interface ProactiveMessageGenerator {
@@ -188,6 +189,16 @@ async function processPair(
     pair.characterId,
     new Date(now.getTime() - DAILY_WINDOW_MS),
   );
+  const recentRatings = await repositories.proactiveFeedback.listRecentRatings(
+    pair.ownerId,
+    pair.characterId,
+    new Date(now.getTime() - FEEDBACK_WINDOW_MS),
+  );
+  const kindDislikes: Partial<Record<ProactiveTriggerKind, number>> = {};
+  for (const rating of recentRatings) {
+    if (rating.rating !== "dislike") continue;
+    kindDislikes[rating.kind] = (kindDislikes[rating.kind] ?? 0) + 1;
+  }
   const candidates = buildTriggerCandidates({
     now,
     lastUserMessageAt: lastUserMessage?.createdAt ?? null,
@@ -202,6 +213,7 @@ async function processPair(
     lastProactiveAt,
     relationshipFit: relationshipFit(relationship),
     recentProactiveCount24h,
+    kindDislikes,
     hasUnansweredUserMessage:
       lastUserMessage !== undefined &&
       (lastAssistantMessage === undefined ||

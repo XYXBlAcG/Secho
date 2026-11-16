@@ -18,3 +18,4 @@
 - [计划：聊天原生化回复与更详细的角色资料](./plans/2026-11-15-chat-native-style.md)。
 - [计划：主动对话引擎（M3）](./plans/2026-11-16-proactive-companion.md)：偏好/触发/反馈数据与纯策略、worker 每 5 分钟生成与投递、审计与关闭语义。
 - [主动对话 worker 真实 E2E（2026-11-16）](./eval/2026-11-16-proactive-e2e.md)：临时用户 3 天前会话 + episode 记忆，真实 Provider 验证生成落库、trigger sent、关闭/静默审计与恢复发送。
+- [主动消息策略 7 天仿真（2026-11-16）](./eval/2026-11-16-proactive-policy-simulation.md)：纯策略 672 tick 仿真，覆盖日上限、最小间隔、静默、暂停、关闭与反馈降频，10 项断言通过。

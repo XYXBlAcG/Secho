@@ -310,6 +310,7 @@ function buildFeedback(input: {
   messageId: string;
   triggerId: string | null;
   rating?: ProactiveFeedback["rating"];
+  createdAt?: Date;
 }): ProactiveFeedback {
   return {
     id: newId(),
@@ -319,7 +320,7 @@ function buildFeedback(input: {
     triggerId: input.triggerId,
     rating: input.rating ?? "like",
     note: "正好想聊",
-    createdAt: baseTime,
+    createdAt: input.createdAt ?? baseTime,
   };
 }
 
@@ -395,5 +396,155 @@ describe("proactive feedback repository", () => {
     await expect(
       repositories.proactiveFeedback.findByMessage(ownerId, secondMessage),
     ).resolves.toBeNull();
+  });
+
+  it("lists recent ratings with joined trigger kinds newest first and filters by time", async () => {
+    const { ownerId, characterId, conversationId } = await createFixture();
+    const seeds: Array<{
+      kind: ProactiveTrigger["kind"];
+      rating: ProactiveFeedback["rating"];
+      createdAt: Date;
+    }> = [
+      { kind: "greeting", rating: "like", createdAt: new Date("2026-11-15T08:00:00.000Z") },
+      { kind: "reconnect", rating: "dislike", createdAt: new Date("2026-11-16T09:00:00.000Z") },
+      {
+        kind: "memory_followup",
+        rating: "dislike",
+        createdAt: new Date("2026-11-16T10:00:00.000Z"),
+      },
+    ];
+    for (const seed of seeds) {
+      const trigger = buildTrigger({
+        userId: ownerId,
+        characterId,
+        conversationId,
+        kind: seed.kind,
+        createdAt: seed.createdAt,
+      });
+      await repositories.proactiveTriggers.insert(trigger);
+      const messageId = await insertProactiveMessage(conversationId, trigger.id);
+      await repositories.proactiveFeedback.insert(
+        buildFeedback({
+          userId: ownerId,
+          characterId,
+          messageId,
+          triggerId: trigger.id,
+          rating: seed.rating,
+          createdAt: seed.createdAt,
+        }),
+      );
+    }
+    const ratings = await repositories.proactiveFeedback.listRecentRatings(
+      ownerId,
+      characterId,
+      new Date("2026-11-15T00:00:00.000Z"),
+    );
+    expect(ratings).toEqual([
+      {
+        kind: "memory_followup",
+        rating: "dislike",
+        createdAt: new Date("2026-11-16T10:00:00.000Z"),
+      },
+      {
+        kind: "reconnect",
+        rating: "dislike",
+        createdAt: new Date("2026-11-16T09:00:00.000Z"),
+      },
+      { kind: "greeting", rating: "like", createdAt: new Date("2026-11-15T08:00:00.000Z") },
+    ]);
+    const recent = await repositories.proactiveFeedback.listRecentRatings(
+      ownerId,
+      characterId,
+      new Date("2026-11-16T00:00:00.000Z"),
+    );
+    expect(recent.map((item) => item.kind)).toEqual(["memory_followup", "reconnect"]);
+  });
+
+  it("isolates recent ratings by tenant and skips feedback without a trigger", async () => {
+    const { ownerId, characterId, conversationId } = await createFixture();
+    const trigger = buildTrigger({ userId: ownerId, characterId, conversationId });
+    await repositories.proactiveTriggers.insert(trigger);
+    const ratedMessage = await insertProactiveMessage(conversationId, trigger.id);
+    await repositories.proactiveFeedback.insert(
+      buildFeedback({
+        userId: ownerId,
+        characterId,
+        messageId: ratedMessage,
+        triggerId: trigger.id,
+        rating: "dislike",
+      }),
+    );
+    const otherUserId = await createUser("other");
+    const otherUserTrigger = buildTrigger({
+      userId: otherUserId,
+      characterId,
+      conversationId,
+      kind: "reconnect",
+    });
+    await repositories.proactiveTriggers.insert(otherUserTrigger);
+    await repositories.proactiveFeedback.insert(
+      buildFeedback({
+        userId: otherUserId,
+        characterId,
+        messageId: await insertProactiveMessage(conversationId, otherUserTrigger.id),
+        triggerId: otherUserTrigger.id,
+        rating: "dislike",
+      }),
+    );
+    const otherCharacter = await repositories.characters.createWithVersion({
+      id: newId(),
+      ownerId,
+      name: "另一个角色",
+      nickname: null,
+      versionId: newId(),
+      core,
+      profile: null,
+      attributeWeights: {},
+      sourceCard: {},
+      loreEntries: [],
+      createdAt: baseTime,
+    });
+    const otherConversation = await repositories.conversations.create({
+      id: newId(),
+      ownerId,
+      characterId: otherCharacter.id,
+      characterVersionId: otherCharacter.currentVersionId,
+      mode: "companion",
+      title: otherCharacter.name,
+      createdAt: baseTime,
+    });
+    const otherCharacterTrigger = buildTrigger({
+      userId: ownerId,
+      characterId: otherCharacter.id,
+      conversationId: otherConversation.id,
+      kind: "memory_followup",
+    });
+    await repositories.proactiveTriggers.insert(otherCharacterTrigger);
+    await repositories.proactiveFeedback.insert(
+      buildFeedback({
+        userId: ownerId,
+        characterId: otherCharacter.id,
+        messageId: await insertProactiveMessage(otherConversation.id, otherCharacterTrigger.id),
+        triggerId: otherCharacterTrigger.id,
+        rating: "dislike",
+      }),
+    );
+    const detachedMessage = await insertProactiveMessage(conversationId, trigger.id);
+    await repositories.proactiveFeedback.insert(
+      buildFeedback({
+        userId: ownerId,
+        characterId,
+        messageId: detachedMessage,
+        triggerId: null,
+        rating: "dislike",
+      }),
+    );
+    const ratings = await repositories.proactiveFeedback.listRecentRatings(
+      ownerId,
+      characterId,
+      new Date("2026-11-16T00:00:00.000Z"),
+    );
+    expect(ratings).toHaveLength(1);
+    expect(ratings[0]).toMatchObject({ kind: "greeting", rating: "dislike" });
   });
 });

@@ -1,6 +1,6 @@
 # Secho 实施计划
 
-> 状态：执行中（M0 已交付，2026-11-14）  
+> 状态：执行中（M0–M3 已交付，2026-11-16）  
 > 日期：2026-11-14  
 > 范围：产品定位、关键设计、技术架构、数据模型、共享内核、联合开发、里程碑、验收与风险  
 > 产品名：Secho（super-echo 的缩写；原计划代号 ChatBot，2026-11-14 起统一重命名）  
@@ -1353,7 +1353,7 @@ G2 只依赖 Secho M1 的角色版本，可在 J1 后提前启动，不依赖 M2
 
 M2-C 巩固/反思/审阅与评测（2026-11-15 交付）：滚动摘要（≥30 条且距上次 ≥20 条，旧摘要 superseded）、每日 reflection（「最近关于对方的三件事」，24h 去重）、每周「我目前记住的你」画像审阅（`profile_reviews`，迁移 0008，Web 记忆页接受/忽略）；worker 每日 03:00 UTC 衰减+反思、每周一 04:00 UTC 生成审阅。评测报告见 [docs/eval/2026-11-15-memory-persona-eval.md](./eval/2026-11-15-memory-persona-eval.md)：种子事实召回 30/30=100%、跨角色泄漏 0、secret 0、人格偏移 ±25 上限/locked 零漂移/硬冲突拒绝/回滚归零/衰减、关系升级均通过；真实模型信号 E2E 5/5（偏好表达→15s 内抽取→人格时间线 frank 0→6、关系 acquaintance→回滚清零）。已知问题（后续修复）：① 角色基础权重自身已含 hard 冲突时，人格信号会被误判拒绝（应只拒绝本次更新新引入的冲突）；② 适应层可对基础权重 0 的属性产生偏移，是否允许需产品确认。
 
-### 4.6 M3：随时在场
+### 4.6 M3：随时在场（2026-11-16 完成）
 
 交付：
 
@@ -1473,6 +1473,8 @@ M3 实现记录（2026-11-15）：Telegram 基础与网关已交付——加密 
 M3 主动对话地基（2026-11-16 交付）：迁移 0016 新增 `proactive_preferences`（用户×角色的开关/频率/静默时段/时区/暂停）、`proactive_triggers`（每次决策的 kind/reason/score/status 审计，message_id 关联实际消息）、`proactive_feedback`（对主动消息的 like/dislike）与 `messages.proactive_trigger_id` 主动标记；契约 [proactive.ts](../packages/contracts/src/proactive.ts)；纯策略 [proactive-policy.ts](../packages/core/src/proactive-policy.ts)（本地时区换算、跨午夜静默、暂停、low/normal/high 日上限与最小间隔、greeting/reconnect/memory_followup 候选、评分 `base×(0.5+0.5×fit)−0.2×24h 已发−0.3×未回复` 与 0.5 阈值、决策解释）及单测；[ProactivePreferencesService](../packages/core/src/proactive-preferences-service.ts)（归属校验、默认值、部分更新、暂停）与 [ProactiveFeedbackService](../packages/core/src/proactive-feedback-service.ts)（审计列表、本人主动消息反馈、重复 400）；API `GET/PUT /api/characters/:id/proactive-preferences`、`GET /api/characters/:id/proactive-triggers`、`POST /api/messages/:id/proactive-feedback`；真实 Postgres 集成覆盖偏好默认/更新/租户隔离、审计列表、反馈 400/404 与外键置空/级联。设计与 worker 投递接入点见 [主动对话引擎计划](./plans/2026-11-16-proactive-companion.md)。未做（已由下一段 worker 交付）：worker 定时生成/投递。
 
 M3 主动对话 worker（2026-11-16 交付）：pg-boss 队列 `proactive.tick`（每 5 分钟）执行 [runProactiveTick](../apps/worker/src/proactive-tick.ts)——`ConversationRepository.listRecentlyActive` 取每个用户×角色最近活跃会话（上限 200、每 tick 最多 20 对），复用 [proactive-policy.ts](../packages/core/src/proactive-policy.ts) 与 `countSentSince`/`lastSentAt` 决策；接受时 [ProactiveMessageService](../packages/core/src/proactive-message-service.ts) 在无用户消息下生成（temperature 0.95/200 tokens，复用人物/记忆/关系/称呼/世界书上下文），`splitChatReply` 净化后写入会话 assistant 消息（`prompt_snapshot_id=null`、`proactive_trigger_id`）并推进 active leaf；存在 active Telegram 绑定时分段写入外发 Outbox（400ms 间隔），否则仅 Web。策略拒绝写 `skipped` 审计（同 kind 6 小时内去重），生成/投递失败写 `failed`；单对异常不阻塞其他对。真实 E2E `pnpm eval:proactive`（临时用户 3 天前会话 + 2 天前 episode，覆盖生成落库/trigger sent/关闭与静默 skipped/恢复发送）见 [报告](./eval/2026-11-16-proactive-e2e.md)。剩余：Web 设置/反馈 UI（apps/web）、Telegram 真实 Bot 主动下发验证、7 天连续 tick 模拟验收、反馈驱动评分。
+
+M3 收尾（2026-11-16 交付，M3 里程碑完成）：反馈降频——`ProactiveFeedbackRepository.listRecentRatings`（近 14 天、join `proactive_triggers` 取 kind、按时间倒序上限 100、租户隔离；Postgres 实现 + 真实 PG 集成测试，内存替身同步）与 [proactive-policy.ts](../packages/core/src/proactive-policy.ts) 的 `kindDislikes` 减分（每个 dislike -0.15、最多按 3 次计，在基础评分/未回复惩罚之后、clamp 0..1 之前；接受时 reason 追加「偏好调整」，因减分跌破 0.5 阈值时 reason 为「近期同类主动消息反馈不佳，已降频」），[worker tick](../apps/worker/src/proactive-tick.ts) 每 tick 聚合近 14 天反馈后传入策略；反馈 UI 已在消息上接入。7 天策略仿真 `pnpm eval:proactive-policy`（[eval-proactive-policy.ts](../scripts/eval-proactive-policy.ts)，672 tick、纯策略无 IO、确定性）10/10 断言通过：日上限、最小间隔、静默 0 发送、7 天总量、同 tick 不重复、暂停窗口 0、关闭 0、反馈降频、候选覆盖与决策原因可读；报告 [docs/eval/2026-11-16-proactive-policy-simulation.md](./eval/2026-11-16-proactive-policy-simulation.md)。开发库 0016 迁移记录缺失的保留数据修复步骤见 [dev.md](./dev.md) 的「开发库迁移历史修复」。M3 验收口径完成：Telegram 文本聊天、主动在 7 天仿真中合规无重复、关闭后不再发、429 恢复；Webhook、多 Bot、群话题映射不在本里程碑 MVP 范围，留待 M3+ 后续。
 
 ## 5. 验收与指标
 

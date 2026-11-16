@@ -28,6 +28,12 @@ export const PROACTIVE_EVAL_REPORT: EvalReportDefinition = {
   sections: ["setup", "cases", "samples", "limits"],
 };
 
+export const PROACTIVE_POLICY_EVAL_REPORT: EvalReportDefinition = {
+  path: fileURLToPath(new URL("2026-11-16-proactive-policy-simulation.md", EVAL_DIRECTORY)),
+  title: "# 主动消息策略 7 天仿真验收报告（M3 收尾）",
+  sections: ["method", "timeline", "feedback", "assertions", "limits"],
+};
+
 export interface EvalAssertion {
   item: string;
   expectation: string;

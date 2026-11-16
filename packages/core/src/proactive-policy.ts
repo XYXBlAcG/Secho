@@ -2,6 +2,9 @@ import type { ProactiveFrequency, ProactiveTriggerKind } from "@secho/contracts"
 
 export const PROACTIVE_SCORE_THRESHOLD = 0.5;
 
+const DISLIKE_PENALTY_STEP = 0.15;
+const DISLIKE_PENALTY_MAX_COUNT = 3;
+const DISLIKE_WINDOW_LABEL = "近 14 天";
 const DAILY_CAP: Record<ProactiveFrequency, number> = { low: 1, normal: 2, high: 3 };
 const MIN_GAP_HOURS: Record<ProactiveFrequency, number> = { low: 24, normal: 12, high: 6 };
 const CANDIDATE_PRIORITY: Record<ProactiveTriggerKind, number> = {
@@ -51,6 +54,7 @@ export interface ScoreContext {
   relationshipFit: number;
   recentProactiveCount24h: number;
   hasUnansweredUserMessage: boolean;
+  kindDislikes?: Partial<Record<ProactiveTriggerKind, number>>;
 }
 
 export interface CandidateSelectionContext extends ScoreContext {
@@ -81,6 +85,14 @@ function hoursBetween(from: Date, to: Date): number {
 function quietMinutes(value: string): number {
   const [hour, minute] = value.split(":");
   return Number(hour) * 60 + Number(minute);
+}
+
+export function kindDislikeAdjustment(
+  kind: ProactiveTriggerKind,
+  kindDislikes: Partial<Record<ProactiveTriggerKind, number>> | undefined,
+): { penalty: number; count: number } {
+  const count = Math.min(Math.max(0, kindDislikes?.[kind] ?? 0), DISLIKE_PENALTY_MAX_COUNT);
+  return { penalty: roundScore(DISLIKE_PENALTY_STEP * count), count };
 }
 
 export function getLocalTime(now: Date, timeZone: string): LocalTime {
@@ -175,7 +187,10 @@ export function scoreCandidate(candidate: ProactiveCandidate, context: ScoreCont
   const fit = clamp(context.relationshipFit, 0, 1);
   const recent = Math.max(0, context.recentProactiveCount24h);
   const penalty = 0.2 * recent + (context.hasUnansweredUserMessage ? 0.3 : 0);
-  return roundScore(clamp(candidate.baseScore * (0.5 + 0.5 * fit) - penalty, 0, 1));
+  const dislike = kindDislikeAdjustment(candidate.kind, context.kindDislikes);
+  return roundScore(
+    clamp(candidate.baseScore * (0.5 + 0.5 * fit) - penalty - dislike.penalty, 0, 1),
+  );
 }
 
 function reject(reason: string, score = 0): ProactiveDecision {
@@ -217,16 +232,27 @@ export function selectCandidate(
   );
   const best = scored[0];
   if (best === undefined) return reject("当前没有可用的主动触发");
-  if (best.score < PROACTIVE_SCORE_THRESHOLD)
+  const dislike = kindDislikeAdjustment(best.candidate.kind, context.kindDislikes);
+  if (best.score < PROACTIVE_SCORE_THRESHOLD) {
+    if (dislike.penalty > 0 && best.score + dislike.penalty >= PROACTIVE_SCORE_THRESHOLD)
+      return reject(
+        `近期同类主动消息反馈不佳，已降频（候选 ${best.candidate.kind} 评分 ${best.score.toFixed(3)} 低于推荐阈值 ${PROACTIVE_SCORE_THRESHOLD}）`,
+        best.score,
+      );
     return reject(
       `候选 ${best.candidate.kind} 评分 ${best.score.toFixed(3)} 低于推荐阈值 ${PROACTIVE_SCORE_THRESHOLD}`,
       best.score,
     );
+  }
   const fit = clamp(context.relationshipFit, 0, 1);
+  const dislikeNote =
+    dislike.penalty > 0
+      ? `；偏好调整：${DISLIKE_WINDOW_LABEL}同类 dislike ${dislike.count} 次，评分减 ${dislike.penalty.toFixed(2)}`
+      : "";
   return {
     accepted: true,
     candidate: best.candidate,
     score: best.score,
-    reason: `${best.candidate.reason}；评分 ${best.score.toFixed(3)}（关系亲和 ${fit.toFixed(2)}，24 小时内已发 ${context.recentProactiveCount24h} 条）`,
+    reason: `${best.candidate.reason}；评分 ${best.score.toFixed(3)}（关系亲和 ${fit.toFixed(2)}，24 小时内已发 ${context.recentProactiveCount24h} 条）${dislikeNote}`,
   };
 }
