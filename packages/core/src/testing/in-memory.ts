@@ -14,7 +14,7 @@ import type {
   Conversation,
   ConversationWithLastMessage,
   RecentlyActiveConversation,
-  LlmProviderSettingsRecord,
+  LlmProviderConfig,
   LoreEntry,
   RelationshipState,
   TraitEvidence,
@@ -49,8 +49,8 @@ import type {
   CreateCharacterRecord,
   CreateConversationRecord,
   IdGenerator,
+  LlmProviderConfigRepository,
   LlmProviderResolver,
-  LlmProviderSettingsRepository,
   LoreEntryRepository,
   MemoryDerivationRepository,
   MemoryExtractionRunRepository,
@@ -78,6 +78,7 @@ import type {
   UnitOfWork,
   UsageRepository,
 } from "../ports.ts";
+import { LlmProviderConfigSettingsAdapter } from "../llm-provider-config-adapter.ts";
 
 export const EMPTY_ATTRIBUTE_PLAN: AttributePlan = {
   templateVersion: "persona-test",
@@ -394,23 +395,51 @@ export class InMemoryLoreEntryRepository implements LoreEntryRepository {
   }
 }
 
-export class InMemoryLlmSettingsRepository implements LlmProviderSettingsRepository {
-  readonly items: LlmProviderSettingsRecord[] = [];
+export class InMemoryLlmProviderConfigRepository implements LlmProviderConfigRepository {
+  readonly items: LlmProviderConfig[] = [];
 
-  async findByUserId(userId: string): Promise<LlmProviderSettingsRecord | null> {
-    return this.items.find((item) => item.userId === userId) ?? null;
+  async listByUser(userId: string): Promise<LlmProviderConfig[]> {
+    return this.items.filter((item) => item.userId === userId);
   }
 
-  async upsert(record: LlmProviderSettingsRecord): Promise<LlmProviderSettingsRecord> {
-    const index = this.items.findIndex((item) => item.userId === record.userId);
-    if (index >= 0) this.items[index] = record;
-    else this.items.push(record);
-    return record;
+  async findById(id: string): Promise<LlmProviderConfig | null> {
+    return this.items.find((item) => item.id === id) ?? null;
   }
 
-  async deleteByUserId(userId: string): Promise<void> {
-    const index = this.items.findIndex((item) => item.userId === userId);
+  async findActiveByUser(userId: string): Promise<LlmProviderConfig | null> {
+    return this.items.find((item) => item.userId === userId && item.isActive) ?? null;
+  }
+
+  async create(config: LlmProviderConfig): Promise<LlmProviderConfig> {
+    this.items.push(config);
+    return config;
+  }
+
+  async update(config: LlmProviderConfig): Promise<LlmProviderConfig> {
+    const index = this.items.findIndex((item) => item.id === config.id);
+    if (index < 0) throw new Error(`llm provider config ${config.id} 不存在`);
+    this.items[index] = config;
+    return config;
+  }
+
+  async delete(id: string): Promise<void> {
+    const index = this.items.findIndex((item) => item.id === id);
     if (index >= 0) this.items.splice(index, 1);
+  }
+
+  async deleteAllByUser(userId: string): Promise<void> {
+    for (let index = this.items.length - 1; index >= 0; index -= 1) {
+      if (this.items[index]?.userId === userId) this.items.splice(index, 1);
+    }
+  }
+
+  async activate(userId: string, id: string): Promise<LlmProviderConfig | null> {
+    const target = this.items.find((item) => item.userId === userId && item.id === id);
+    if (!target) return null;
+    for (const item of this.items) {
+      if (item.userId === userId) item.isActive = item.id === id;
+    }
+    return target;
   }
 }
 
@@ -1001,7 +1030,8 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly conversations = new InMemoryConversationRepository(this.messages);
   readonly snapshots = new InMemoryPromptSnapshotRepository();
   readonly usage = new InMemoryUsageRepository();
-  readonly llmSettings = new InMemoryLlmSettingsRepository();
+  readonly llmProviderConfigs = new InMemoryLlmProviderConfigRepository();
+  readonly llmSettings = new LlmProviderConfigSettingsAdapter(this.llmProviderConfigs);
   readonly addresses = new InMemoryUserCharacterAddressRepository();
   readonly memory = new InMemoryMemoryRepository();
   readonly memoryDerivations = new InMemoryMemoryDerivationRepository();

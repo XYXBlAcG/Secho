@@ -1,4 +1,4 @@
-import type { AttributePlan, LlmProviderOption, PromptPlan } from "@secho/contracts";
+import type { AttributePlan, PromptPlan } from "@secho/contracts";
 import type { PromptTokenCounts } from "@secho/core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
@@ -157,23 +157,6 @@ export const outbox = pgTable(
   },
   (table) => [index("idx_outbox_status_created_at").on(table.status, table.createdAt)],
 );
-
-export const llmProviderSettings = pgTable("llm_provider_settings", {
-  id: uuid("id").primaryKey(),
-  userId: text("user_id")
-    .notNull()
-    .unique()
-    .references(() => users.id, { onDelete: "cascade" }),
-  provider: text("provider", { enum: ["fake", "openai-compatible", "ollama"] })
-    .$type<LlmProviderOption>()
-    .notNull(),
-  baseUrl: text("base_url"),
-  model: text("model").notNull(),
-  apiKeyCiphertext: text("api_key_ciphertext"),
-  apiKeyHint: text("api_key_hint"),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-});
 
 export const userCharacterAddresses = pgTable(
   "user_character_addresses",

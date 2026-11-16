@@ -18,10 +18,11 @@ import type {
   UsageEvent,
   UsageRepository,
 } from "@secho/core";
+import { LlmProviderConfigSettingsAdapter } from "@secho/core";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
 import { PostgresUserCharacterAddressRepository } from "./address-repository.ts";
-import { PostgresLlmProviderSettingsRepository } from "./llm-settings-repository.ts";
+import { PostgresLlmProviderConfigRepository } from "./llm-provider-config-repository.ts";
 import { PostgresLoreEntryRepository } from "./lore-repository.ts";
 import { PostgresProfileReviewRepository } from "./profile-review-repository.ts";
 import { PostgresMemoryRepository } from "./memory-repository.ts";
@@ -594,13 +595,15 @@ class PostgresUsageRepository implements UsageRepository {
 }
 
 export function createRepositories(executor: DbExecutor): Repositories {
+  const llmProviderConfigs = new PostgresLlmProviderConfigRepository(executor);
   return {
     characters: new PostgresCharacterRepository(executor),
     conversations: new PostgresConversationRepository(executor),
     messages: new PostgresMessageRepository(executor),
     snapshots: new PostgresPromptSnapshotRepository(executor),
     usage: new PostgresUsageRepository(executor),
-    llmSettings: new PostgresLlmProviderSettingsRepository(executor),
+    llmSettings: new LlmProviderConfigSettingsAdapter(llmProviderConfigs),
+    llmProviderConfigs,
     lore: new PostgresLoreEntryRepository(executor),
     profileReviews: new PostgresProfileReviewRepository(executor),
     proactivePreferences: new PostgresProactivePreferencesRepository(executor),

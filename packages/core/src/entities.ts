@@ -157,6 +157,20 @@ export interface UsageEvent {
   createdAt: Date;
 }
 
+export interface LlmProviderConfig {
+  id: string;
+  userId: string;
+  name: string;
+  provider: LlmProviderName;
+  baseUrl: string | null;
+  model: string;
+  apiKeyCiphertext: string | null;
+  apiKeyHint: string | null;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface LlmProviderSettingsRecord {
   id: string;
   userId: string;

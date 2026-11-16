@@ -167,7 +167,7 @@ async function main(): Promise<void> {
   try {
     validateAttributeDefinitions(curatedAttributes);
     const users = await database.pool.query<{ id: string; email: string }>(
-      "select u.id, u.email from llm_provider_settings s join users u on u.id = s.user_id order by u.created_at limit 1",
+      "select u.id, u.email from llm_provider_configs c join users u on u.id = c.user_id where c.is_active order by u.created_at limit 1",
     );
     const targetEmail = process.env["EVAL_USER_EMAIL"];
     const candidates = targetEmail

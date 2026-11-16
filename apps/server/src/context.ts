@@ -5,6 +5,7 @@ import {
   CharacterService,
   ChatService,
   ConversationService,
+  LlmProviderConfigService,
   MemoryService,
   PersonaEditService,
   PersonaEvolutionService,
@@ -36,6 +37,7 @@ import {
   ChatPromptComposer,
   createEmbeddingProvider,
   createLlmProvider,
+  createLlmProviderBuilder,
   createLlmSettingsRuntime,
 } from "@secho/llm";
 import { createMemoryRetriever } from "@secho/memory";
@@ -57,6 +59,7 @@ export interface AppContext {
     preview: PersonaPreviewService;
     personaEdit: PersonaEditService;
     llmSettings: LlmSettingsService;
+    llmProviderConfigs: LlmProviderConfigService;
     telegramSettings: TelegramSettingsService;
     telegramLinks: TelegramLinkService;
     memory: MemoryService;
@@ -86,6 +89,14 @@ export function createAppContext(config: AppConfig): AppContext {
     settings: repositories.llmSettings,
     ids,
     clock,
+    allowPrivateBaseUrls: config.llmAllowPrivateBaseUrls,
+  });
+  const llmProviderConfigs = new LlmProviderConfigService({
+    configs: repositories.llmProviderConfigs,
+    cipher,
+    ids,
+    clock,
+    providerBuilder: createLlmProviderBuilder(config.llm),
     allowPrivateBaseUrls: config.llmAllowPrivateBaseUrls,
   });
   const telegramSettings = new TelegramSettingsService({
@@ -202,6 +213,7 @@ export function createAppContext(config: AppConfig): AppContext {
       preview,
       personaEdit,
       llmSettings,
+      llmProviderConfigs,
       telegramSettings,
       telegramLinks,
       memory,

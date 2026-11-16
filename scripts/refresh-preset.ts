@@ -1,8 +1,8 @@
 import { loadConfig } from "@secho/config";
 import { createDatabase } from "@secho/db";
-import { banamiPreset } from "../apps/server/src/presets/banami.ts";
+import { characterPresets } from "../apps/server/src/presets/index.ts";
 
-const PRESETS = [banamiPreset];
+const PRESETS = characterPresets;
 
 const config = loadConfig();
 const database = createDatabase(config.databaseUrl);

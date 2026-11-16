@@ -1,18 +1,26 @@
 import { LlmError } from "@secho/contracts";
 import { describe, expect, it } from "vitest";
 import { createSecretCipher } from "./crypto.ts";
+import type { HostnameResolver } from "./llm-base-url.ts";
+import { LlmProviderConfigSettingsAdapter } from "./llm-provider-config-adapter.ts";
+import type { ProviderBuildInput } from "./llm-provider-config-rules.ts";
+import { LlmSettingsError } from "./llm-settings-error.ts";
+import { LlmSettingsService } from "./llm-settings-service.ts";
+import type { LlmProviderSettingsRepository } from "./ports.ts";
 import {
-  LlmSettingsError,
-  LlmSettingsService,
-  type HostnameResolver,
-  type ProviderBuildInput,
-} from "./llm-settings-service.ts";
-import {
-  InMemoryLlmSettingsRepository,
+  InMemoryLlmProviderConfigRepository,
   StubLlmProvider,
   createFixedClock,
   createSequentialIds,
 } from "./testing/in-memory.ts";
+
+function createSettingsStore(): {
+  configs: InMemoryLlmProviderConfigRepository;
+  settings: LlmProviderSettingsRepository;
+} {
+  const configs = new InMemoryLlmProviderConfigRepository();
+  return { configs, settings: new LlmProviderConfigSettingsAdapter(configs) };
+}
 
 const MATERIAL = "0123456789abcdef0123456789abcdef";
 
@@ -24,10 +32,10 @@ function createService(
     fallback?: StubLlmProvider;
     allowPrivateBaseUrls?: boolean;
     resolveHostname?: HostnameResolver;
-    settings?: InMemoryLlmSettingsRepository;
+    settings?: LlmProviderSettingsRepository;
   } = {},
 ) {
-  const settings = overrides.settings ?? new InMemoryLlmSettingsRepository();
+  const settings = overrides.settings ?? createSettingsStore().settings;
   const captured: ProviderBuildInput[] = [];
   const fallback = overrides.fallback ?? new StubLlmProvider({ text: "fallback" });
   const service = new LlmSettingsService({
@@ -326,7 +334,7 @@ describe("LlmSettingsService", () => {
   });
 
   it("revalidates the stored base url when resolving", async () => {
-    const settings = new InMemoryLlmSettingsRepository();
+    const settings = createSettingsStore().settings;
     const permissive = createService({ allowPrivateBaseUrls: true, settings });
     await permissive.service.save("user-1", {
       provider: "openai-compatible",
@@ -386,5 +394,27 @@ describe("LlmSettingsService", () => {
     await expect(service.save("user-1", { provider: "fake", model: "  " })).rejects.toBeInstanceOf(
       LlmSettingsError,
     );
+  });
+
+  it("stores the legacy settings as the active default provider config", async () => {
+    const { configs, settings } = createSettingsStore();
+    const { service } = createService({ settings });
+    await service.save("user-1", {
+      provider: "openai-compatible",
+      baseUrl: "https://api.example.com/v1",
+      model: "model-a",
+      apiKey: "sk-legacy-key",
+    });
+    const records = await configs.listByUser("user-1");
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ name: "默认配置", isActive: true, model: "model-a" });
+
+    await service.save("user-1", { provider: "ollama", model: "llama3" });
+    const updated = await configs.listByUser("user-1");
+    expect(updated).toHaveLength(1);
+    expect(updated[0]).toMatchObject({ id: records[0]?.id, provider: "ollama", isActive: true });
+
+    await service.clear("user-1");
+    expect(await configs.listByUser("user-1")).toHaveLength(0);
   });
 });

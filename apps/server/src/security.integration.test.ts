@@ -239,6 +239,19 @@ describe("provider base url ssrf boundary", () => {
         }),
       });
       expect(tested.status).toBe(400);
+      const providerConfig = await fetch(`${baseUrl}/api/settings/llm/providers`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: member },
+        body: JSON.stringify({
+          name: "内网",
+          provider: "openai-compatible",
+          baseUrl: `http://127.0.0.1:${address.port}/v1`,
+          model: "model-a",
+          apiKey: "sk-test",
+        }),
+      });
+      expect(providerConfig.status).toBe(400);
+      expect((await jsonObject(providerConfig)).code).toBe("bad_request");
       expect(hits).toBe(0);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -20,3 +20,5 @@
 - [主动对话 worker 真实 E2E（2026-11-16）](./eval/2026-11-16-proactive-e2e.md)：临时用户 3 天前会话 + episode 记忆，真实 Provider 验证生成落库、trigger sent、关闭/静默审计与恢复发送。
 - [主动消息策略 7 天仿真（2026-11-16）](./eval/2026-11-16-proactive-policy-simulation.md)：纯策略 672 tick 仿真，覆盖日上限、最小间隔、静默、暂停、关闭与反馈降频，10 项断言通过。
 - [指南：配置 Telegram 与角色聊天](./guides/telegram-setup.md)：BotFather 创建 Bot、Web 保存 Token、绑定码、命令、贴纸、主动消息与排错。
+- [计划：真人感发消息与角色检索能力](./plans/2026-11-16-humanlike-messaging-and-tools.md)：拟真分段/节奏/口癖参数、位置美食与新闻搜索、grounding 规则与分阶段实施。
+- [规范：角色资料采编与事实核查](./plans/character-research-standard.md)：来源优先级、事实台账、禁止编造与交付检查清单。

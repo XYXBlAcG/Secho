@@ -290,10 +290,10 @@ async function createTempUser(context: AppContext, state: EvalState): Promise<st
   state.tempUserId = userId;
   console.log(`临时用户：${email}（${userId}）`);
   const copied = await pool.query(
-    `insert into llm_provider_settings (id, user_id, provider, base_url, model, api_key_ciphertext, api_key_hint, created_at, updated_at)
-     select gen_random_uuid(), $1, provider, base_url, model, api_key_ciphertext, api_key_hint, now(), now()
-     from llm_provider_settings s join users u on u.id = s.user_id
-     where u.email = $2`,
+    `insert into llm_provider_configs (id, user_id, name, provider, base_url, model, api_key_ciphertext, api_key_hint, is_active, created_at, updated_at)
+     select gen_random_uuid(), $1, '默认配置', provider, base_url, model, api_key_ciphertext, api_key_hint, true, now(), now()
+     from llm_provider_configs c join users u on u.id = c.user_id
+     where u.email = $2 and c.is_active`,
     [userId, ADMIN_EMAIL],
   );
   if (copied.rowCount === 0)
@@ -304,7 +304,10 @@ async function createTempUser(context: AppContext, state: EvalState): Promise<st
     provider: string;
     base_url: string | null;
     model: string;
-  }>("select provider, base_url, model from llm_provider_settings where user_id = $1", [userId]);
+  }>(
+    "select provider, base_url, model from llm_provider_configs where user_id = $1 and is_active",
+    [userId],
+  );
   const provider = providerRows.rows[0];
   if (!provider) throw new Error("临时用户的 Provider 配置写入后未能读取");
   if (provider.provider === "fake")

@@ -118,13 +118,18 @@ docker compose up -d
 
 ## 模型 Provider
 
-**推荐在 Web 设置页（/settings）配置**：每个用户可保存自己的 Provider（OpenAI 兼容 / Ollama / fake）、Base URL、模型和 API Key；未配置时回退到服务端环境变量默认值。API Key 用 AES-256-GCM 加密存库，接口只返回末 4 位提示，明文永不离开服务端（见 [ADR 0006](./adr/0006-model-credentials.md)、[服务实现](../packages/core/src/llm-settings-service.ts)）。
+**推荐在 Web 设置页（/settings）配置**：每个用户可保存多份 Provider 配置（OpenAI 兼容 / OpenCode Go / Ollama / fake）并切换激活项；未配置时回退到服务端环境变量默认值。契约与校验唯一来源：[llm-provider-configs.ts](../packages/contracts/src/llm-provider-configs.ts)、[llm-provider-config-service.ts](../packages/core/src/llm-provider-config-service.ts)；存储为 `llm_provider_configs`（迁移 0017；`(user_id, name)` 唯一、`(user_id, is_active)` 索引，同一用户至多一份激活配置）。
 
-- 加密密钥：生产建议在 `.env.local` 显式配置 `APP_ENCRYPTION_KEY`（`openssl rand -base64 32`）；未配置时从 `BETTER_AUTH_SECRET` 派生并在启动日志告警。更换该密钥会导致已保存的 Key 无法解密，需要重新保存。
-- Web 配置的 Base URL 有服务端 SSRF 边界（[llm-settings-service.ts](../packages/core/src/llm-settings-service.ts)）：只允许 http/https，远程必须 HTTPS；主机名会做 DNS 解析，命中私网、回环、link-local、ULA、多播、`0.0.0.0` 等地址默认拒绝；Provider 请求禁止跟随重定向（[provider.ts](../packages/llm/src/provider.ts)）。保存、连接测试与每次解析都会重新校验，历史数据同样受约束。
-- 本地 Ollama 例外：普通用户配置 `ollama` 时允许 `localhost`/`127.0.0.1` 等回环地址（Ollama 由部署者自行部署）；其他 Provider 的私网目标一律拒绝。
+- 多份保存与切换：`GET/POST /api/settings/llm/providers`、`PATCH/DELETE /api/settings/llm/providers/:id`、`POST /api/settings/llm/providers/:id/activate`、`POST /api/settings/llm/providers/:id/test`；名称冲突返回 400 `conflict`，配置不存在或属于他人返回 404 `not_found`。
+- 激活语义：首份配置自动激活；切换激活项在单事务内把同用户其它配置置为非激活；删除激活配置后自动激活最近更新的一份，删除最后一份则回退服务端环境默认值。实现见 [llm-provider-config-service.ts](../packages/core/src/llm-provider-config-service.ts) 与 [llm-provider-config-repository.ts](../packages/db/src/llm-provider-config-repository.ts)。
+- 旧单配置 API 兼容：`GET/PUT/DELETE /api/settings/llm`、`POST /api/settings/llm/test` 仍可用，映射到当前激活配置（PUT 覆盖激活配置，没有配置时创建「默认配置」；DELETE 删除该用户全部配置；test 不落库）。迁移 0017 把旧表 `llm_provider_settings` 的每行复制为「默认配置」并激活；旧表保留但新逻辑不再写入，Web 设置页迁移到多配置 API 后即可移除该兼容层。
+- 运行时解析：server/worker/脚本经 [llm-provider-config-adapter.ts](../packages/core/src/llm-provider-config-adapter.ts) 把激活配置适配为原 `LlmProviderSettingsRepository`，[llm-settings-service.ts](../packages/core/src/llm-settings-service.ts) 的 `resolve` 与 worker 的抽取/摘要/主动生成自动使用当前激活配置。
+- 密钥：API Key 用 AES-256-GCM 加密存库（[crypto.ts](../packages/core/src/crypto.ts)），接口只返回 `hasApiKey` 与末 4 位提示，明文永不离开服务端；创建/更新不接受空字符串，更新时显式 `null` 清除（需要 Key 的 Provider 会拒绝清除）。
+- 校验：`openai-compatible`/`opencode-go` 必须填 Base URL 与 API Key；`ollama` Base URL 可省略（默认 `http://127.0.0.1:11434/v1`，允许回环地址）；`fake` 无凭据。
+- Base URL SSRF 边界（保存、连接测试、每次解析都重新校验，历史数据同样受约束；规则唯一实现在 [llm-base-url.ts](../packages/core/src/llm-base-url.ts)）：只允许 http/https，远程必须 HTTPS；主机名会做 DNS 解析，命中私网、回环、link-local、ULA、多播、`0.0.0.0` 等地址默认拒绝；Provider 请求禁止跟随重定向（[provider.ts](../packages/llm/src/provider.ts)）。
 - `LLM_ALLOW_PRIVATE_BASE_URLS=true` 只用于受信的单用户部署：放开全部私网目标（远程仍要求 HTTPS）。开启后等于把服务端网络访问能力交给用户，多用户或公开注册实例不要开启；普通用户默认不可用，见 [.env.example](../.env.example)。
-- 服务端默认值（可选）：`LLM_PROVIDER`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，未配置 Provider 的用户会使用它；变量与校验规则见 [.env.example](../.env.example) 与 [packages/config](../packages/config)。
+- 加密密钥：生产建议在 `.env.local` 显式配置 `APP_ENCRYPTION_KEY`（`openssl rand -base64 32`）；未配置时从 `BETTER_AUTH_SECRET` 派生并在启动日志告警。更换该密钥会导致已保存的 Key 无法解密，需要重新保存。
+- 服务端默认值（可选）：`LLM_PROVIDER`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，未配置 Provider 的用户会使用它；变量与校验规则见 [.env.example](../.env.example) 与 [packages/config](../packages/config)。相关决策见 [ADR 0006](./adr/0006-model-credentials.md)。
 
 ## 会话生成锁（跨端一致）
 
@@ -238,7 +243,7 @@ pnpm test -- --project unit packages/attributes
 
 ### OpenCode Go（可选 Provider）
 
-- 在 Web 设置页选择 Provider「OpenCode Go」，Base URL 填 `https://opencode.ai/inference/go/openai/v1`，模型填 `deepseek-v4.1-flash`（或 OpenCode Console 中可用的裸模型 id），API Key 用 OpenCode Console 创建的 `oc_sk_...`，由你本人在设置页粘贴保存（服务端加密存储，不回显明文）。
+- 在 Web 设置页新增一份 Provider 配置并选择「OpenCode Go」，Base URL 填 `https://opencode.ai/inference/go/openai/v1`，模型填 `deepseek-v4.1-flash`（或 OpenCode Console 中可用的裸模型 id），API Key 用 OpenCode Console 创建的 `oc_sk_...`，由你本人在设置页粘贴保存（服务端加密存储，不回显明文）。
 - 网关要求每个请求带 `x-opencode-session` 头：Secho 按会话（聊天/记忆抽取）自动生成稳定 session id；无需手动填写。
 - 项目只做 OpenAI 兼容 Provider 接入，不把 Go 当 agent runtime；agent 能力走独立 AgentRuntime（计划 M5）。
 - 模型目录与额度以 OpenCode Console 为准；Go 定位 coding agents，角色扮演流量请自行评估风控与额度。

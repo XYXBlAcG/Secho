@@ -1,6 +1,7 @@
 import * as authSchema from "./auth.ts";
 import * as characterSchema from "./characters.ts";
 import * as conversationSchema from "./conversations.ts";
+import * as llmProviderSchema from "./llm-providers.ts";
 import * as memorySchema from "./memories.ts";
 import * as proactiveSchema from "./proactive.ts";
 import * as profileReviewSchema from "./profile-reviews.ts";
@@ -10,6 +11,7 @@ import * as telegramSchema from "./telegram.ts";
 export * from "./auth.ts";
 export * from "./characters.ts";
 export * from "./conversations.ts";
+export * from "./llm-providers.ts";
 export * from "./memories.ts";
 export * from "./proactive.ts";
 export * from "./profile-reviews.ts";
@@ -20,6 +22,7 @@ export const schema = {
   ...authSchema,
   ...characterSchema,
   ...conversationSchema,
+  ...llmProviderSchema,
   ...memorySchema,
   ...proactiveSchema,
   ...profileReviewSchema,

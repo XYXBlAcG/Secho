@@ -625,10 +625,13 @@ describe("web managed model credentials", () => {
 
     const stored = await context.database.pool.query<{
       user_id: string;
+      name: string;
+      is_active: boolean;
       api_key_ciphertext: string;
-    }>("select user_id, api_key_ciphertext from llm_provider_settings");
+    }>("select user_id, name, is_active, api_key_ciphertext from llm_provider_configs");
     const row = stored.rows[0];
     if (!row) throw new Error("缺少保存的模型设置");
+    expect(row).toMatchObject({ name: "默认配置", is_active: true });
     expect(row.api_key_ciphertext).not.toContain(apiKey);
     const cipher = createSecretCipher(config.betterAuthSecret);
     expect(cipher.decrypt(row.api_key_ciphertext)).toBe(apiKey);
@@ -1177,13 +1180,18 @@ describe("built-in character presets", () => {
     const listResponse = await fetch(`${baseUrl}/api/character-presets`, { headers: { cookie } });
     expect(listResponse.status).toBe(200);
     const presets = characterPresetListSchema.parse(await listResponse.json());
-    expect(presets).toHaveLength(1);
-    expect(presets[0]).toMatchObject({
+    expect(presets).toHaveLength(2);
+    expect(presets.find((preset) => preset.id === "banami_ana")).toMatchObject({
       id: "banami_ana",
       name: "八奈见杏菜",
       nickname: "杏菜",
       description: Array.from(banamiPreset.core.description).slice(0, 80).join(""),
       tags: banamiPreset.tags,
+    });
+    expect(presets.find((preset) => preset.id === "senjougahara_hitagi")).toMatchObject({
+      name: "战场原黑仪",
+      nickname: "黑仪",
+      defaultAddress: "后辈",
     });
 
     const response = await fetch(`${baseUrl}/api/character-presets/banami_ana/instantiate`, {

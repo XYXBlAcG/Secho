@@ -14,6 +14,7 @@ import type {
   ConversationMode,
   ConversationWithLastMessage,
   RecentlyActiveConversation,
+  LlmProviderConfig,
   LlmProviderSettingsRecord,
   LoreEntry,
   Memory,
@@ -220,6 +221,17 @@ export interface MemoryRetriever {
   retrieve(input: MemoryRetrievalInput): Promise<Memory[]>;
 }
 
+export interface LlmProviderConfigRepository {
+  listByUser(userId: string): Promise<LlmProviderConfig[]>;
+  findById(id: string): Promise<LlmProviderConfig | null>;
+  findActiveByUser(userId: string): Promise<LlmProviderConfig | null>;
+  create(config: LlmProviderConfig): Promise<LlmProviderConfig>;
+  update(config: LlmProviderConfig): Promise<LlmProviderConfig>;
+  delete(id: string): Promise<void>;
+  deleteAllByUser(userId: string): Promise<void>;
+  activate(userId: string, id: string): Promise<LlmProviderConfig | null>;
+}
+
 export interface LlmProviderSettingsRepository {
   findByUserId(userId: string): Promise<LlmProviderSettingsRecord | null>;
   upsert(record: LlmProviderSettingsRecord): Promise<LlmProviderSettingsRecord>;
@@ -301,6 +313,7 @@ export interface Repositories {
   snapshots: PromptSnapshotRepository;
   usage: UsageRepository;
   llmSettings: LlmProviderSettingsRepository;
+  llmProviderConfigs: LlmProviderConfigRepository;
   lore: LoreEntryRepository;
   addresses: UserCharacterAddressRepository;
   memory: MemoryRepository;

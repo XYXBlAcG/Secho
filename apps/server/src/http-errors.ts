@@ -49,11 +49,17 @@ export function toApiError(error: unknown): { status: number; body: ApiError } {
     return { status: error.status, body: { code: error.code, message: error.message } };
   if (error instanceof ChatServiceError) return toChatServiceApiError(error);
   if (error instanceof LlmSettingsError) {
-    const status = error.code === "settings_unavailable" ? 409 : 400;
-    return {
-      status,
-      body: { code: status === 409 ? "conflict" : "bad_request", message: error.message },
-    };
+    switch (error.code) {
+      case "config_not_found":
+        return { status: 404, body: { code: "not_found", message: error.message } };
+      case "settings_unavailable":
+        return { status: 409, body: { code: "conflict", message: error.message } };
+      case "name_conflict":
+        return { status: 400, body: { code: "conflict", message: error.message } };
+      case "invalid_settings":
+      case "missing_api_key":
+        return { status: 400, body: { code: "bad_request", message: error.message } };
+    }
   }
   if (error instanceof PersonaEditError) {
     const status = error.code === "llm_failed" ? 502 : 400;

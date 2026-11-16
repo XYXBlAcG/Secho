@@ -55,13 +55,24 @@ describe("banamiPreset deep profile", () => {
     const profile = banamiPreset.profile;
     if (profile === undefined || profile === null) throw new Error("预设缺少深度资料");
     expect(profile.speechStyle).toContain("温水");
-    for (const name of ["温水", "草介", "华恋", "烧盐", "小鞠"])
+    for (const name of [
+      "温水",
+      "草介",
+      "华恋",
+      "烧盐",
+      "小鞠",
+      "白玉莉子",
+      "月之木",
+      "玉木",
+      "小拔",
+      "家人",
+    ])
       expect(profile.relationships).toContain(name);
-    for (const keyword of ["石蕗高中", "文艺部", "丰桥"])
+    for (const keyword of ["石蕗高中", "文艺部", "丰桥", "设定截止"])
       expect(profile.worldSetting).toContain(keyword);
-    expect(profile.quirks.length).toBeGreaterThanOrEqual(4);
-    expect(profile.greetingVariants.length).toBeGreaterThanOrEqual(2);
-    expect(profile.exampleDialogues.length).toBeGreaterThanOrEqual(2);
+    expect(profile.quirks.length).toBeGreaterThanOrEqual(8);
+    expect(profile.greetingVariants).toHaveLength(3);
+    expect(profile.exampleDialogues).toHaveLength(3);
     expect(profile.exampleDialogues.every((dialogue) => dialogue.user.length > 0)).toBe(true);
   });
 });

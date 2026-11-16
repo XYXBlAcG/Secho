@@ -120,6 +120,13 @@
       "when": 1794794362081,
       "tag": "0016_open_dark_beast",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1794825811123,
+      "tag": "0017_white_whistler",
+      "breakpoints": true
     }
   ]
 }

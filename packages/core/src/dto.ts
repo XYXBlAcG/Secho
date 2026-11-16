@@ -2,6 +2,7 @@ import type {
   CharacterDto,
   CharacterVersionDto,
   ConversationDto,
+  LlmProviderConfigDto,
   MemoryDto,
   MessageDto,
   ProactiveFeedbackDto,
@@ -15,6 +16,7 @@ import type {
   CharacterVersion,
   Conversation,
   ConversationLastMessage,
+  LlmProviderConfig,
   Memory,
   Message,
   ProactiveFeedback,
@@ -159,5 +161,20 @@ export function toProactiveFeedbackDto(feedback: ProactiveFeedback): ProactiveFe
     rating: feedback.rating,
     note: feedback.note,
     createdAt: feedback.createdAt.toISOString(),
+  };
+}
+
+export function toLlmProviderConfigDto(record: LlmProviderConfig): LlmProviderConfigDto {
+  return {
+    id: record.id,
+    name: record.name,
+    provider: record.provider,
+    baseUrl: record.baseUrl,
+    model: record.model,
+    hasApiKey: record.apiKeyCiphertext !== null,
+    apiKeyHint: record.apiKeyHint,
+    isActive: record.isActive,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
   };
 }

@@ -4,6 +4,7 @@ import {
   LlmSettingsService,
   type Clock,
   type IdGenerator,
+  type LlmProviderBuilder,
   type LlmProviderSettingsRepository,
   type SecretCipher,
 } from "@secho/core";
@@ -18,6 +19,24 @@ export interface LlmSettingsRuntimeInput {
   allowPrivateBaseUrls: boolean;
 }
 
+export function createLlmProviderBuilder(llm: LlmConfig): LlmProviderBuilder {
+  return (value) =>
+    createLlmProvider(
+      {
+        provider: value.provider,
+        baseUrl: value.baseUrl,
+        apiKey: value.apiKey,
+        model: value.model,
+        timeoutMs: llm.timeoutMs,
+        contextWindow: llm.contextWindow,
+        reservedOutput: llm.reservedOutput,
+        maxOutputTokens: llm.maxOutputTokens,
+        temperature: llm.temperature,
+      },
+      value.sessionKey,
+    );
+}
+
 export function createLlmSettingsRuntime(input: LlmSettingsRuntimeInput): LlmSettingsService {
   const fallbackProvider: LlmProvider = createLlmProvider(input.llm);
   return new LlmSettingsService({
@@ -25,21 +44,7 @@ export function createLlmSettingsRuntime(input: LlmSettingsRuntimeInput): LlmSet
     cipher: input.cipher,
     ids: input.ids,
     clock: input.clock,
-    providerBuilder: (value) =>
-      createLlmProvider(
-        {
-          provider: value.provider,
-          baseUrl: value.baseUrl,
-          apiKey: value.apiKey,
-          model: value.model,
-          timeoutMs: input.llm.timeoutMs,
-          contextWindow: input.llm.contextWindow,
-          reservedOutput: input.llm.reservedOutput,
-          maxOutputTokens: input.llm.maxOutputTokens,
-          temperature: input.llm.temperature,
-        },
-        value.sessionKey,
-      ),
+    providerBuilder: createLlmProviderBuilder(input.llm),
     fallbackProvider,
     fallbackConfig: {
       provider: input.llm.provider,
