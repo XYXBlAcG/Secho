@@ -9,6 +9,8 @@ import {
   PersonaEditService,
   PersonaEvolutionService,
   PersonaPreviewService,
+  ProactiveFeedbackService,
+  ProactivePreferencesService,
   ProfileReviewService,
   RelationshipService,
   TelegramLinkService,
@@ -61,6 +63,8 @@ export interface AppContext {
     relationship: RelationshipService;
     personaEvolution: PersonaEvolutionService;
     profileReviews: ProfileReviewService;
+    proactivePreferences: ProactivePreferencesService;
+    proactiveFeedback: ProactiveFeedbackService;
   };
   attributeCatalog: AttributeCatalogDto;
   ping: () => Promise<void>;
@@ -204,6 +208,20 @@ export function createAppContext(config: AppConfig): AppContext {
       relationship,
       personaEvolution,
       profileReviews,
+      proactivePreferences: new ProactivePreferencesService({
+        characters: repositories.characters,
+        proactivePreferences: repositories.proactivePreferences,
+        clock,
+      }),
+      proactiveFeedback: new ProactiveFeedbackService({
+        characters: repositories.characters,
+        conversations: repositories.conversations,
+        messages: repositories.messages,
+        proactiveTriggers: repositories.proactiveTriggers,
+        proactiveFeedback: repositories.proactiveFeedback,
+        ids,
+        clock,
+      }),
     },
     attributeCatalog: {
       definitions: curatedAttributes,

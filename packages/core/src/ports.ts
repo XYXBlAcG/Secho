@@ -3,6 +3,7 @@ import type {
   AttributePlan,
   ChatChannel,
   LlmProvider,
+  ProactiveTriggerStatus,
   PromptPlan,
 } from "@secho/contracts";
 import type {
@@ -20,6 +21,9 @@ import type {
   MemoryExtractionRun,
   Message,
   OutboxEvent,
+  ProactiveFeedback,
+  ProactivePreferences,
+  ProactiveTrigger,
   ProfileReview,
   PromptSnapshot,
   RelationshipState,
@@ -257,6 +261,29 @@ export interface TelegramGatewayRepository {
   ): Promise<void>;
 }
 
+export interface ProactivePreferencesRepository {
+  find(userId: string, characterId: string): Promise<ProactivePreferences | null>;
+  upsert(preferences: ProactivePreferences): Promise<ProactivePreferences>;
+}
+
+export interface ProactiveTriggerRepository {
+  insert(trigger: ProactiveTrigger): Promise<ProactiveTrigger>;
+  findById(triggerId: string): Promise<ProactiveTrigger | null>;
+  listByCharacter(userId: string, characterId: string, limit: number): Promise<ProactiveTrigger[]>;
+  markStatus(
+    triggerId: string,
+    status: ProactiveTriggerStatus,
+    at: Date,
+  ): Promise<ProactiveTrigger | null>;
+  updateMessageId(triggerId: string, messageId: string): Promise<ProactiveTrigger | null>;
+}
+
+export interface ProactiveFeedbackRepository {
+  insert(feedback: ProactiveFeedback): Promise<ProactiveFeedback>;
+  findByMessage(userId: string, messageId: string): Promise<ProactiveFeedback | null>;
+  listByTrigger(triggerId: string): Promise<ProactiveFeedback[]>;
+}
+
 export interface Repositories {
   characters: CharacterRepository;
   conversations: ConversationRepository;
@@ -273,6 +300,9 @@ export interface Repositories {
   relationships: RelationshipRepository;
   traits: TraitRepository;
   profileReviews: ProfileReviewRepository;
+  proactivePreferences: ProactivePreferencesRepository;
+  proactiveTriggers: ProactiveTriggerRepository;
+  proactiveFeedback: ProactiveFeedbackRepository;
   telegram: TelegramRepository;
   telegramGateway: TelegramGatewayRepository;
 }

@@ -1470,6 +1470,8 @@ Telegram 可靠性第二批（2026-11-15）：入站 update_id 回执与 offset 
 
 M3 实现记录（2026-11-15）：Telegram 基础与网关已交付——加密 Bot Token 设置（用户本人在 Web 填写，仅回显末四位）、绑定码与 Telegram 账号绑定/解绑、Bot API 客户端、long polling 网关（/start /help /unbind、私聊文本路由到最近会话、4096 分片、每 chat 限流、429/401 退避、日志脱敏）、Web 设置页 Telegram 区；`TELEGRAM_POLLING_ENABLED` 开关。未做：Webhook、多 Bot、令牌桶限流、审计、主动消息（M3 后续）。OpenCode Go Provider：新增 `opencode-go` 类型（OpenAI 兼容 Go 端点，自动注入每会话 `x-opencode-session`，Web 设置页一键预置 `deepseek-v4.1-flash`，Key 由用户填写）。
 
+M3 主动对话地基（2026-11-16 交付）：迁移 0016 新增 `proactive_preferences`（用户×角色的开关/频率/静默时段/时区/暂停）、`proactive_triggers`（每次决策的 kind/reason/score/status 审计，message_id 关联实际消息）、`proactive_feedback`（对主动消息的 like/dislike）与 `messages.proactive_trigger_id` 主动标记；契约 [proactive.ts](../packages/contracts/src/proactive.ts)；纯策略 [proactive-policy.ts](../packages/core/src/proactive-policy.ts)（本地时区换算、跨午夜静默、暂停、low/normal/high 日上限与最小间隔、greeting/reconnect/memory_followup 候选、评分 `base×(0.5+0.5×fit)−0.2×24h 已发−0.3×未回复` 与 0.5 阈值、决策解释）及单测；[ProactivePreferencesService](../packages/core/src/proactive-preferences-service.ts)（归属校验、默认值、部分更新、暂停）与 [ProactiveFeedbackService](../packages/core/src/proactive-feedback-service.ts)（审计列表、本人主动消息反馈、重复 400）；API `GET/PUT /api/characters/:id/proactive-preferences`、`GET /api/characters/:id/proactive-triggers`、`POST /api/messages/:id/proactive-feedback`；真实 Postgres 集成覆盖偏好默认/更新/租户隔离、审计列表、反馈 400/404 与外键置空/级联。设计与 worker 投递接入点见 [主动对话引擎计划](./plans/2026-11-16-proactive-companion.md)。未做：worker 定时生成/投递、Web 设置 UI、Telegram 主动外发、反馈驱动评分（M3 后续批次）。
+
 ## 5. 验收与指标
 
 ## 5.1 产品指标

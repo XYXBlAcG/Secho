@@ -4,6 +4,9 @@ import type {
   ConversationDto,
   MemoryDto,
   MessageDto,
+  ProactiveFeedbackDto,
+  ProactivePreferencesDto,
+  ProactiveTriggerDto,
   ProfileReviewDto,
   PromptSnapshotDetailDto,
 } from "@secho/contracts";
@@ -14,6 +17,9 @@ import type {
   ConversationLastMessage,
   Memory,
   Message,
+  ProactiveFeedback,
+  ProactivePreferences,
+  ProactiveTrigger,
   ProfileReview,
   PromptSnapshot,
 } from "./entities.ts";
@@ -66,6 +72,7 @@ export function toMessageDto(record: Message): MessageDto {
     senderId: record.senderId,
     content: record.content,
     promptSnapshotId: record.promptSnapshotId,
+    proactiveTriggerId: record.proactiveTriggerId ?? null,
     createdAt: record.createdAt.toISOString(),
   };
 }
@@ -111,5 +118,46 @@ export function toProfileReviewDto(review: ProfileReview): ProfileReviewDto {
     status: review.status,
     createdAt: review.createdAt.toISOString(),
     reviewedAt: review.reviewedAt === null ? null : review.reviewedAt.toISOString(),
+  };
+}
+
+export function toProactivePreferencesDto(
+  preferences: ProactivePreferences,
+): ProactivePreferencesDto {
+  return {
+    characterId: preferences.characterId,
+    enabled: preferences.enabled,
+    frequency: preferences.frequency,
+    quietStart: preferences.quietStart,
+    quietEnd: preferences.quietEnd,
+    timezone: preferences.timezone,
+    pausedUntil: preferences.pausedUntil === null ? null : preferences.pausedUntil.toISOString(),
+    updatedAt: preferences.updatedAt.toISOString(),
+  };
+}
+
+export function toProactiveTriggerDto(trigger: ProactiveTrigger): ProactiveTriggerDto {
+  return {
+    id: trigger.id,
+    characterId: trigger.characterId,
+    kind: trigger.kind,
+    reason: trigger.reason,
+    score: trigger.score,
+    status: trigger.status,
+    messageId: trigger.messageId,
+    createdAt: trigger.createdAt.toISOString(),
+    sentAt: trigger.sentAt === null ? null : trigger.sentAt.toISOString(),
+  };
+}
+
+export function toProactiveFeedbackDto(feedback: ProactiveFeedback): ProactiveFeedbackDto {
+  return {
+    id: feedback.id,
+    characterId: feedback.characterId,
+    messageId: feedback.messageId,
+    triggerId: feedback.triggerId,
+    rating: feedback.rating,
+    note: feedback.note,
+    createdAt: feedback.createdAt.toISOString(),
   };
 }

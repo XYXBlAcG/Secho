@@ -36,6 +36,9 @@ function toStreamErrorCode(code: ChatServiceErrorCode): ChatStreamErrorCode {
     case "invalid_bind_code":
     case "chat_already_linked":
     case "link_not_found":
+    case "message_not_found":
+    case "not_proactive_message":
+    case "proactive_feedback_exists":
       return "internal";
   }
 }

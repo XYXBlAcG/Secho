@@ -27,6 +27,11 @@ import { PostgresMemoryRepository } from "./memory-repository.ts";
 import { PostgresMemoryDerivationRepository } from "./memory-derivation-repository.ts";
 import { PostgresMemoryExtractionRunRepository } from "./extraction-run-repository.ts";
 import { PostgresOutboxRepository } from "./outbox-repository.ts";
+import {
+  PostgresProactiveFeedbackRepository,
+  PostgresProactivePreferencesRepository,
+  PostgresProactiveTriggerRepository,
+} from "./proactive-repository.ts";
 import { PostgresRelationshipRepository } from "./relationship-repository.ts";
 import { PostgresTelegramRepository } from "./telegram-repository.ts";
 import { PostgresTelegramGatewayRepository } from "./telegram-gateway-repository.ts";
@@ -56,6 +61,7 @@ type MessageColumns = Pick<
   | "senderId"
   | "content"
   | "promptSnapshotId"
+  | "proactiveTriggerId"
   | "createdAt"
 >;
 
@@ -154,6 +160,7 @@ function toMessage(row: MessageColumns): Message {
     senderId: row.senderId,
     content: row.content,
     promptSnapshotId: row.promptSnapshotId,
+    proactiveTriggerId: row.proactiveTriggerId,
     createdAt: row.createdAt,
   };
 }
@@ -438,6 +445,7 @@ class PostgresMessageRepository implements MessageRepository {
       senderId: message.senderId,
       content: message.content,
       promptSnapshotId: message.promptSnapshotId,
+      proactiveTriggerId: message.proactiveTriggerId ?? null,
       createdAt: message.createdAt,
     });
   }
@@ -465,15 +473,15 @@ class PostgresMessageRepository implements MessageRepository {
     if (messageId === null) return [];
     const result = await this.db.execute<MessagePathRow>(sql`
       with recursive ancestors as (
-        select id, conversation_id, parent_id, sender_type, sender_id, content, prompt_snapshot_id, created_at
+        select id, conversation_id, parent_id, sender_type, sender_id, content, prompt_snapshot_id, proactive_trigger_id, created_at
         from messages
         where id = ${messageId}
         union all
-        select m.id, m.conversation_id, m.parent_id, m.sender_type, m.sender_id, m.content, m.prompt_snapshot_id, m.created_at
+        select m.id, m.conversation_id, m.parent_id, m.sender_type, m.sender_id, m.content, m.prompt_snapshot_id, m.proactive_trigger_id, m.created_at
         from messages m
         join ancestors a on m.id = a.parent_id
       )
-      select id, conversation_id as "conversationId", parent_id as "parentId", sender_type as "senderType", sender_id as "senderId", content, prompt_snapshot_id as "promptSnapshotId", round(extract(epoch from created_at) * 1000)::double precision as "createdAtMs"
+      select id, conversation_id as "conversationId", parent_id as "parentId", sender_type as "senderType", sender_id as "senderId", content, prompt_snapshot_id as "promptSnapshotId", proactive_trigger_id as "proactiveTriggerId", round(extract(epoch from created_at) * 1000)::double precision as "createdAtMs"
       from ancestors
       order by created_at asc
     `);
@@ -549,6 +557,9 @@ export function createRepositories(executor: DbExecutor): Repositories {
     llmSettings: new PostgresLlmProviderSettingsRepository(executor),
     lore: new PostgresLoreEntryRepository(executor),
     profileReviews: new PostgresProfileReviewRepository(executor),
+    proactivePreferences: new PostgresProactivePreferencesRepository(executor),
+    proactiveTriggers: new PostgresProactiveTriggerRepository(executor),
+    proactiveFeedback: new PostgresProactiveFeedbackRepository(executor),
     telegram: new PostgresTelegramRepository(executor),
     telegramGateway: new PostgresTelegramGatewayRepository(executor),
     addresses: new PostgresUserCharacterAddressRepository(executor),

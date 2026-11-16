@@ -116,7 +116,7 @@ export interface TelegramGatewayOptions {
     TelegramLinkService,
     "redeem" | "findByChatId" | "revoke" | "setActiveConversation"
   >;
-  characterService: Pick<CharacterService, "list">;
+  characterService: Pick<CharacterService, "list" | "get">;
   conversationService: Pick<ConversationService, "create">;
   chat: Pick<ChatService, "send">;
   conversations: Pick<ConversationRepository, "listByOwnerWithPreview">;
@@ -165,7 +165,7 @@ export class TelegramGateway {
     TelegramLinkService,
     "redeem" | "findByChatId" | "revoke" | "setActiveConversation"
   >;
-  private readonly characterService: Pick<CharacterService, "list">;
+  private readonly characterService: Pick<CharacterService, "list" | "get">;
   private readonly conversationService: Pick<ConversationService, "create">;
   private readonly chat: Pick<ChatService, "send">;
   private readonly conversations: Pick<ConversationRepository, "listByOwnerWithPreview">;
@@ -316,8 +316,7 @@ export class TelegramGateway {
     this.client = client;
     this.clientToken = token;
     this.stickerCatalog =
-      this.injectedStickerCatalog ??
-      new TelegramStickerCatalog({ pack: this.stickerPack, client, logger: this.logger });
+      this.injectedStickerCatalog ?? new TelegramStickerCatalog({ client, logger: this.logger });
     return client;
   }
 
@@ -667,7 +666,11 @@ export class TelegramGateway {
     const segments = splitChatReply(reply, { allowMultiple: true });
     const stickerIntents = extractStickerIntents(reply);
     if (segments.length === 0 && stickerIntents.length === 0) return;
-    await this.sendSegments(client, chatId, segments, stickerIntents);
+    const stickerPacks =
+      stickerIntents.length === 0
+        ? []
+        : await this.resolveStickerPacks(link.userId, conversation.characterId);
+    await this.sendSegments(client, chatId, segments, stickerIntents, stickerPacks);
   }
 
   private async collectReply(
@@ -705,6 +708,7 @@ export class TelegramGateway {
     chatId: string,
     segments: readonly string[],
     stickerIntents: readonly string[],
+    stickerPacks: readonly string[],
   ): Promise<void> {
     const capped =
       segments.length > MAX_CHAT_SEGMENTS
@@ -731,7 +735,7 @@ export class TelegramGateway {
         index += 1;
       }
     }
-    const stickerFileIdsPromise = this.resolveStickerFileIds(chatId, stickerIntents);
+    const stickerFileIdsPromise = this.resolveStickerFileIds(chatId, stickerIntents, stickerPacks);
     await this.scheduleDrain(client);
     const textCount = index;
     this.armDrainTimers(client, start, 1, textCount);
@@ -761,15 +765,32 @@ export class TelegramGateway {
     }
   }
 
+  private async resolveStickerPacks(ownerId: string, characterId: string): Promise<string[]> {
+    const packs: string[] = [];
+    try {
+      const character = await this.characterService.get(ownerId, characterId);
+      for (const pack of character.currentVersion.profile?.stickerPacks ?? []) {
+        if (!packs.includes(pack)) packs.push(pack);
+      }
+    } catch (error) {
+      this.logger.warn({ characterId, err: error }, "读取角色贴纸包失败，使用全局贴纸包");
+    }
+    if (this.stickerPack !== null && !packs.includes(this.stickerPack)) {
+      packs.push(this.stickerPack);
+    }
+    return packs;
+  }
+
   private async resolveStickerFileIds(
     chatId: string,
     intents: readonly string[],
+    stickerPacks: readonly string[],
   ): Promise<string[]> {
     const catalog = this.stickerCatalog;
     const fileIds: string[] = [];
     if (catalog === null) return fileIds;
     for (const intent of intents.slice(0, MAX_STICKERS_PER_REPLY)) {
-      const fileId = await catalog.resolve(intent);
+      const fileId = await catalog.resolve(intent, stickerPacks);
       if (fileId === null) {
         this.logger.debug({ chatId, intent }, "Telegram 贴纸意图未解析到贴纸，跳过");
         continue;

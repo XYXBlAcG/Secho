@@ -10,6 +10,7 @@ export * from "./conversation-turn-lock.ts";
 export * from "./migrate.ts";
 export * from "./profile-review-repository.ts";
 export * from "./outbox-repository.ts";
+export * from "./proactive-repository.ts";
 export * from "./relationship-repository.ts";
 export * from "./repositories.ts";
 export * from "./schema/index.ts";

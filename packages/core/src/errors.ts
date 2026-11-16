@@ -11,7 +11,10 @@ export type ChatServiceErrorCode =
   | "telegram_not_configured"
   | "invalid_bind_code"
   | "chat_already_linked"
-  | "link_not_found";
+  | "link_not_found"
+  | "message_not_found"
+  | "not_proactive_message"
+  | "proactive_feedback_exists";
 
 export class ChatServiceError extends Error {
   readonly code: ChatServiceErrorCode;

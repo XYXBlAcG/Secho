@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { users } from "./auth.ts";
 import { characterVersions, characters } from "./characters.ts";
+import { proactiveTriggers } from "./proactive.ts";
 
 export const conversations = pgTable(
   "conversations",
@@ -62,6 +63,10 @@ export const messages = pgTable(
       .notNull(),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}).notNull(),
     promptSnapshotId: uuid("prompt_snapshot_id"),
+    proactiveTriggerId: uuid("proactive_trigger_id").references(
+      (): AnyPgColumn => proactiveTriggers.id,
+      { onDelete: "set null" },
+    ),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

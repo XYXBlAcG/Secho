@@ -13,6 +13,7 @@ import { registerChatRoutes } from "./routes/chat.ts";
 import { registerConversationRoutes } from "./routes/conversations.ts";
 import { registerHealthRoutes } from "./routes/health.ts";
 import { registerMemoryRoutes } from "./routes/memories.ts";
+import { registerProactiveRoutes } from "./routes/proactive.ts";
 import { registerProfileReviewRoutes } from "./routes/profile-reviews.ts";
 import { registerRelationshipRoutes } from "./routes/relationships.ts";
 import { registerSettingsRoutes } from "./routes/settings.ts";
@@ -72,6 +73,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerMemoryRoutes(app, context);
   registerRelationshipRoutes(app, context);
   registerProfileReviewRoutes(app, context);
+  registerProactiveRoutes(app, context);
 
   let serveWeb = false;
   if (config.webDistDir) {

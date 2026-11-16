@@ -137,6 +137,7 @@ function buildMessage(input: {
     senderId: input.senderId,
     content: input.content,
     promptSnapshotId: input.promptSnapshotId ?? null,
+    proactiveTriggerId: null,
     createdAt: input.createdAt,
   };
 }

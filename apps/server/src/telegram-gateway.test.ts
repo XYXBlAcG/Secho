@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   CharacterDto,
+  CharacterProfile,
   ChatStreamEvent,
   ConversationDto,
   CreateConversationInput,
@@ -38,6 +39,8 @@ const TOKEN = "123456789:AAH4xKmZq3T9wYtExampleTokenValue";
 const CHAT_ID = 100200300;
 const OTHER_CHAT_ID = 100200301;
 const STICKER_PACK = "secho_emotions";
+const CHARACTER_PACK = "secho_emotions_character";
+const SECOND_CHARACTER_PACK = "secho_books";
 const BIND_GUIDE_TEXT = "请在 Web 设置页生成绑定码后发送 /start 绑定码。";
 const BIND_SUCCESS_TEXT = "绑定成功，你们最近的对话已接上。直接发消息即可。";
 const BIND_INVALID_TEXT = "绑定码无效或已过期，请在 Web 设置页重新生成。";
@@ -215,13 +218,28 @@ class FakeLinkService {
   }
 }
 
-class FakeCharacterService implements Pick<CharacterService, "list"> {
+interface GetCharacterCall {
+  ownerId: string;
+  characterId: string;
+}
+
+class FakeCharacterService implements Pick<CharacterService, "list" | "get"> {
   readonly calls: string[] = [];
+  readonly getCalls: GetCharacterCall[] = [];
   records: CharacterDto[] = [];
+  getFailure: Error | null = null;
 
   async list(ownerId: string): Promise<CharacterDto[]> {
     this.calls.push(ownerId);
     return this.records;
+  }
+
+  async get(ownerId: string, characterId: string): Promise<CharacterDto> {
+    this.getCalls.push({ ownerId, characterId });
+    if (this.getFailure !== null) throw this.getFailure;
+    const record = this.records.find((entry) => entry.id === characterId);
+    if (record === undefined) throw new ChatServiceError("character_not_found", "角色不存在");
+    return record;
   }
 }
 
@@ -407,7 +425,12 @@ function createConversation(
   };
 }
 
-function createCharacter(id: string, name: string, currentVersionId: string): CharacterDto {
+function createCharacter(
+  id: string,
+  name: string,
+  currentVersionId: string,
+  profile: CharacterProfile | null = null,
+): CharacterDto {
   return {
     id,
     name,
@@ -423,12 +446,16 @@ function createCharacter(id: string, name: string, currentVersionId: string): Ch
         firstMessage: "",
         exampleDialogue: "",
       },
-      profile: null,
+      profile,
       attributeWeights: {},
       createdAt: "2026-01-01T00:00:00.000Z",
     },
     createdAt: "2026-01-01T00:00:00.000Z",
   };
+}
+
+function createProfile(stickerPacks: string[]): CharacterProfile {
+  return { greetingVariants: [], quirks: [], exampleDialogues: [], stickerPacks };
 }
 
 function createLink(chatId = String(CHAT_ID)): TelegramLink {
@@ -488,6 +515,7 @@ function done(content: string): ChatStreamEvent {
       senderId: "00000000-0000-4000-8000-000000000011",
       content,
       promptSnapshotId: null,
+      proactiveTriggerId: null,
       createdAt: "2026-01-01T00:00:01.000Z",
     },
     usage: { inputTokens: 10, outputTokens: 20, latencyMs: 30 },
@@ -598,8 +626,25 @@ function linkChat(
 ): TelegramLink {
   const link = createLink(chatId);
   fixture.linkService.links.set(chatId, link);
+  fixture.characterService.records = [
+    createCharacter(CHARACTER_A_ID, "测试角色", CHARACTER_A_VERSION_ID),
+  ];
   fixture.conversations.previews = [createConversation()];
   return link;
+}
+
+function setCharacterStickerPacks(
+  fixture: ReturnType<typeof createFixture>,
+  stickerPacks: string[],
+): void {
+  fixture.characterService.records = [
+    createCharacter(
+      CHARACTER_A_ID,
+      "测试角色",
+      CHARACTER_A_VERSION_ID,
+      createProfile(stickerPacks),
+    ),
+  ];
 }
 
 afterEach(async () => {
@@ -1096,6 +1141,144 @@ describe("TelegramGateway", () => {
     await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(1));
     expect(fixture.client.stickers[0]?.fileId).toBe("injected-file");
     expect(fixture.client.stickerSetCalls).toEqual([]);
+  });
+
+  it("prefers the character sticker pack over the global pack", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    setCharacterStickerPacks(fixture, [CHARACTER_PACK]);
+    fixture.client.stickerSets.set(CHARACTER_PACK, {
+      name: CHARACTER_PACK,
+      stickers: [{ file_id: "character-happy", emoji: "😄" }],
+    });
+    fixture.client.stickerSets.set(STICKER_PACK, {
+      name: STICKER_PACK,
+      stickers: [{ file_id: "global-happy", emoji: "😄" }],
+    });
+    const reply = "好<secho:sticker:开心>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "好消息")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(1));
+    expect(fixture.client.stickers[0]?.fileId).toBe("character-happy");
+    expect(fixture.client.stickerSetCalls).toEqual([CHARACTER_PACK]);
+    expect(fixture.characterService.getCalls).toEqual([
+      { ownerId: "user-1", characterId: CHARACTER_A_ID },
+    ]);
+  });
+
+  it("falls back to the global pack when the character profile has no sticker packs", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    setCharacterStickerPacks(fixture, []);
+    fixture.client.stickerSets.set(STICKER_PACK, {
+      name: STICKER_PACK,
+      stickers: [{ file_id: "global-happy", emoji: "😄" }],
+    });
+    const reply = "好<secho:sticker:开心>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "好消息")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(1));
+    expect(fixture.client.stickers[0]?.fileId).toBe("global-happy");
+    expect(fixture.client.stickerSetCalls).toEqual([STICKER_PACK]);
+  });
+
+  it("falls back to the global pack when the character has no profile", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    fixture.client.stickerSets.set(STICKER_PACK, {
+      name: STICKER_PACK,
+      stickers: [{ file_id: "global-happy", emoji: "😄" }],
+    });
+    const reply = "好<secho:sticker:开心>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "好消息")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(1));
+    expect(fixture.client.stickers[0]?.fileId).toBe("global-happy");
+    expect(fixture.client.stickerSetCalls).toEqual([STICKER_PACK]);
+  });
+
+  it("uses the next character pack when the first pack lacks the emoji", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    setCharacterStickerPacks(fixture, [CHARACTER_PACK, SECOND_CHARACTER_PACK]);
+    fixture.client.stickerSets.set(CHARACTER_PACK, {
+      name: CHARACTER_PACK,
+      stickers: [{ file_id: "character-proud", emoji: "😏" }],
+    });
+    fixture.client.stickerSets.set(SECOND_CHARACTER_PACK, {
+      name: SECOND_CHARACTER_PACK,
+      stickers: [{ file_id: "second-sad", emoji: "🥺" }],
+    });
+    fixture.client.stickerSets.set(STICKER_PACK, {
+      name: STICKER_PACK,
+      stickers: [{ file_id: "global-sad", emoji: "🥺" }],
+    });
+    const reply = "委屈<secho:sticker:委屈>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "怎么了")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(1));
+    expect(fixture.client.stickers[0]?.fileId).toBe("second-sad");
+    expect(fixture.client.stickerSetCalls).toEqual([CHARACTER_PACK, SECOND_CHARACTER_PACK]);
+  });
+
+  it("dedupes repeated packs and appends the global pack last", async () => {
+    const packsSeen: string[][] = [];
+    const injectedCatalog: StickerCatalog = {
+      resolve: async (intent, packs) => {
+        packsSeen.push([...packs]);
+        return intent === "开心" ? "injected-file" : null;
+      },
+    };
+    const fixture = createFixture({
+      segmentDelayMs: 0,
+      stickerPack: STICKER_PACK,
+      stickerCatalog: injectedCatalog,
+    });
+    linkChat(fixture);
+    setCharacterStickerPacks(fixture, ["pack_a", "pack_b", "pack_a"]);
+    const reply = "好<secho:sticker:开心>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "好消息")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(1));
+    expect(packsSeen).toEqual([["pack_a", "pack_b", STICKER_PACK]]);
+  });
+
+  it("keeps sending text when the character lookup fails and falls back to the global pack", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    fixture.characterService.getFailure = new ChatServiceError("character_not_found", "角色不存在");
+    fixture.client.stickerSets.set(STICKER_PACK, {
+      name: STICKER_PACK,
+      stickers: [{ file_id: "global-happy", emoji: "😄" }],
+    });
+    const reply = "没事<secho:sticker:开心>";
+    fixture.chat.events = [delta(reply), done(reply)];
+    fixture.client.script.push([createUpdate(5, "在吗")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.stickers).toHaveLength(1));
+    expect(fixture.client.sent.map((message) => message.text)).toEqual(["没事"]);
+    expect(fixture.client.stickers[0]?.fileId).toBe("global-happy");
+    expect(fixture.client.stickerSetCalls).toEqual([STICKER_PACK]);
+    expect(
+      fixture.logger.entries.some(
+        (entry) => entry.level === "warn" && entry.context.characterId === CHARACTER_A_ID,
+      ),
+    ).toBe(true);
+  });
+
+  it("does not read the character profile for replies without sticker intents", async () => {
+    const fixture = createFixture({ segmentDelayMs: 0, stickerPack: STICKER_PACK });
+    linkChat(fixture);
+    fixture.chat.events = [delta("今天吃什么？"), done("今天吃什么？")];
+    fixture.client.script.push([createUpdate(5, "在吗")]);
+    fixture.gateway.start();
+    await vi.waitFor(() => expect(fixture.client.sent).toHaveLength(1));
+    expect(fixture.characterService.getCalls).toEqual([]);
   });
 
   it("sends a reply without split markers as a single outbox message", async () => {

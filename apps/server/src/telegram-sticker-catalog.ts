@@ -3,7 +3,7 @@ import type { ChatStickerIntent } from "@secho/contracts";
 import type { TelegramClient } from "@secho/telegram";
 
 export interface StickerCatalog {
-  resolve(intent: string): Promise<string | null>;
+  resolve(intent: string, packs: readonly string[]): Promise<string | null>;
 }
 
 export interface StickerCatalogLogger {
@@ -11,35 +11,38 @@ export interface StickerCatalogLogger {
 }
 
 export interface TelegramStickerCatalogOptions {
-  pack: string | null;
   client: Pick<TelegramClient, "getStickerSet">;
   logger: StickerCatalogLogger;
 }
 
 export class TelegramStickerCatalog implements StickerCatalog {
-  private readonly pack: string | null;
   private readonly client: Pick<TelegramClient, "getStickerSet">;
   private readonly logger: StickerCatalogLogger;
-  private fileIdsByEmoji: Map<string, string> | null = null;
-  private pendingLoad: Promise<Map<string, string> | null> | null = null;
+  private readonly fileIdsByEmojiByPack = new Map<string, Map<string, string>>();
+  private readonly pendingLoads = new Map<string, Promise<Map<string, string> | null>>();
 
   constructor(options: TelegramStickerCatalogOptions) {
-    this.pack = options.pack;
     this.client = options.client;
     this.logger = options.logger;
   }
 
-  async resolve(intent: string): Promise<string | null> {
-    const pack = this.pack;
-    if (pack === null) return null;
+  async resolve(intent: string, packs: readonly string[]): Promise<string | null> {
+    if (packs.length === 0) return null;
     if (!Object.hasOwn(CHAT_STICKER_EMOJI, intent)) return null;
-    const fileIds = await this.load(pack);
-    return fileIds?.get(CHAT_STICKER_EMOJI[intent as ChatStickerIntent]) ?? null;
+    const emoji = CHAT_STICKER_EMOJI[intent as ChatStickerIntent];
+    for (const pack of packs) {
+      const fileIds = await this.load(pack);
+      const fileId = fileIds?.get(emoji);
+      if (fileId !== undefined) return fileId;
+    }
+    return null;
   }
 
   private load(pack: string): Promise<Map<string, string> | null> {
-    if (this.fileIdsByEmoji !== null) return Promise.resolve(this.fileIdsByEmoji);
-    if (this.pendingLoad !== null) return this.pendingLoad;
+    const cached = this.fileIdsByEmojiByPack.get(pack);
+    if (cached !== undefined) return Promise.resolve(cached);
+    const pending = this.pendingLoads.get(pack);
+    if (pending !== undefined) return pending;
     const pendingLoad = this.client
       .getStickerSet(pack)
       .then((set) => {
@@ -48,7 +51,7 @@ export class TelegramStickerCatalog implements StickerCatalog {
           if (sticker.emoji === undefined || fileIds.has(sticker.emoji)) continue;
           fileIds.set(sticker.emoji, sticker.file_id);
         }
-        this.fileIdsByEmoji = fileIds;
+        this.fileIdsByEmojiByPack.set(pack, fileIds);
         return fileIds;
       })
       .catch((error: unknown) => {
@@ -56,9 +59,9 @@ export class TelegramStickerCatalog implements StickerCatalog {
         return null;
       })
       .finally(() => {
-        this.pendingLoad = null;
+        this.pendingLoads.delete(pack);
       });
-    this.pendingLoad = pendingLoad;
+    this.pendingLoads.set(pack, pendingLoad);
     return pendingLoad;
   }
 }

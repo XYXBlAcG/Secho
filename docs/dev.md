@@ -127,13 +127,28 @@ docker compose up -d
 - 保存 Token 后 server 启动时自动启用 long polling（`TELEGRAM_POLLING_ENABLED=false` 可关闭），无需 Webhook 与公网入口；Token 未配置时网关每 5 秒轮询一次配置，不建立 Bot 客户端。实现见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts)。
 - Bot 命令：`/start <绑定码>` 绑定、`/help` 查看命令、`/unbind` 解绑、`/characters` 角色列表（标注当前会话角色）、`/chat` 最近会话列表（`/chat <序号>` 切换）、`/new <序号>` 和指定角色开始新对话、`/who` 当前聊天角色；未知命令提示 `/help`。命中角色/会话序号时，序号对应 `/characters` 或 `/chat` 列表的展示顺序。私聊文字消息优先进入 `/chat`、`/new` 选中的活跃会话（`telegram_links.active_conversation_id`，见 [TelegramLinkService](../packages/core/src/telegram-link-service.ts)），该会话不属于当前用户或已不存在时自动清空并回退到最近会话；没有活跃会话时同样回退到最近会话。回复先按表达协议分段与净化，再统一走外发 Outbox（见下一条）。路由逻辑见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts) 的 `dispatchMessage`。网关只在 [main.ts](../apps/server/src/main.ts) 启动，`buildApp` 不启动轮询。
 - 多段连发与净化：聊天回复经 `splitChatReply(reply, { allowMultiple: true })` 处理——按 `<secho:split>` 分段、移除括号动作与 `<secho:*>` 标记、丢弃空段，空回复不发送；各段依次写入 Outbox，第 i 条的时间戳与可发送时间偏移 `i × segmentDelayMs`（构造选项，默认 400ms；定时器到点触发 drain、`nextAttemptAt` 决定实际可发时间，不阻塞轮询与聊天队列），单段超过 4096 字符仍在段内分片，发送顺序与失败重试沿用 Outbox。分段上限 8 段，超出部分以空行并入最后一段、不额外提示。`<secho:sticker:…>` 贴纸意图的投递见下一条。协议实现见 [chat-native.ts](../packages/contracts/src/chat-native.ts)，投递实现见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts) 的 `sendSegments`。
-- 贴纸与 typing：回复中的 `<secho:sticker:意图>`（白名单见 [chat-native.ts](../packages/contracts/src/chat-native.ts)）在文本段写入 Outbox 后由贴纸目录解析为 Telegram `file_id`：配置环境变量 `TELEGRAM_STICKER_PACK`（BotFather 贴纸集短名，见 [.env.example](../.env.example)）后首次使用时调用 `getStickerSet` 拉取并按 emoji 建立映射（同 emoji 取第一个 sticker）且缓存，拉取失败只告警并在下次回复重试；每轮最多取前 2 个意图发送、相同 `file_id` 去重，贴纸按 `(文本条数 + 序号) × segmentDelayMs` 排在文本段之后；未配置贴纸包、未知意图或映射缺失只记 debug 并跳过，不影响文本发送。每条文本外发前 best-effort 发送 `sendChatAction(typing)`（失败只记 debug 后继续发送），贴纸不发送 typing。实现见 [telegram-sticker-catalog.ts](../apps/server/src/telegram-sticker-catalog.ts)、[telegram-gateway.ts](../apps/server/src/telegram-gateway.ts) 的 `sendSegments` / `sendOutbound`。
+- 贴纸与 typing：回复中的 `<secho:sticker:意图>`（白名单见 [chat-native.ts](../packages/contracts/src/chat-native.ts)）在文本段写入 Outbox 后由贴纸目录解析为 Telegram `file_id`。贴纸包按「角色优先、全局兜底」路由：会话角色 `currentVersion.profile.stickerPacks`（≤3，见 [characters.ts](../packages/contracts/src/characters.ts)）按序在前，非空的 `TELEGRAM_STICKER_PACK`（BotFather 贴纸集短名，见 [.env.example](../.env.example)）追加在后并去重；角色无 profile、无贴纸包或读取失败（只告警）时只用全局包。每包首次使用时调用 `getStickerSet` 拉取并按 emoji 建立映射（同 emoji 取第一个 sticker）后按包名缓存（同名包可跨角色/全局复用），拉取失败只告警、同轮继续尝试后续包并在下次回复重试；每轮最多取前 2 个意图发送、相同 `file_id` 去重，贴纸按 `(文本条数 + 序号) × segmentDelayMs` 排在文本段之后；无可用贴纸包、未知意图或映射缺失只记 debug 并跳过，不影响文本发送。每条文本外发前 best-effort 发送 `sendChatAction(typing)`（失败只记 debug 后继续发送），贴纸不发送 typing。实现见 [telegram-sticker-catalog.ts](../apps/server/src/telegram-sticker-catalog.ts)、[telegram-gateway.ts](../apps/server/src/telegram-gateway.ts) 的 `resolveStickerPacks` / `sendSegments` / `sendOutbound`。
 - 入站可靠性：每条 update 先按 `update_id` 写入 `telegram_update_receipts` 去重（群聊、bot、空文本等不可处理 update 同样登记），重复投递只记 debug；该批 update 处理完再把下一 offset 持久化到 `telegram_gateway_state`，启动时从该表恢复，崩溃后未持久化的批次会重投并由回执拦下。实现见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts) 的 `run` / `processUpdate`。
 - 外发 Outbox：命令与聊天回复统一分片写入 `telegram_outbound_messages` 后立即 drain；发送失败按类型退避（429 尊重 `retry_after`，401/403 固定等待，其他与网络错误指数退避），每轮限量防饥饿，失败原因截断且不含 Token，发送成功标记 `sent`。表与仓储见 [packages/db/src/schema/telegram.ts](../packages/db/src/schema/telegram.ts)、[telegram-gateway-repository.ts](../packages/db/src/telegram-gateway-repository.ts)。
 - 每 chat 串行：同一 chat 的消息按到达顺序排队执行，处理间隔不足最小间隔时等待而不是丢弃，不同 chat 互不阻塞；积压超过上限时只发送一次「消息有点多，我慢慢来，你先等我一下」提示（同一积压窗口不重复）。`stop()` 先取消 in-flight getUpdates，再有限等待每 chat 队列处理完当前消息（超时才中断生成）；stop 期间新回复只写入 Outbox 不再发送，重启后由下一轮 drain 补发。
 - 多实例部署：网关是单实例组件（long polling offset、入站回执与每 chat 队列都是单租约语义），同一 Bot 只允许一个 server 实例启用 `TELEGRAM_POLLING_ENABLED`；多实例部署前需要增加网关级 advisory lock（尚未实现，见 [plan.md](./plan.md) 4.6）。
 - 当前范围：单 Bot 服务所有用户（「角色独立 Bot」为可选能力，决策见 [plan.md](./plan.md) 2.7.1）；未做 Webhook、多 Bot、限流令牌桶与审计，见 [plan.md](./plan.md) 4.6。
 - Bot API 客户端：[packages/telegram/src/client.ts](../packages/telegram/src/client.ts)（纯 TypeScript + fetch，可注入 fetch；映射 `ok:false`、HTTP 错误与 429 `retry_after`；错误信息不含 Token；`getUpdates` 的等待预算叠加 `timeoutSeconds`；包含 `getStickerSet` / `sendSticker` / `sendChatAction`）。
+
+## 主动消息偏好（M3 地基）
+
+主动消息策略与数据已就绪，worker 定时生成/投递与 Web 设置 UI 待后续批次；设计、策略公式与投递接入点见 [主动对话引擎计划](./plans/2026-11-16-proactive-companion.md)。
+
+| 方法 | 路径                                            | 说明                                                                                                                            |
+| ---- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| GET  | `/api/characters/:id/proactive-preferences`     | 读取偏好；无记录返回默认值（enabled=true、frequency=normal、静默 23:00–08:00、UTC）                                             |
+| PUT  | `/api/characters/:id/proactive-preferences`     | 部分更新：`enabled`、`frequency`(low/normal/high)、`quietStart`/`quietEnd`(HH:mm)、`timezone`(IANA)、`pausedUntil`(ISO 或 null) |
+| GET  | `/api/characters/:id/proactive-triggers?limit=` | 触发审计，创建时间倒序，limit 1–100（默认 20）                                                                                  |
+| POST | `/api/messages/:id/proactive-feedback`          | 反馈 `{ rating: like\|dislike, note? }`；仅限本人主动消息，重复反馈 400                                                         |
+
+- 契约唯一来源：[proactive.ts](../packages/contracts/src/proactive.ts)；数据库：[迁移 0016](../packages/db/drizzle/0016_open_dark_beast.sql) 与 [schema](../packages/db/src/schema/proactive.ts)。
+- 主动消息在 `messages.proactive_trigger_id` 标记，消息 DTO 返回 `proactiveTriggerId`（非主动为 null），客户端据此展示反馈入口。
+- 频率与最小间隔：low 1 条/24h、normal 2 条/12h、high 3 条/6h；静默时段与暂停只抑制发送，关闭后不再产生新触发。策略实现为纯函数（[proactive-policy.ts](../packages/core/src/proactive-policy.ts)），由 worker 传入时间、消息、记忆与关系上下文后决策。
 
 ## 角色卡支持格式
 
@@ -154,7 +169,7 @@ docker compose up -d
 
 ### 深度角色资料（secho.profile）
 
-结构与上限的唯一来源是 [characterProfileSchema](../packages/contracts/src/characters.ts)：`longDescription` ≤20000、`speechStyle` ≤4000、`relationships` ≤4000、`worldSetting` ≤6000、`greetingVariants` ≤5×2000、`quirks` 每条 ≤200、`exampleDialogues` ≤10 组（user ≤2000 / assistant ≤4000）、`stickerPack` ≤120 可空；所有字符串合计 ≤30000，超限时创建/更新接口返回 400，导入时忽略该扩展并写入 warning。
+结构与上限的唯一来源是 [characterProfileSchema](../packages/contracts/src/characters.ts)：`longDescription` ≤20000、`speechStyle` ≤4000、`relationships` ≤4000、`worldSetting` ≤6000、`greetingVariants` ≤5×2000、`quirks` 每条 ≤200、`exampleDialogues` ≤10 组（user ≤2000 / assistant ≤4000）、`stickerPacks` ≤3 个且每个 ≤120；所有字符串合计 ≤30000，超限时创建/更新接口返回 400，导入时忽略该扩展并写入 warning。
 
 - 存储：`character_versions.profile`（jsonb，迁移 0015），属于版本快照——新建版本默认继承当前版本 profile，显式传 `profile` 覆盖、传 `null` 清空；旧版本与未导入 profile 的角色为 `null`。
 - 导入导出：导入从 `data.extensions.secho.profile`（也兼容 `data.secho.profile`）读取；导出 V2/V3 时写回 `data.extensions.secho.profile`（无 profile 不写，`extensions` 其他键、`character_book` 等原有字段保持），空资料归一化为 `null`。

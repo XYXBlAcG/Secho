@@ -113,6 +113,13 @@
       "when": 1794757952998,
       "tag": "0015_ancient_firestar",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1794794362081,
+      "tag": "0016_open_dark_beast",
+      "breakpoints": true
     }
   ]
 }

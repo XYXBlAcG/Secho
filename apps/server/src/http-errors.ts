@@ -30,6 +30,7 @@ function toChatServiceApiError(error: ChatServiceError): { status: number; body:
     case "memory_not_found":
     case "invalid_bind_code":
     case "link_not_found":
+    case "message_not_found":
       return { status: 404, body: { code: "not_found", message: error.message } };
     case "conversation_busy":
       return { status: 409, body: { code: "conversation_busy", message: error.message } };
@@ -37,6 +38,8 @@ function toChatServiceApiError(error: ChatServiceError): { status: number; body:
     case "context_budget_exceeded":
     case "telegram_not_configured":
     case "chat_already_linked":
+    case "not_proactive_message":
+    case "proactive_feedback_exists":
       return { status: 400, body: { code: "bad_request", message: error.message } };
   }
 }

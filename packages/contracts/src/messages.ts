@@ -10,6 +10,7 @@ export const messageSchema = z.object({
   senderId: z.uuid(),
   content: z.string(),
   promptSnapshotId: z.uuid().nullable(),
+  proactiveTriggerId: z.uuid().nullable().optional(),
   createdAt: z.iso.datetime(),
 });
 export type MessageDto = z.infer<typeof messageSchema>;

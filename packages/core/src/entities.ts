@@ -12,6 +12,10 @@ import type {
   MemorySensitivity,
   MemoryStatus,
   MemoryExtractionRunStatus,
+  ProactiveFeedbackRating,
+  ProactiveFrequency,
+  ProactiveTriggerKind,
+  ProactiveTriggerStatus,
   PromptPlan,
 } from "@secho/contracts";
 
@@ -90,6 +94,7 @@ export interface Message {
   senderId: string;
   content: string;
   promptSnapshotId: string | null;
+  proactiveTriggerId?: string | null;
   createdAt: Date;
 }
 
@@ -360,4 +365,43 @@ export interface TelegramOutboundMessage {
   lastError: string | null;
   createdAt: Date;
   sentAt: Date | null;
+}
+
+export interface ProactivePreferences {
+  userId: string;
+  characterId: string;
+  enabled: boolean;
+  frequency: ProactiveFrequency;
+  quietStart: string;
+  quietEnd: string;
+  timezone: string;
+  pausedUntil: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ProactiveTrigger {
+  id: string;
+  userId: string;
+  characterId: string;
+  conversationId: string;
+  kind: ProactiveTriggerKind;
+  reason: string;
+  score: number;
+  status: ProactiveTriggerStatus;
+  messageId: string | null;
+  createdAt: Date;
+  decidedAt: Date | null;
+  sentAt: Date | null;
+}
+
+export interface ProactiveFeedback {
+  id: string;
+  userId: string;
+  characterId: string;
+  messageId: string;
+  triggerId: string | null;
+  rating: ProactiveFeedbackRating;
+  note: string | null;
+  createdAt: Date;
 }

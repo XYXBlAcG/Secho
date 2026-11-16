@@ -24,6 +24,9 @@ import type {
   MemoryExtractionRun,
   Message,
   OutboxEvent,
+  ProactiveFeedback,
+  ProactivePreferences,
+  ProactiveTrigger,
   ProfileReview,
   PromptSnapshot,
   TelegramBindCode,
@@ -54,6 +57,9 @@ import type {
   MemoryUpdatePatch,
   MemoryRetriever,
   OutboxRepository,
+  ProactiveFeedbackRepository,
+  ProactivePreferencesRepository,
+  ProactiveTriggerRepository,
   ProfileReviewRepository,
   RelationshipRepository,
   TraitAdaptationProjector,
@@ -809,6 +815,89 @@ export class InMemoryTelegramGatewayRepository implements TelegramGatewayReposit
   }
 }
 
+export class InMemoryProactivePreferencesRepository implements ProactivePreferencesRepository {
+  readonly items: ProactivePreferences[] = [];
+
+  async find(userId: string, characterId: string): Promise<ProactivePreferences | null> {
+    return (
+      this.items.find((item) => item.userId === userId && item.characterId === characterId) ?? null
+    );
+  }
+
+  async upsert(preferences: ProactivePreferences): Promise<ProactivePreferences> {
+    const index = this.items.findIndex(
+      (item) => item.userId === preferences.userId && item.characterId === preferences.characterId,
+    );
+    const record = { ...preferences };
+    if (index === -1) this.items.push(record);
+    else this.items[index] = record;
+    return record;
+  }
+}
+
+export class InMemoryProactiveTriggerRepository implements ProactiveTriggerRepository {
+  readonly items: ProactiveTrigger[] = [];
+
+  async insert(trigger: ProactiveTrigger): Promise<ProactiveTrigger> {
+    this.items.push({ ...trigger });
+    return trigger;
+  }
+
+  async findById(triggerId: string): Promise<ProactiveTrigger | null> {
+    return this.items.find((item) => item.id === triggerId) ?? null;
+  }
+
+  async listByCharacter(
+    userId: string,
+    characterId: string,
+    limit: number,
+  ): Promise<ProactiveTrigger[]> {
+    return this.items
+      .filter((item) => item.userId === userId && item.characterId === characterId)
+      .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
+      .slice(0, limit);
+  }
+
+  async markStatus(
+    triggerId: string,
+    status: ProactiveTrigger["status"],
+    at: Date,
+  ): Promise<ProactiveTrigger | null> {
+    const trigger = this.items.find((item) => item.id === triggerId);
+    if (!trigger) return null;
+    trigger.status = status;
+    trigger.decidedAt = at;
+    if (status === "sent") trigger.sentAt = at;
+    return trigger;
+  }
+
+  async updateMessageId(triggerId: string, messageId: string): Promise<ProactiveTrigger | null> {
+    const trigger = this.items.find((item) => item.id === triggerId);
+    if (!trigger) return null;
+    trigger.messageId = messageId;
+    return trigger;
+  }
+}
+
+export class InMemoryProactiveFeedbackRepository implements ProactiveFeedbackRepository {
+  readonly items: ProactiveFeedback[] = [];
+
+  async insert(feedback: ProactiveFeedback): Promise<ProactiveFeedback> {
+    this.items.push({ ...feedback });
+    return feedback;
+  }
+
+  async findByMessage(userId: string, messageId: string): Promise<ProactiveFeedback | null> {
+    return (
+      this.items.find((item) => item.userId === userId && item.messageId === messageId) ?? null
+    );
+  }
+
+  async listByTrigger(triggerId: string): Promise<ProactiveFeedback[]> {
+    return this.items.filter((item) => item.triggerId === triggerId);
+  }
+}
+
 export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly lore = new InMemoryLoreEntryRepository();
   readonly characters = new InMemoryCharacterRepository(this.lore.items);
@@ -825,6 +914,9 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly relationships = new InMemoryRelationshipRepository();
   readonly traits = new InMemoryTraitRepository();
   readonly profileReviews = new InMemoryProfileReviewRepository();
+  readonly proactivePreferences = new InMemoryProactivePreferencesRepository();
+  readonly proactiveTriggers = new InMemoryProactiveTriggerRepository();
+  readonly proactiveFeedback = new InMemoryProactiveFeedbackRepository();
   readonly telegram = new InMemoryTelegramRepository();
   readonly telegramGateway = new InMemoryTelegramGatewayRepository();
 

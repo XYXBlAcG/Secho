@@ -28,68 +28,96 @@ class FakeLogger {
   }
 }
 
-const PACK = "secho_emotions";
-const STICKER_SET: TelegramStickerSet = {
-  name: PACK,
+const PACK_A = "secho_emotions";
+const PACK_B = "secho_books";
+
+const PACK_A_SET: TelegramStickerSet = {
+  name: PACK_A,
   stickers: [
-    { file_id: "happy-1", emoji: "😄" },
-    { file_id: "happy-2", emoji: "😄" },
-    { file_id: "sad-1", emoji: "🥺" },
+    { file_id: "happy-a", emoji: "😄" },
+    { file_id: "happy-a-second", emoji: "😄" },
+    { file_id: "sad-a", emoji: "🥺" },
     { file_id: "no-emoji" },
   ],
 };
 
-function createCatalog(pack: string | null, client = new FakeStickerClient()) {
+const PACK_B_SET: TelegramStickerSet = {
+  name: PACK_B,
+  stickers: [
+    { file_id: "happy-b", emoji: "😄" },
+    { file_id: "proud-b", emoji: "😏" },
+  ],
+};
+
+function createCatalog() {
+  const client = new FakeStickerClient();
+  client.sets.set(PACK_A, PACK_A_SET);
+  client.sets.set(PACK_B, PACK_B_SET);
   const logger = new FakeLogger();
-  client.sets.set(PACK, STICKER_SET);
-  const catalog = new TelegramStickerCatalog({ pack, client, logger });
+  const catalog = new TelegramStickerCatalog({ client, logger });
   return { catalog, client, logger };
 }
 
 describe("TelegramStickerCatalog", () => {
-  it("skips resolution entirely without a configured pack", async () => {
-    const { catalog, client } = createCatalog(null);
-    await expect(catalog.resolve("开心")).resolves.toBeNull();
+  it("skips resolution entirely without candidate packs", async () => {
+    const { catalog, client } = createCatalog();
+    await expect(catalog.resolve("开心", [])).resolves.toBeNull();
     expect(client.calls).toEqual([]);
   });
 
-  it("skips unknown intents without loading the sticker set", async () => {
-    const { catalog, client } = createCatalog(PACK);
-    await expect(catalog.resolve("happy")).resolves.toBeNull();
+  it("skips unknown intents without loading a sticker set", async () => {
+    const { catalog, client } = createCatalog();
+    await expect(catalog.resolve("happy", [PACK_A])).resolves.toBeNull();
     expect(client.calls).toEqual([]);
   });
 
   it("maps intents through emoji and keeps the first sticker per emoji", async () => {
-    const { catalog, client } = createCatalog(PACK);
-    await expect(catalog.resolve("开心")).resolves.toBe("happy-1");
-    await expect(catalog.resolve("委屈")).resolves.toBe("sad-1");
-    expect(client.calls).toEqual([PACK]);
+    const { catalog, client } = createCatalog();
+    await expect(catalog.resolve("开心", [PACK_A])).resolves.toBe("happy-a");
+    await expect(catalog.resolve("委屈", [PACK_A])).resolves.toBe("sad-a");
+    expect(client.calls).toEqual([PACK_A]);
   });
 
-  it("caches the sticker set after the first successful load", async () => {
-    const { catalog, client } = createCatalog(PACK);
-    await catalog.resolve("开心");
-    await catalog.resolve("得意");
-    await catalog.resolve("吃饭");
-    expect(client.calls).toEqual([PACK]);
+  it("resolves in pack order and stops at the first hit", async () => {
+    const { catalog, client } = createCatalog();
+    await expect(catalog.resolve("开心", [PACK_A, PACK_B])).resolves.toBe("happy-a");
+    expect(client.calls).toEqual([PACK_A]);
   });
 
-  it("returns null on load failure and retries on the next resolve", async () => {
-    const { catalog, client, logger } = createCatalog(PACK);
+  it("falls through to later packs when the emoji is missing", async () => {
+    const { catalog, client } = createCatalog();
+    await expect(catalog.resolve("得意", [PACK_A, PACK_B])).resolves.toBe("proud-b");
+    expect(client.calls).toEqual([PACK_A, PACK_B]);
+  });
+
+  it("returns null when no pack maps the intent emoji", async () => {
+    const { catalog } = createCatalog();
+    await expect(catalog.resolve("生气", [PACK_A, PACK_B])).resolves.toBeNull();
+  });
+
+  it("caches every loaded pack across resolves", async () => {
+    const { catalog, client } = createCatalog();
+    await expect(catalog.resolve("得意", [PACK_A, PACK_B])).resolves.toBe("proud-b");
+    await expect(catalog.resolve("开心", [PACK_B, PACK_A])).resolves.toBe("happy-b");
+    await expect(catalog.resolve("委屈", [PACK_B, PACK_A])).resolves.toBe("sad-a");
+    expect(client.calls).toEqual([PACK_A, PACK_B]);
+  });
+
+  it("keeps trying later packs after a load failure and retries the failed pack next time", async () => {
+    const { catalog, client, logger } = createCatalog();
     client.failures.push(new Error("network down"));
-    await expect(catalog.resolve("开心")).resolves.toBeNull();
-    expect(client.calls).toEqual([PACK]);
+    await expect(catalog.resolve("开心", [PACK_A, PACK_B])).resolves.toBe("happy-b");
+    expect(client.calls).toEqual([PACK_A, PACK_B]);
     expect(logger.warnings).toHaveLength(1);
-    expect(logger.warnings[0]?.context.pack).toBe(PACK);
-    await expect(catalog.resolve("开心")).resolves.toBe("happy-1");
-    expect(client.calls).toEqual([PACK, PACK]);
+    expect(logger.warnings[0]?.context.pack).toBe(PACK_A);
+    await expect(catalog.resolve("委屈", [PACK_A, PACK_B])).resolves.toBe("sad-a");
+    expect(client.calls).toEqual([PACK_A, PACK_B, PACK_A]);
   });
 
-  it("shares a single load between concurrent resolves", async () => {
+  it("shares a single load per pack between concurrent resolves", async () => {
     const client = new FakeStickerClient();
     let release: (set: TelegramStickerSet) => void = () => undefined;
     const catalog = new TelegramStickerCatalog({
-      pack: PACK,
       client: {
         getStickerSet: (name: string) => {
           client.calls.push(name);
@@ -100,12 +128,12 @@ describe("TelegramStickerCatalog", () => {
       },
       logger: new FakeLogger(),
     });
-    const first = catalog.resolve("开心");
-    const second = catalog.resolve("委屈");
+    const first = catalog.resolve("开心", [PACK_A, PACK_B]);
+    const second = catalog.resolve("委屈", [PACK_A, PACK_B]);
     await Promise.resolve();
-    release(STICKER_SET);
-    await expect(first).resolves.toBe("happy-1");
-    await expect(second).resolves.toBe("sad-1");
-    expect(client.calls).toEqual([PACK]);
+    release(PACK_A_SET);
+    await expect(first).resolves.toBe("happy-a");
+    await expect(second).resolves.toBe("sad-a");
+    expect(client.calls).toEqual([PACK_A]);
   });
 });
