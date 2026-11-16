@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@secho/contracts": "workspace:*"
+    "@secho/contracts": "workspace:*",
+    "undici": "7.24.6"
   }
 }

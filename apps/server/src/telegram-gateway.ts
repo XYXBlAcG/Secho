@@ -948,7 +948,9 @@ export class TelegramGateway {
       }
       this.logger.warn(
         { code: error.code, description: error.description },
-        "Telegram long polling 失败，退避后重试",
+        error.code === 0
+          ? "Telegram long polling 网络不可达，退避后重试（如所在网络需要代理，请配置 TELEGRAM_PROXY_URL 后重启）"
+          : "Telegram long polling 失败，退避后重试",
       );
       await this.sleep(NETWORK_RETRY_MS, signal);
       return;

@@ -1,3 +1,5 @@
+import { ProxyAgent } from "undici";
+
 const DEFAULT_BASE_URL = "https://api.telegram.org";
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -77,6 +79,8 @@ export interface TelegramClientOptions {
   baseUrl?: string;
   timeoutMs?: number;
   fetch?: typeof fetch;
+  proxyUrl?: string | null;
+  proxyAgentFactory?: (proxyUrl: string) => unknown;
 }
 
 interface TelegramRequestOptions {
@@ -125,7 +129,22 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
   if (token.length === 0) throw new Error("Telegram Bot Token 不能为空");
   const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
   const timeoutMs = Math.max(1, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  const fetchImpl = options.fetch ?? globalThis.fetch;
+  const transportFetch = options.fetch ?? globalThis.fetch;
+  const proxyUrl = options.proxyUrl?.trim() ?? "";
+  const proxyAgentFactory = options.proxyAgentFactory ?? ((url: string) => new ProxyAgent(url));
+  let fetchImpl: typeof fetch = transportFetch;
+  if (proxyUrl.length > 0) {
+    let parsedProxy: URL;
+    try {
+      parsedProxy = new URL(proxyUrl);
+    } catch {
+      throw new Error("Telegram 代理地址不是合法 URL");
+    }
+    if (parsedProxy.protocol !== "http:" && parsedProxy.protocol !== "https:")
+      throw new Error("Telegram 代理仅支持 http/https 代理地址");
+    const dispatcher = proxyAgentFactory(proxyUrl) as NonNullable<RequestInit["dispatcher"]>;
+    fetchImpl = (input, init) => transportFetch(input, { ...init, dispatcher });
+  }
   const botUrl = `${baseUrl}/bot${token}`;
 
   async function request<T>(method: string, options: TelegramRequestOptions = {}): Promise<T> {

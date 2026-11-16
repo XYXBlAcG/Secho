@@ -22,7 +22,7 @@ const telegramGateway = config.telegramPollingEnabled
       reliability: context.repositories.telegramGateway,
       ids: createIdGenerator(),
       logger: app.log,
-      clientFactory: (token) => createTelegramClient({ token }),
+      clientFactory: (token) => createTelegramClient({ token, proxyUrl: config.telegramProxyUrl }),
       stickerPack: config.telegramStickerPack,
     })
   : null;

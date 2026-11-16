@@ -118,4 +118,20 @@ describe("parseConfig", () => {
       }).llm.provider,
     ).toBe("opencode-go");
   });
+
+  it("resolves the Telegram proxy with explicit setting precedence", () => {
+    expect(
+      parseConfig({ ...baseEnv, TELEGRAM_PROXY_URL: "http://127.0.0.1:7890" }).telegramProxyUrl,
+    ).toBe("http://127.0.0.1:7890/");
+    expect(parseConfig({ ...baseEnv, HTTPS_PROXY: "http://127.0.0.1:7891" }).telegramProxyUrl).toBe(
+      "http://127.0.0.1:7891/",
+    );
+    expect(parseConfig({ ...baseEnv, HTTP_PROXY: "http://127.0.0.1:7892" }).telegramProxyUrl).toBe(
+      "http://127.0.0.1:7892/",
+    );
+    expect(parseConfig({ ...baseEnv }).telegramProxyUrl).toBeNull();
+    expect(() =>
+      parseConfig({ ...baseEnv, TELEGRAM_PROXY_URL: "socks5://127.0.0.1:1080" }),
+    ).toThrow(/http\/https/);
+  });
 });

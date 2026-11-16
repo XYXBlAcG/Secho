@@ -141,6 +141,8 @@ docker compose up -d
 
 > 从零配置到能聊天的分步指南见 [docs/guides/telegram-setup.md](./guides/telegram-setup.md)。
 
+- 网络受限时的代理：`TELEGRAM_PROXY_URL=http://127.0.0.1:7890`（http/https 代理；未设置时回退 `HTTPS_PROXY`/`HTTP_PROXY`；环境变量修改后需重启）。
+
 - Bot Token 是全站单例配置，仅实例管理员可查看/保存/清除（权限见「[实例管理员与权限](#实例管理员与权限)」）；普通用户只管理自己的绑定。管理员从 BotFather 复制后填入 Web 设置页（`/settings`），不要通过对话、日志或代码传递明文。服务端用 AES-256-GCM 加密存入 `telegram_bot_settings`（单例），接口只返回末 4 位提示，明文不会出现在响应与日志中。实现见 [telegram.ts](../apps/server/src/routes/telegram.ts)、[telegram-settings-service.ts](../packages/core/src/telegram-settings-service.ts)。
 - 绑定流程：BotFather 创建 Bot → 复制 Token → Web 设置页保存 → 生成 6 位绑定码（10 分钟有效，未过期未使用的码会复用）→ 在 Telegram 对 Bot 发送 `/start <绑定码>` → Web 查看/解绑。
 - 保存 Token 后 server 启动时自动启用 long polling（`TELEGRAM_POLLING_ENABLED=false` 可关闭），无需 Webhook 与公网入口；Token 未配置时网关每 5 秒轮询一次配置，不建立 Bot 客户端。实现见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts)。

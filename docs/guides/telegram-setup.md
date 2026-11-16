@@ -41,6 +41,26 @@
    - `已检测到 Telegram Bot Token，开始 long polling`
 
 > 想关闭轮询：`.env.local` 设置 `TELEGRAM_POLLING_ENABLED=false` 后重启（一般不需要）。
+
+### 网络受限（需要代理）时
+
+如果日志出现 `Telegram long polling 网络不可达` / `网络请求失败`，通常是访问 `api.telegram.org` 受限。配置代理后再重启 `pnpm dev`：
+
+```env
+# .env.local（http/https 代理地址；按你本地代理软件的实际端口修改）
+TELEGRAM_PROXY_URL=http://127.0.0.1:7890
+```
+
+- 优先级：`TELEGRAM_PROXY_URL` → `HTTPS_PROXY` → `HTTP_PROXY`；只支持 **http/https 代理**（需支持 HTTPS CONNECT）。
+- 修改环境变量后必须重启 `pnpm dev`；保存 Bot Token 本身不需要重启。
+- 验证代理是否可用（不会暴露 Token）：
+  ```bash
+  curl -x http://127.0.0.1:7890 -s -o /dev/null -w "%{http_code}\n" https://api.telegram.org
+  ```
+  能返回 200/404 之类的 HTTP 状态即代理连通。
+- 仅 Telegram 流量使用该代理，模型 Provider 请求不受影响（模型仍走其自有网络）。
+- 常见代理端口：Clash `7890`、v2rayN `10809`、Surge `6152`；请以本机软件设置为准。
+
 > 如果这个 Bot 之前配置过 Webhook，Telegram 会拒绝 getUpdates（409）：在浏览器打开 `https://api.telegram.org/bot<你的Token>/deleteWebhook` 删除后即可（Token 只在本机浏览器使用）。
 
 ## 3. 绑定 Telegram 与 Web 账号

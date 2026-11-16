@@ -44,6 +44,9 @@ const envSchema = z.object({
   WEB_DIST_DIR: optionalText,
   APP_ENCRYPTION_KEY: optionalText,
   TELEGRAM_POLLING_ENABLED: booleanText(true),
+  TELEGRAM_PROXY_URL: optionalText,
+  HTTPS_PROXY: optionalText,
+  HTTP_PROXY: optionalText,
   TELEGRAM_STICKER_PACK: optionalText,
   ADMIN_EMAILS: z.string().default(""),
   LLM_ALLOW_PRIVATE_BASE_URLS: booleanText(false),
@@ -81,6 +84,7 @@ export interface AppConfig {
   webDistDir: string | null;
   appEncryptionKey: string | null;
   telegramPollingEnabled: boolean;
+  telegramProxyUrl: string | null;
   telegramStickerPack: string | null;
   adminEmails: string[];
   llmAllowPrivateBaseUrls: boolean;
@@ -117,6 +121,24 @@ export function loadEnvironment(): void {
     const file = path.join(root, name);
     if (existsSync(file)) loadDotenvFile({ path: file, quiet: true });
   }
+}
+
+function resolveTelegramProxyUrl(env: {
+  TELEGRAM_PROXY_URL?: string | undefined;
+  HTTPS_PROXY?: string | undefined;
+  HTTP_PROXY?: string | undefined;
+}): string | null {
+  const candidate = env.TELEGRAM_PROXY_URL ?? env.HTTPS_PROXY ?? env.HTTP_PROXY ?? "";
+  if (candidate.trim().length === 0) return null;
+  let url: URL;
+  try {
+    url = new URL(candidate.trim());
+  } catch {
+    throw new ConfigError("TELEGRAM_PROXY_URL 不是合法 URL");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:")
+    throw new ConfigError("Telegram 代理仅支持 http/https 代理地址");
+  return url.toString();
 }
 
 export function parseConfig(environment: NodeJS.ProcessEnv): AppConfig {
@@ -187,6 +209,7 @@ export function parseConfig(environment: NodeJS.ProcessEnv): AppConfig {
     webDistDir: env.WEB_DIST_DIR ?? null,
     appEncryptionKey: env.APP_ENCRYPTION_KEY ?? null,
     telegramPollingEnabled: env.TELEGRAM_POLLING_ENABLED,
+    telegramProxyUrl: resolveTelegramProxyUrl(env),
     telegramStickerPack: env.TELEGRAM_STICKER_PACK ?? null,
     adminEmails,
     llmAllowPrivateBaseUrls: env.LLM_ALLOW_PRIVATE_BASE_URLS,

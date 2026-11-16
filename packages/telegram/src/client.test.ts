@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createTelegramClient, TelegramApiError } from "./client.ts";
 
 const TOKEN = "123456789:AAH4xKmZq3T9wYtExampleTokenValue";
@@ -281,5 +281,37 @@ describe("createTelegramClient", () => {
       code: 502,
       description: "Telegram 响应不是合法 JSON",
     });
+  });
+
+  it("routes requests through the configured http proxy dispatcher", async () => {
+    const dispatcher = { marker: "proxy-dispatcher" };
+    const dispatchers: unknown[] = [];
+    const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      dispatchers.push((init as RequestInit & { dispatcher?: unknown }).dispatcher);
+      return new Response(JSON.stringify({ ok: true, result: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    const client = createTelegramClient({
+      token: "123456:test-token",
+      fetch: fetchMock,
+      proxyUrl: "http://127.0.0.1:7890",
+      proxyAgentFactory: (url) => {
+        expect(url).toBe("http://127.0.0.1:7890");
+        return dispatcher;
+      },
+    });
+
+    await client.deleteWebhook();
+
+    expect(dispatchers).toHaveLength(1);
+    expect(dispatchers[0]).toBe(dispatcher);
+  });
+
+  it("rejects unsupported proxy protocols", () => {
+    expect(() =>
+      createTelegramClient({ token: "123456:test-token", proxyUrl: "socks5://127.0.0.1:1080" }),
+    ).toThrow(/http\/https/);
   });
 });
