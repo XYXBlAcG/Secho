@@ -9,7 +9,7 @@
 
 ## 决策
 
-ChatBot 以 vendored tarball（`vendor/companion-core-0.2.0.tgz`，内含已构建的 `dist`）作为依赖来源；`vendor/companion-core.sha256` 记录校验值，CI 通过 `pnpm verify:vendor` 校验。内核仍以 GitHub tag 发布，tarball 从该 tag 构建取得；升级流程见 [vendor/README.md](../../vendor/README.md)。
+ChatBot 以 vendored tarball（`vendor/companion-core-0.3.0.tgz`，内含已构建的 `dist`）作为依赖来源；`vendor/companion-core.sha256` 记录校验值，CI 通过 `pnpm verify:vendor` 校验。内核发布以GitHub tag为目标；当前工作版本的构建状态见vendor索引；升级流程见 [vendor/README.md](../../vendor/README.md)。
 
 ## 影响
 

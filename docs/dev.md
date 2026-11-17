@@ -97,7 +97,7 @@ pnpm build
 
 - `scripts/eval-memory-persona.ts` 写入的临时数据同样只允许测试库，复用上述 guard。
 - `scripts/e2e-real-signals.ts` 是真实端到端验收（启动 server、真实模型），沿用开发库 `DATABASE_URL`、不清库，不受 `_test` 约束。
-- `scripts/eval-chat-naturalness.ts` 是真实模型评测（不启动 HTTP 服务），复制开发库中 `admin@example.com` 的 Provider 配置到临时用户、结束后删除；沿用开发库 `DATABASE_URL`，不受 `_test` 约束。
+- `scripts/eval-chat-naturalness.ts` 的阶段、模型限制与调用方式见[双角色语言评测](./eval/character-dialogue/README.md)及[执行入口](../scripts/eval-chat-naturalness.ts)；基线和语言实验只读当前 Provider 配置，服务验证通过 `TEST_DATABASE_URL` 隔离。
 
 ## Docker Compose
 
@@ -131,10 +131,13 @@ docker compose up -d
 - 加密密钥：生产建议在 `.env.local` 显式配置 `APP_ENCRYPTION_KEY`（`openssl rand -base64 32`）；未配置时从 `BETTER_AUTH_SECRET` 派生并在启动日志告警。更换该密钥会导致已保存的 Key 无法解密，需要重新保存。
 - 服务端默认值（可选）：`LLM_PROVIDER`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，未配置 Provider 的用户会使用它；变量与校验规则见 [.env.example](../.env.example) 与 [packages/config](../packages/config)。相关决策见 [ADR 0006](./adr/0006-model-credentials.md)。
 
-## 会话生成锁（跨端一致）
+## 连续消息与角色删除
 
-- Web 与 Telegram 共用 `ChatService` 用例级会话锁（DB 表 `conversation_turns`，TTL 120s），同一会同一时刻只能有一个回合生成；并发请求返回 `conversation_busy`（SSE error 事件 / REST 409）。
-- 锁在正常完成、异常、取消、客户端断开时释放；HTTP 路由不再维护进程内互斥。实现见 [chat-service.ts](../packages/core/src/chat-service.ts) 与 [conversation-turn-lock.ts](../packages/db/src/conversation-turn-lock.ts)。
+输入接收、回合调度、分支状态及删除的实现入口和验收步骤见[索引](./plans/2026-11-16-conversation-turns-and-voice.md)。Web 接受消息后返回 202，回复查询与接收请求分离；断开页面不会撤销已收到的消息。后台调度随 server 启动。
+
+升级时先停止旧 server，再执行 `pnpm db:migrate` 并启动新版。迁移中的旧外发项处理见 [0022](../packages/db/drizzle/0022_wakeful_sentry.sql)：无法确定来源的旧待发项保留记录并标为失败，不再继续发送；新的角色消息具备会话关联。
+
+角色预设用于新建角色；已有实例和会话继续使用各自绑定的版本。语言编排及通用属性调整对现有会话生效，预设中的示范与资料由所绑定的角色版本决定。真实对话样本及版本比较见[评测说明](./eval/character-dialogue/review.md)。
 
 ## 敏感信息（密钥/Token）约定
 
@@ -152,11 +155,8 @@ docker compose up -d
 - 绑定流程：BotFather 创建 Bot → 复制 Token → Web 设置页保存 → 生成 6 位绑定码（10 分钟有效，未过期未使用的码会复用）→ 在 Telegram 对 Bot 发送 `/start <绑定码>` → Web 查看/解绑。
 - 保存 Token 后 server 启动时自动启用 long polling（`TELEGRAM_POLLING_ENABLED=false` 可关闭），无需 Webhook 与公网入口；Token 未配置时网关每 5 秒轮询一次配置，不建立 Bot 客户端。实现见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts)。
 - Bot 命令：`/start <绑定码>` 绑定、`/help` 查看命令、`/unbind` 解绑、`/characters` 角色列表（标注当前会话角色）、`/chat` 最近会话列表（`/chat <序号>` 切换）、`/new <序号>` 和指定角色开始新对话、`/who` 当前聊天角色；未知命令提示 `/help`。命中角色/会话序号时，序号对应 `/characters` 或 `/chat` 列表的展示顺序。私聊文字消息优先进入 `/chat`、`/new` 选中的活跃会话（`telegram_links.active_conversation_id`，见 [TelegramLinkService](../packages/core/src/telegram-link-service.ts)），该会话不属于当前用户或已不存在时自动清空并回退到最近会话；没有活跃会话时同样回退到最近会话。回复先按表达协议分段与净化，再统一走外发 Outbox（见下一条）。路由逻辑见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts) 的 `dispatchMessage`。网关只在 [main.ts](../apps/server/src/main.ts) 启动，`buildApp` 不启动轮询。
-- 多段连发与净化：聊天回复经 `splitChatReply(reply, { allowMultiple: true })` 处理——按 `<secho:split>` 分段、移除括号动作与 `<secho:*>` 标记、丢弃空段，空回复不发送；各段依次写入 Outbox，第 i 条的时间戳与可发送时间偏移 `i × segmentDelayMs`（构造选项，默认 400ms；定时器到点触发 drain、`nextAttemptAt` 决定实际可发时间，不阻塞轮询与聊天队列），单段超过 4096 字符仍在段内分片，发送顺序与失败重试沿用 Outbox。分段上限 8 段，超出部分以空行并入最后一段、不额外提示。`<secho:sticker:…>` 贴纸意图的投递见下一条。协议实现见 [chat-native.ts](../packages/contracts/src/chat-native.ts)，投递实现见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts) 的 `sendSegments`。
-- 贴纸与 typing：回复中的 `<secho:sticker:意图>`（白名单见 [chat-native.ts](../packages/contracts/src/chat-native.ts)）在文本段写入 Outbox 后由贴纸目录解析为 Telegram `file_id`。贴纸包按「角色优先、全局兜底」路由：会话角色 `currentVersion.profile.stickerPacks`（≤3，见 [characters.ts](../packages/contracts/src/characters.ts)）按序在前，非空的 `TELEGRAM_STICKER_PACK`（BotFather 贴纸集短名，见 [.env.example](../.env.example)）追加在后并去重；角色无 profile、无贴纸包或读取失败（只告警）时只用全局包。每包首次使用时调用 `getStickerSet` 拉取并按 emoji 建立映射（同 emoji 取第一个 sticker）后按包名缓存（同名包可跨角色/全局复用），拉取失败只告警、同轮继续尝试后续包并在下次回复重试；每轮最多取前 2 个意图发送、相同 `file_id` 去重，贴纸按 `(文本条数 + 序号) × segmentDelayMs` 排在文本段之后；无可用贴纸包、未知意图或映射缺失只记 debug 并跳过，不影响文本发送。每条文本外发前 best-effort 发送 `sendChatAction(typing)`（失败只记 debug 后继续发送），贴纸不发送 typing。实现见 [telegram-sticker-catalog.ts](../apps/server/src/telegram-sticker-catalog.ts)、[telegram-gateway.ts](../apps/server/src/telegram-gateway.ts) 的 `resolveStickerPacks` / `sendSegments` / `sendOutbound`。
-- 入站可靠性：每条 update 先按 `update_id` 写入 `telegram_update_receipts` 去重（群聊、bot、空文本等不可处理 update 同样登记），重复投递只记 debug；该批 update 处理完再把下一 offset 持久化到 `telegram_gateway_state`，启动时从该表恢复，崩溃后未持久化的批次会重投并由回执拦下。实现见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts) 的 `run` / `processUpdate`。
-- 外发 Outbox：命令与聊天回复统一分片写入 `telegram_outbound_messages` 后立即 drain；发送失败按类型退避（429 尊重 `retry_after`，401/403 固定等待，其他与网络错误指数退避），每轮限量防饥饿，失败原因截断且不含 Token，发送成功标记 `sent`。表与仓储见 [packages/db/src/schema/telegram.ts](../packages/db/src/schema/telegram.ts)、[telegram-gateway-repository.ts](../packages/db/src/telegram-gateway-repository.ts)。
-- 每 chat 串行：同一 chat 的消息按到达顺序排队执行，处理间隔不足最小间隔时等待而不是丢弃，不同 chat 互不阻塞；积压超过上限时只发送一次「消息有点多，我慢慢来，你先等我一下」提示（同一积压窗口不重复）。`stop()` 先取消 in-flight getUpdates，再有限等待每 chat 队列处理完当前消息（超时才中断生成）；stop 期间新回复只写入 Outbox 不再发送，重启后由下一轮 drain 补发。
+- 回复投递：聊天回复由 [planChatDelivery](../packages/contracts/src/chat-delivery.ts) 按渠道生成分段与发送时机（Web 单条；Telegram 分段、typing、贴纸），写入 `telegram_outbound_messages` Outbox，由网关按 `queue_sequence` 对同一 chat 串行 drain；成功标记 `sent`，失败按 429/401/403/网络错误退避，达到重试上限或鉴权失败标记 `failed` 并放行后续队首。贴纸目录按「角色包优先、全局包兜底」把意图解析为 `file_id`。实现见 [chat-service.ts](../packages/core/src/chat-service.ts)、[telegram-gateway.ts](../apps/server/src/telegram-gateway.ts)、[telegram-sticker-catalog.ts](../apps/server/src/telegram-sticker-catalog.ts)。
+- 入站可靠性：每条可处理 update 先按 `update_id` 写入 `telegram_update_receipts` 去重，批次处理完再持久化下一 offset；崩溃重投由回执拦下。实现见 [telegram-gateway.ts](../apps/server/src/telegram-gateway.ts)。
 - 多实例部署：网关是单实例组件（long polling offset、入站回执与每 chat 队列都是单租约语义），同一 Bot 只允许一个 server 实例启用 `TELEGRAM_POLLING_ENABLED`；多实例部署前需要增加网关级 advisory lock（尚未实现，见 [plan.md](./plan.md) 4.6）。
 - 当前范围：单 Bot 服务所有用户（「角色独立 Bot」为可选能力，决策见 [plan.md](./plan.md) 2.7.1）；未做 Webhook、多 Bot、限流令牌桶与审计，见 [plan.md](./plan.md) 4.6。
 - Bot API 客户端：[packages/telegram/src/client.ts](../packages/telegram/src/client.ts)（纯 TypeScript + fetch，可注入 fetch；映射 `ok:false`、HTTP 错误与 429 `retry_after`；错误信息不含 Token；`getUpdates` 的等待预算叠加 `timeoutSeconds`；包含 `getStickerSet` / `sendSticker` / `sendChatAction`）。
@@ -199,7 +199,7 @@ docker compose up -d
 
 - 存储：`character_versions.profile`（jsonb，迁移 0015），属于版本快照——新建版本默认继承当前版本 profile，显式传 `profile` 覆盖、传 `null` 清空；旧版本与未导入 profile 的角色为 `null`。
 - 导入导出：导入从 `data.extensions.secho.profile`（也兼容 `data.secho.profile`）读取；导出 V2/V3 时写回 `data.extensions.secho.profile`（无 profile 不写，`extensions` 其他键、`character_book` 等原有字段保持），空资料归一化为 `null`。
-- Prompt：composer 注入 `character_profile` 段（模板 chat-v7，priority 72，低于 `adaptive_state`(75)、高于 `memories`(65)/`lore`(55)；maxTokens 2000、minTokens 60、trim `drop`），内容顺序为长描述 → 语言风格 → 关系 → 世界观 → 小习惯；`greetingVariants` 与 `exampleDialogues` 本期不进 Prompt，避免与示例对话重复。实现见 [composer.ts](../packages/llm/src/composer.ts)。
+- Prompt 与结构化示范的选择、优先级和预算见 [composer.ts](../packages/llm/src/composer.ts) 与共享的[对话渲染](../packages/core/src/character-dialogue.ts)。开场白候选不作为已发生的对话。
 - 精简示例（完整结构以 schema 为准）：
 
 ```json
@@ -279,7 +279,7 @@ pnpm test -- --project unit packages/attributes
 - 调度：worker 注册 pg-boss 队列 `proactive.tick`，`*/5 * * * *`（UTC）执行一次 `runProactiveTick`；每 tick 扫描最近活跃的 200 个 (用户, 角色) 组合、最多处理 20 对，单对异常不阻塞其他对。实现见 [proactive-tick.ts](../apps/worker/src/proactive-tick.ts)，接线见 [apps/worker/src/main.ts](../apps/worker/src/main.ts)。
 - 候选与评分：纯策略唯一来源 [proactive-policy.ts](../packages/core/src/proactive-policy.ts)；输入为会话活跃分支最后用户/助手消息、episode/promise 记忆（`memory.updatedAt` 近似来源时间）、关系状态、`proactive_triggers` 的 24h 已发计数与上次发送时间。`relationshipFit` 与未回复惩罚、0.5 阈值、静默/暂停/日上限/最小间隔均按策略执行。
 - 生成：[ProactiveMessageService](../packages/core/src/proactive-message-service.ts) 无用户消息、复用与 ChatService 相同的人格/记忆/关系/称呼/世界书上下文；固定 temperature 0.95、maxOutputTokens 200，`splitChatReply(allowMultiple:false)` 净化后写入会话 assistant 消息（`promptSnapshotId=null`、`proactiveTriggerId=触发记录`）并推进 active leaf。
-- 投递：消息始终落 Web 会话；用户存在 active Telegram 绑定时额外经 `splitChatReply(allowMultiple:true)` 分段写入 Telegram 外发 Outbox（每段间隔 400ms，由网关外发队列发送）；无绑定则只出现在 Web。
+- 投递：消息始终落 Web 会话；存在 active Telegram 绑定时由 [planChatDelivery](../packages/contracts/src/chat-delivery.ts) 按 Telegram 渠道规划分段写入外发 Outbox；无绑定则只出现在 Web。
 - 审计与关闭：接受写 `pending`，成功后 `sent`（关联 `message_id`/`sent_at`），生成或投递失败 `failed`；策略拒绝写 `skipped`（`reason` 即可读原因，同 kind 6 小时内不重复写）。关闭/暂停/静默/频率上限都进入 skipped 审计，关闭不删除历史审计与反馈。
 - 反馈降频：每 tick 读取近 14 天该用户×角色的反馈（`ProactiveFeedbackRepository.listRecentRatings`，join `proactive_triggers` 取 kind、按 `created_at` 倒序、上限 100 条），按 kind 累计 dislike 数传入 [selectCandidate](../packages/core/src/proactive-policy.ts)；每个 dislike 减 0.15，最多按 3 次计（-0.45），在基础评分与未回复惩罚之后、clamp 0..1 之前扣减。接受时 reason 追加「偏好调整」说明；若该减分使原本达标的候选跌破 0.5 阈值，拒绝 reason 为「近期同类主动消息反馈不佳，已降频」。阈值、频率、静默与暂停规则不变。
 - 模型：worker 复用服务端默认 LLM 配置与用户 Web 设置里保存的 Provider；server 与 worker 需相同的 `APP_ENCRYPTION_KEY`（或 `BETTER_AUTH_SECRET`）才能解密用户密钥。
@@ -296,16 +296,18 @@ pnpm eval:persona
 - 该脚本会产生少量真实模型调用费用；未配置 Provider 或仍是 fake provider 时会直接退出并提示。
 - 实现见 [scripts/eval-persona-blind-test.ts](../scripts/eval-persona-blind-test.ts)。
 
-## 评测（聊天原生化真人感）
+## 评测（角色语言）
+
+入口：[eval-chat-naturalness.ts](../scripts/eval-chat-naturalness.ts)。运行阶段、授权上限与完整样本见[双角色语言评测](./eval/character-dialogue/README.md)；场景见[固定场景](../scripts/character-dialogue-scenarios.ts)。真实模型调用需要单独授权，脚本锁定当前激活的 OpenCode Go / deepseek-v4.1-flash，不会自动改用其他模型。
 
 ```bash
-pnpm eval:naturalness
+pnpm eval:naturalness --stage candidate
+pnpm eval:naturalness --stage judge
+pnpm eval:naturalness --stage service
+pnpm eval:naturalness --stage report
 ```
 
-- 复用 `admin@example.com` 在 Web 设置页保存的 Provider：脚本创建临时用户并复制该 Provider 配置行，直接 `createAppContext` + `ChatService.send`（不经过 HTTP）为 Web / Telegram 分别生成 6 个场景的回复，再由同一 Provider 的独立评审调用给自然度与 OOC 打分；程序化统计展示文本括号动作、Telegram 分段分布、贴纸意图与 emoji。
-- 约 12 次生成 + 2 次评审调用，会产生少量真实模型费用；要求 `DATABASE_URL` 可连接且 admin 已配置非 fake Provider，运行结束后临时用户级联删除。
-- 平均自然度 <4.0、OOC >1/6、展示文本括号动作率 >0 或 Telegram 平均分段 <1.2 时退出码为 1；报告写入 [docs/eval/2026-11-16-chat-native-eval.md](./eval/2026-11-16-chat-native-eval.md)，复跑覆盖本报告的对应小节。
-- 实现见 [scripts/eval-chat-naturalness.ts](../scripts/eval-chat-naturalness.ts)。
+结果与预算计量会持久化，已有完整场景不会重复生成。历史源码基线通过 `--stage baseline --baseline-dir <本地源码快照目录>` 提供预设及编排器；固定输出目录中的实验不混用不同配置。服务阶段使用独立测试库，不启动 worker 或 Telegram 投递。
 
 ## 评测（主动消息真实 E2E）
 
@@ -334,3 +336,13 @@ pnpm eval:proactive-policy
 - **Node 版本过低**：`node -v` 需要 >= 24；用 `brew install node` 或 nvm 升级后重新 `pnpm install`。
 - **端口占用**：3000、5173、5432 被占用时，用 `lsof -i :3000` 定位并停止旧进程；PostgreSQL 未启动时迁移会报连接失败。
 - **worker 日志**：结构化 JSON 输出到 stdout，级别由 `LOG_LEVEL` 控制，队列 schema 为 `pgboss`。
+
+## 角色消息节奏
+
+类型与默认值见 [speech.ts](../packages/contracts/src/speech.ts)，协议及统一解析见 [chat-native.ts](../packages/contracts/src/chat-native.ts)，分段与时间计划见 [chat-delivery.ts](../packages/contracts/src/chat-delivery.ts)。Studio 的深度资料编辑器保存到角色版本，发送使用会话绑定版本的参数。普通回复与主动回复共用 [Outbox 构建器](../packages/core/src/telegram-delivery.ts)；typing 和文字均按持久化时间调度，[仓储](../packages/db/src/telegram-gateway-repository.ts)限制同一聊天的先后顺序，网关从待发队首恢复定时器。
+
+验证范围与手动步骤见[比较解读](./eval/character-dialogue/review.md)，P1 以外的检索计划见[计划](./plans/2026-11-16-humanlike-messaging-and-tools.md)。
+
+## 联网搜索与图片
+
+设置入口、依赖边界和手动验收见[能力索引](./plans/2026-11-17-amiya-search-and-vision.md)。实际调用样本与用量见[评测记录](./eval/amiya-search-vision/README.md)。

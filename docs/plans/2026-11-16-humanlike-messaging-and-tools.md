@@ -1,7 +1,9 @@
 # 计划：真人感发消息与角色检索能力
 
-- 状态：规划中（等待确认后实施）
-- 关联：[聊天原生化计划](./2026-11-15-chat-native-style.md)、[实况主动对话计划](./2026-11-16-proactive-companion.md)
+- 执行范围：用户已确认先完成 P1 消息节奏与角色参数；检索与图片能力已由[阿米娅、联网搜索与图片理解](./2026-11-17-amiya-search-and-vision.md)交付（Exa 搜索与读网页，不使用本页早期 provider 表）；P5 不在本轮。
+- 验收状态：自动检查与原始样本见[交付验证](../eval/character-dialogue/README.md)；人评尚待用户横向比较。
+- 关联：[聊天原生化计划](./2026-11-15-chat-native-style.md)、[实况主动对话计划](./2026-11-16-proactive-companion.md)、[语言风格与角色模式](./2026-11-17-language-style-and-role-modes.md)。
+- 后续问题与修改方案：[连续消息、角色删除与人物表达](./2026-11-16-conversation-turns-and-voice.md)。
 
 ## 1. 目标
 
@@ -23,60 +25,30 @@
 
 ## 3. 真人感发消息设计
 
-### 3.1 人设说话参数（新增到 CharacterProfile.speech）
+### 3.1 参数与协议
 
-```
-speech: {
-  cadence: "bursty" | "measured" | "slow";   // 连发倾向
-  fragmentRate: 0-1;        // 长句拆成多条的比例
-  punctuationless: 0-1;     // 拆出短句去掉句末标点的比例
-  typoRate: 0-1;            // 偶发错字后下一条纠正（默认极低）
-  emojiRate: 0-1;           // 普通 emoji 频率
-  stickerRate: 0-1;         // 贴纸意图频率
-  fillers: string[];        // 语气词/口癖（如「诶」「那个」「……算了」）
-}
-```
+- 参数定义、默认值与范围：[speechProfileSchema](../../packages/contracts/src/speech.ts)。
+- 角色取值：[八奈见](../../apps/server/src/presets/banami.ts)、[战场原](../../apps/server/src/presets/senjougahara.ts)。
+- 模型协议与解析：[chat-native.ts](../../packages/contracts/src/chat-native.ts)。
+- 文字分段与时序：[chat-delivery.ts](../../packages/contracts/src/chat-delivery.ts)。
+- 版本保存与编辑：沿用角色 profile；[编辑器](../../apps/web/src/components/profile-editor.tsx)。
 
-- 这些参数来自角色设定，而不是全局统一值；例如战场原黑仪偏「measured + 文学长句偶尔毒舌补刀」，八奈见杏菜偏「bursty + 无标点短句 + 表情」。
-- Prompt 只给「风格描述 + 示例」，数值主要供**服务端分段器**使用，避免让模型计算数字。
+目标是保留不同人物的说话习惯，不能把所有人都压成同一种短句。杏菜的食物转场属于人物特点；黑仪的毒舌、措辞游戏和连贯长句也需要保留。
 
-### 3.2 输出协议 v2（保持轻量）
+### 3.2 投递
 
-模型仍输出纯文本，允许：
+- Outbox 构建：[telegram-delivery.ts](../../packages/core/src/telegram-delivery.ts)。
+- 普通回复：[ChatService](../../packages/core/src/chat-service.ts)、[TelegramGateway](../../apps/server/src/telegram-gateway.ts)。
+- 主动回复：[ProactiveMessageService](../../packages/core/src/proactive-message-service.ts)、[proactive-tick](../../apps/worker/src/proactive-tick.ts)。
+- 重试与聊天内顺序：[仓储](../../packages/db/src/telegram-gateway-repository.ts)。
 
-- `<secho:split>`：显式分段；
-- `<secho:delay:1200>`：希望这段前停顿（可选）；
-- 其余交给服务端确定性分段器。
+Web 保持一条展示；Telegram 的四段是语义分段上限，极长正文仍需按 Telegram 的传输长度限制分包，不能为凑段数删正文。错字默认关闭；启用时只给模型极低频的语言参照，不由服务器擅自改写原始台词。Emoji、贴纸与口癖是倾向，不要求每几条机械出现一次。
 
-服务端 `fragmentReply(text, persona, channel)`：
+### 3.3 验收
 
-1. 先按显式 split 分段；
-2. 对每段按「分句符（。！？；，、—…）」和长度阈值（Telegram 建议每段 ≤ 28 个汉字）切分长句；
-3. 依 `cadence/fragmentRate/punctuationless` 决定是否合并/去标点/拆条：
-   - bursty + punctuationless 高：长句拆成 2–4 条无句末标点短句（保留语气词/省略号）；
-   - measured：一段 1–2 句，保留标点；
-   - slow：不拆、整段发送，但延迟更长；
-4. 上限：单条回复最多 4 段、每段 ≤ 4096 字符；超过合并；不得丢失信息；
-5. Web 仍单条展示（合并为一段，句间换行），Telegram 才多段。
+[原始版本横向对照](../eval/character-dialogue/comparison.html)保留各轮输出与空缺场景；配置、提示词和实际 token 计量见同目录原始数据。模型评审只提供辅助意见，不替用户选择版本。
 
-### 3.3 发送节奏
-
-- 每段 `sendChatAction(typing)` 持续时间 = min(3000, 字数 × 40ms) + 随机抖动 200–800ms；
-- 段间间隔 = 基础 300ms + 字数 × 15ms + 抖动（由 Outbox `nextAttemptAt` 调度，不阻塞循环）；
-- 可选「先发一条，再补一句」：模型输出 `<secho:delay>` 时模拟打完又想起的补发；
-- 不制造假「已读/上线」状态，避免过度设计。
-
-### 3.4 避免过度拟真
-
-- 不做错字轰炸：typoRate 默认 0，只有角色设定如此才启用；
-- 不拆到破坏可读性：Web 合并展示、Telegram 最多 4 段；
-- 不让模型输出「（停顿）」「（打字中）」等元信息。
-
-### 3.5 评测
-
-- 真人感盲测：同一场景 Web/Telegram 各 10 轮，评委（人 + LLM）对比「像不像真人」；
-- 程序化指标：消息数分布、平均段长、无标点率、重复度、括号动作率、OOC 率；
-- 目标：人评自然度 ≥4.3/5；无标点短句比例落在人设目标区间；过度拆分投诉 <5%。
+人评自然度 ≥4.3/5、过度拆分投诉 <5% 是尚待真实使用检验的产品目标。界面点击与实际 Telegram 体验由用户手动验收，自动检查不冒充这两项完成。
 
 ## 4. 检索能力设计
 
@@ -88,7 +60,7 @@ speech: {
 | `news_search`   | 新闻/时事          | NewsAPI / Bing News / RSS                | 需要时效、语言、地区                     |
 | `web_search`    | 通用事实兜底       | SerpAPI/Tavily 等                        | 可选，成本较高                           |
 | `weather`       | 天气/出行          | Open-Meteo（免 Key）                     | 可选，增强「放学后」场景                 |
-| `time`          | 当前时间/时区      | 内置                                     | 已在 Prompt 有当前时间                   |
+| `time`          | 当前时间/时区      | 内置                                     | 检索阶段再接入真实时间/时区              |
 
 所有 Provider Key 由**用户本人在 Web 设置页填写**（沿用现有加密存储与掩码规则），不写入仓库。
 

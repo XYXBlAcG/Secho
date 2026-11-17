@@ -1269,7 +1269,7 @@ G2 只依赖 Secho M1 的角色版本，可在 J1 后提前启动，不依赖 M2
 #### 4.2.3 跨仓库规则
 
 - **所有权**：默认由 Secho 架构 owner 主写内核，游戏侧 reviewer 验收游戏相关契约（决策 11）；产品代码不得直接改内核源码，必须走 `companion-core` 仓库 PR。
-- **版本**：两边精确锁 `companion-core` 版本（不用 `^`）；升级走独立 PR + 双端测试。当前内核最新为 v0.2.0（新增可选流式，见 [ADR 0002](./adr/0002-companion-core-streaming.md)）；游戏侧仍锁 v0.1.0，G1 联合阶段统一升级。
+- **版本**：两边精确锁 `companion-core` 版本（不用 `^`）；升级走独立 PR + 双端测试。当前Secho工作版本使用v0.3.0（图片、工具及流式工具协议，构建状态见 [vendor索引](../vendor/README.md)）；游戏侧仍锁 v0.1.0，G1 联合阶段统一升级。
 - **分发**：v0.x 用公开 GitHub 仓库 + git tag 发布；游戏仓库 `npm ci` 必须能直接安装；不把私有 registry 作为第一版前提。实际接入时两端均采用 vendored tarball（含已构建 `dist`）+ CI 完整性校验，见 [ADR 0004](./adr/0004-vendored-companion-core.md) 与 [vendor/README](../vendor/README.md)；内核仍以 GitHub tag 为发布来源。升级按双端流程执行。
 - **边界**：内核只依赖 `fetch`/`AbortSignal` 和 `zod` peer（游戏与 Secho 都是 zod 4）；不依赖 Node、数据库、HTTP 服务、React、AI SDK、游戏规则。`zod` 用 peer，避免两个版本导致 schema 身份不一致。流式能力放在 `LlmPort` 的可选方法里，不在 Secho 侧另建绕过内核的聊天生成路径。
 - **变更**：内核公共 API 变更必须 semver + 迁移说明；Secho 和游戏在同一个联合阶段升级；不允许从另一仓库相对路径直接 import，也不允许两边各改一份。
@@ -1468,7 +1468,7 @@ N3–N5 交付（2026-11-15/16）：Telegram 贴纸与 typing（TELEGRAM_STICKER
 
 聊天原生化 N1 渠道化 Prompt（2026-11-15 交付）：渠道契约 `ChatChannel` 与 Prompt 协议规则 `getChatNativeProtocolRules`（协议 `chat-native-v1`）见 [chat-native.ts](../packages/contracts/src/chat-native.ts)；composer 新增 `communication_style` 段（模板版本 chat-v6）并按渠道注入，`ChatService.send/regenerate` 透传 `channel`（默认 web）。
 
-Telegram 可靠性第二批（2026-11-15）：入站 update_id 回执与 offset 持久化、外发 Outbox（分片/重试/429）、每 chat 串行队列与积压提示（第一批已完成）；显式路由 `/characters`、`/chat`、`/new`、`/who` 与 `telegram_links.active_conversation_id` 活跃会话；Web/Telegram 共用 ChatService 会话生成锁（`conversation_turns`，`conversation_busy`），HTTP 进程内锁移除。剩余：严格入站处理作业/租约、外发死信、多实例网关租约。
+Telegram 可靠性第二批（2026-11-15）：入站 update_id 回执与 offset 持久化、外发 Outbox（分片/重试/429）、每 chat 串行队列与积压提示（第一批已完成）；显式路由 `/characters`、`/chat`、`/new`、`/who` 与 `telegram_links.active_conversation_id` 活跃会话；Web/Telegram 的收取与生成由[回合协调服务](./plans/2026-11-16-conversation-turns-and-voice.md)统一处理。剩余：严格入站处理作业/租约、外发死信、多实例网关租约。
 
 审核修复（2026-11-15）：按 [项目审核](./reviews/2026-11-15-project-audit.md) 修复 R01–R15；R06 抽取处理单元、R09 派生敏感度传播与 R11 派生失效已实施，设计与实现索引见 [记忆派生控制设计](./reviews/2026-11-15-memory-derivation-design.md)；状态与回归索引见 [修复跟踪](./reviews/2026-11-15-fix-tracking.md)。
 
@@ -1646,3 +1646,5 @@ M3 收尾（2026-11-16 交付，M3 里程碑完成）：反馈降频——`Proac
 - [Drizzle ORM](https://orm.drizzle.team/)
 - [Better Auth](https://www.better-auth.com/)
 - [Fastify](https://fastify.dev/)
+
+当前联网与图片能力的实现、来源和验收入口见[专项索引](./plans/2026-11-17-amiya-search-and-vision.md)。

@@ -48,4 +48,5 @@
 
 - 八奈见杏菜：`docs/research/characters/banami_ana.md`（关系网细化中）
 - 战场原黑仪：`docs/research/characters/senjougahara_hitagi.md`
+- 阿米娅：[资料与来源](../research/characters/amiya.md)。
 - 后续每个新内置角色必须附带台账，否则不进入预设列表。
