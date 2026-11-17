@@ -2,6 +2,7 @@ import * as capabilitySchema from "./chat-capabilities.ts";
 import * as authSchema from "./auth.ts";
 import * as characterSchema from "./characters.ts";
 import * as conversationSchema from "./conversations.ts";
+import * as evalSchema from "./eval.ts";
 import * as llmProviderSchema from "./llm-providers.ts";
 import * as memorySchema from "./memories.ts";
 import * as proactiveSchema from "./proactive.ts";
@@ -20,12 +21,14 @@ export * from "./relationships.ts";
 export * from "./telegram.ts";
 
 export * from "./chat-capabilities.ts";
+export * from "./eval.ts";
 
 export const schema = {
   ...capabilitySchema,
   ...authSchema,
   ...characterSchema,
   ...conversationSchema,
+  ...evalSchema,
   ...llmProviderSchema,
   ...memorySchema,
   ...proactiveSchema,

@@ -2,6 +2,7 @@ import type { ApiError, ApiErrorCode } from "@secho/contracts";
 import {
   CharacterCardError,
   ChatServiceError,
+  EvalServiceError,
   LlmSettingsError,
   PersonaEditError,
   PersonaEvolutionError,
@@ -75,6 +76,17 @@ export function toApiError(error: unknown): { status: number; body: ApiError } {
       status: notFound ? 404 : 400,
       body: { code: notFound ? "not_found" : "bad_request", message: error.message },
     };
+  }
+  if (error instanceof EvalServiceError) {
+    switch (error.code) {
+      case "run_not_found":
+      case "case_not_found":
+      case "rating_not_found":
+        return { status: 404, body: { code: "not_found", message: error.message } };
+      case "rating_exists":
+      case "case_incomplete":
+        return { status: 409, body: { code: "conflict", message: error.message } };
+    }
   }
   if (error instanceof CharacterCardError)
     return { status: 400, body: { code: "bad_request", message: error.message } };

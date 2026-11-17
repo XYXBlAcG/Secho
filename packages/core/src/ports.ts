@@ -19,6 +19,10 @@ import type {
 } from "@secho/contracts";
 import type {
   ChatTurn,
+  EvalCase,
+  EvalRating,
+  EvalRun,
+  EvalSample,
   ImageAttachment,
   ProcessedImage,
   SearchSettings,
@@ -339,6 +343,30 @@ export interface ChatTurnRepository {
   listDue(now: Date, limit: number): Promise<ChatTurn[]>;
 }
 
+export interface EvalRepository {
+  createRun(run: EvalRun): Promise<EvalRun>;
+  findRun(runId: string): Promise<EvalRun | null>;
+  findRunBySourceHash(ownerId: string, sourceHash: string): Promise<EvalRun | null>;
+  listRuns(ownerId: string): Promise<EvalRun[]>;
+  closeRun(runId: string): Promise<EvalRun | null>;
+  insertCase(record: EvalCase): Promise<EvalCase>;
+  findCase(caseId: string): Promise<EvalCase | null>;
+  findCaseByKey(runId: string, caseKey: string): Promise<EvalCase | null>;
+  listCases(runId: string): Promise<EvalCase[]>;
+  insertSamples(samples: readonly EvalSample[]): Promise<void>;
+  listSamples(runId: string): Promise<EvalSample[]>;
+  listCaseSamples(caseId: string): Promise<EvalSample[]>;
+  findActiveRating(caseId: string, reviewerId: string): Promise<EvalRating | null>;
+  listRatings(runId: string, reviewerId: string): Promise<EvalRating[]>;
+  insertRating(rating: EvalRating): Promise<EvalRating>;
+  revokeRating(
+    ownerId: string,
+    runId: string,
+    ratingId: string,
+    revokedAt: Date,
+  ): Promise<EvalRating | null>;
+}
+
 export interface AttachmentRepository {
   insert(image: ImageAttachment): Promise<void>;
   find(id: string): Promise<ImageAttachment | null>;
@@ -366,6 +394,7 @@ export interface ChatTools {
 
 export interface Repositories {
   attachments: AttachmentRepository;
+  eval: EvalRepository;
   searchSettings: SearchSettingsRepository;
   chatTurns: ChatTurnRepository;
   characters: CharacterRepository;

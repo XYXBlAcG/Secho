@@ -17,6 +17,11 @@ import {
   characterVersionListSchema,
   conversationListSchema,
   conversationSchema,
+  evalNextCaseSchema,
+  evalRunDetailSchema,
+  evalRunListSchema,
+  evalSubmitRatingResultSchema,
+  evalSummarySchema,
   llmSettingsSchema,
   llmSettingsTestResultSchema,
   memoryListSchema,
@@ -48,6 +53,12 @@ import {
   type CharacterVersionListDto,
   type ConversationDto,
   type ConversationListDto,
+  type EvalNextCaseDto,
+  type EvalRunDetailDto,
+  type EvalRunListDto,
+  type EvalSubmitRatingInput,
+  type EvalSubmitRatingResult,
+  type EvalSummaryDto,
   type CreateCharacterInput,
   type CreateConversationInput,
   type LlmSettingsDto,
@@ -277,6 +288,43 @@ export async function fetchCharacterCardTemplate(format: CharacterCardExportForm
 
 export function fetchConversations(): Promise<ConversationListDto> {
   return requestJson("/api/conversations", conversationListSchema);
+}
+
+export function fetchEvalRuns(): Promise<EvalRunListDto> {
+  return requestJson("/api/eval/runs", evalRunListSchema);
+}
+
+export function fetchEvalRun(runId: string): Promise<EvalRunDetailDto> {
+  return requestJson(`/api/eval/runs/${encodeURIComponent(runId)}`, evalRunDetailSchema);
+}
+
+export async function fetchEvalNext(runId: string): Promise<EvalNextCaseDto | null> {
+  const response = await request(`/api/eval/runs/${encodeURIComponent(runId)}/next`);
+  if (response.status === 204) return null;
+  return evalNextCaseSchema.parse(await response.json());
+}
+
+export function submitEvalRating(
+  runId: string,
+  caseId: string,
+  input: EvalSubmitRatingInput,
+): Promise<EvalSubmitRatingResult> {
+  return requestJson(
+    `/api/eval/runs/${encodeURIComponent(runId)}/cases/${encodeURIComponent(caseId)}/ratings`,
+    evalSubmitRatingResultSchema,
+    { method: "POST", body: input },
+  );
+}
+
+export function revokeEvalRating(runId: string, ratingId: string): Promise<void> {
+  return requestNoContent(
+    `/api/eval/runs/${encodeURIComponent(runId)}/ratings/${encodeURIComponent(ratingId)}/revoke`,
+    { method: "POST" },
+  );
+}
+
+export function fetchEvalSummary(runId: string): Promise<EvalSummaryDto> {
+  return requestJson(`/api/eval/runs/${encodeURIComponent(runId)}/summary`, evalSummarySchema);
 }
 
 export function fetchConversation(conversationId: string): Promise<ConversationDto> {

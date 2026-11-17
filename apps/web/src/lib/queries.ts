@@ -4,6 +4,7 @@ import type {
   CharacterCardExportFormat,
   CharacterDto,
   ConversationDto,
+  EvalSubmitRatingInput,
   MemoryListDto,
   ProactiveFeedbackRating,
   ProfileReviewDto,
@@ -39,6 +40,10 @@ import {
   fetchCharacterVersions,
   fetchConversation,
   fetchConversations,
+  fetchEvalNext,
+  fetchEvalRun,
+  fetchEvalRuns,
+  fetchEvalSummary,
   fetchLlmSettings,
   fetchMemories,
   fetchMessageBranches,
@@ -58,6 +63,8 @@ import {
   rollbackPersona,
   saveCharacterAddress,
   saveLlmSettings,
+  revokeEvalRating,
+  submitEvalRating,
   submitProactiveFeedback,
   suggestPersonaEdit,
   switchActiveLeaf,
@@ -97,6 +104,10 @@ export const queryKeys = {
     ["conversations", conversationId, "messages", messageId, "snapshot"] as const,
   messageBranches: (conversationId: string, messageId: string) =>
     ["conversations", conversationId, "messages", messageId, "branches"] as const,
+  evalRuns: ["eval", "runs"] as const,
+  evalRun: (runId: string) => ["eval", "runs", runId] as const,
+  evalNext: (runId: string) => ["eval", "runs", runId, "next"] as const,
+  evalSummary: (runId: string) => ["eval", "runs", runId, "summary"] as const,
   llmSettings: ["settings", "llm"] as const,
   telegramSettings: ["settings", "telegram"] as const,
   telegramLinks: ["telegram", "links"] as const,
@@ -541,6 +552,58 @@ export function useDeleteCharacter() {
       client.removeQueries({ queryKey: queryKeys.character(characterId) });
       client.removeQueries({ queryKey: ["conversations"] });
       await client.invalidateQueries({ queryKey: queryKeys.characters });
+    },
+  });
+}
+
+export function useEvalRuns() {
+  return useQuery({ queryKey: queryKeys.evalRuns, queryFn: fetchEvalRuns });
+}
+
+export function useEvalRun(runId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.evalRun(runId ?? "none"),
+    queryFn: () => fetchEvalRun(runId ?? ""),
+    enabled: runId !== null,
+  });
+}
+
+export function useEvalNext(runId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.evalNext(runId ?? "none"),
+    queryFn: () => fetchEvalNext(runId ?? ""),
+    enabled: runId !== null,
+  });
+}
+
+export function useEvalSummary(runId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.evalSummary(runId ?? "none"),
+    queryFn: () => fetchEvalSummary(runId ?? ""),
+    enabled: runId !== null,
+  });
+}
+
+export function useSubmitEvalRating(runId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ caseId, input }: { caseId: string; input: EvalSubmitRatingInput }) =>
+      submitEvalRating(runId, caseId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.evalRun(runId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.evalSummary(runId) });
+    },
+  });
+}
+
+export function useRevokeEvalRating(runId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ratingId: string) => revokeEvalRating(runId, ratingId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.evalNext(runId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.evalRun(runId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.evalSummary(runId) });
     },
   });
 }

@@ -1,4 +1,5 @@
 import type {
+  EvalRepository,
   AttachmentRepository,
   SearchSettingsRepository,
   ImageAttachment,
@@ -27,6 +28,10 @@ import type {
   CharacterVersion,
   Conversation,
   ConversationWithLastMessage,
+  EvalCase,
+  EvalRating,
+  EvalRun,
+  EvalSample,
   RecentlyActiveConversation,
   LlmProviderConfig,
   LoreEntry,
@@ -1185,8 +1190,116 @@ export class InMemorySearchSettingsRepository implements SearchSettingsRepositor
   }
 }
 
+export class InMemoryEvalRepository implements EvalRepository {
+  readonly runs: EvalRun[] = [];
+  readonly cases: EvalCase[] = [];
+  readonly samples: EvalSample[] = [];
+  readonly ratings: EvalRating[] = [];
+
+  async createRun(run: EvalRun): Promise<EvalRun> {
+    this.runs.push({ ...run });
+    return run;
+  }
+
+  async findRun(runId: string): Promise<EvalRun | null> {
+    return this.runs.find((run) => run.id === runId) ?? null;
+  }
+
+  async findRunBySourceHash(ownerId: string, sourceHash: string): Promise<EvalRun | null> {
+    return (
+      this.runs.find((run) => run.ownerId === ownerId && run.sourceHash === sourceHash) ?? null
+    );
+  }
+
+  async listRuns(ownerId: string): Promise<EvalRun[]> {
+    return this.runs.filter((run) => run.ownerId === ownerId);
+  }
+
+  async closeRun(runId: string): Promise<EvalRun | null> {
+    const run = this.runs.find((item) => item.id === runId);
+    if (!run) return null;
+    run.status = "closed";
+    return run;
+  }
+
+  async insertCase(record: EvalCase): Promise<EvalCase> {
+    this.cases.push({ ...record });
+    return record;
+  }
+
+  async findCase(caseId: string): Promise<EvalCase | null> {
+    return this.cases.find((item) => item.id === caseId) ?? null;
+  }
+
+  async findCaseByKey(runId: string, caseKey: string): Promise<EvalCase | null> {
+    return this.cases.find((item) => item.runId === runId && item.caseKey === caseKey) ?? null;
+  }
+
+  async listCases(runId: string): Promise<EvalCase[]> {
+    return this.cases
+      .filter((item) => item.runId === runId)
+      .sort((left, right) => left.orderIndex - right.orderIndex);
+  }
+
+  async insertSamples(samples: readonly EvalSample[]): Promise<void> {
+    this.samples.push(...samples.map((sample) => ({ ...sample })));
+  }
+
+  async listSamples(runId: string): Promise<EvalSample[]> {
+    return this.samples.filter((sample) => sample.runId === runId);
+  }
+
+  async listCaseSamples(caseId: string): Promise<EvalSample[]> {
+    return this.samples
+      .filter((sample) => sample.caseId === caseId)
+      .sort((left, right) => left.slot.localeCompare(right.slot));
+  }
+
+  async findActiveRating(caseId: string, reviewerId: string): Promise<EvalRating | null> {
+    return (
+      this.ratings.find(
+        (rating) =>
+          rating.caseId === caseId &&
+          rating.reviewerId === reviewerId &&
+          rating.status === "active",
+      ) ?? null
+    );
+  }
+
+  async listRatings(runId: string, reviewerId: string): Promise<EvalRating[]> {
+    return this.ratings.filter(
+      (rating) => rating.runId === runId && rating.reviewerId === reviewerId,
+    );
+  }
+
+  async insertRating(rating: EvalRating): Promise<EvalRating> {
+    this.ratings.push({ ...rating });
+    return rating;
+  }
+
+  async revokeRating(
+    ownerId: string,
+    runId: string,
+    ratingId: string,
+    revokedAt: Date,
+  ): Promise<EvalRating | null> {
+    const rating = this.ratings.find(
+      (item) =>
+        item.id === ratingId &&
+        item.runId === runId &&
+        item.reviewerId === ownerId &&
+        item.status === "active",
+    );
+    if (!rating) return null;
+    rating.status = "revoked";
+    rating.revokedAt = revokedAt;
+    return rating;
+  }
+}
+
 export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly chatTurns = new InMemoryChatTurnRepository();
+  readonly eval = new InMemoryEvalRepository();
   readonly attachments = new InMemoryAttachmentRepository();
   readonly searchSettings = new InMemorySearchSettingsRepository();
   readonly lore = new InMemoryLoreEntryRepository();

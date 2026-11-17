@@ -7,6 +7,7 @@ import {
   CharacterService,
   ChatService,
   ConversationService,
+  EvalService,
   LlmProviderConfigService,
   MemoryService,
   PersonaEditService,
@@ -65,6 +66,7 @@ export interface AppContext {
     llmProviderConfigs: LlmProviderConfigService;
     telegramSettings: TelegramSettingsService;
     stickerPreviews: StickerPreviewService;
+    eval: EvalService;
     telegramLinks: TelegramLinkService;
     memory: MemoryService;
     relationship: RelationshipService;
@@ -110,6 +112,11 @@ export function createAppContext(config: AppConfig): AppContext {
   });
   const telegramLinks = new TelegramLinkService({
     telegram: repositories.telegram,
+    ids,
+    clock,
+  });
+  const evalService = new EvalService({
+    eval: repositories.eval,
     ids,
     clock,
   });
@@ -245,6 +252,7 @@ export function createAppContext(config: AppConfig): AppContext {
       llmProviderConfigs,
       telegramSettings,
       stickerPreviews,
+      eval: evalService,
       telegramLinks,
       memory,
       relationship,

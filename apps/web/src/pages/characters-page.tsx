@@ -171,6 +171,9 @@ export function CharactersPage() {
             <Link to="/conversations" className="shrink-0 transition-colors hover:text-ink">
               对话
             </Link>
+            <Link to="/eval" className="shrink-0 transition-colors hover:text-ink">
+              评测
+            </Link>
             <Link to="/settings" className="shrink-0 transition-colors hover:text-ink">
               设置
             </Link>

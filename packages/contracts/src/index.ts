@@ -5,6 +5,7 @@ export * from "./character-card.ts";
 export * from "./characters.ts";
 export * from "./chat-native.ts";
 export * from "./dialogue-policy.ts";
+export * from "./eval.ts";
 export * from "./chat-stream.ts";
 export * from "./conversations.ts";
 export * from "./errors.ts";

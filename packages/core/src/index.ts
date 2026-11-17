@@ -9,6 +9,7 @@ export * from "./dto.ts";
 export * from "./dialogue-policy-planner.ts";
 export * from "./entities.ts";
 export * from "./errors.ts";
+export * from "./eval-service.ts";
 export * from "./llm-base-url.ts";
 export * from "./llm-provider-config-adapter.ts";
 export * from "./llm-provider-config-rules.ts";

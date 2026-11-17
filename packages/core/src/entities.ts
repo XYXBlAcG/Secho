@@ -1,4 +1,7 @@
 import type {
+  EvalPreference,
+  EvalRatingTag,
+  EvalScore,
   RoleState,
   ImageAttachmentDto,
   ImageMediaType,
@@ -490,4 +493,63 @@ export interface SearchSettings {
   apiKeyCiphertext: string | null;
   apiKeyHint: string | null;
   updatedAt: Date;
+}
+
+export interface EvalRun {
+  id: string;
+  ownerId: string;
+  title: string;
+  source: "imported" | "generated";
+  status: "active" | "closed";
+  sourceHash: string | null;
+  dataset: Record<string, unknown>;
+  model: string | null;
+  createdAt: Date;
+}
+
+export interface EvalCase {
+  id: string;
+  runId: string;
+  caseKey: string;
+  characterName: string;
+  counterpartName: string | null;
+  mode: "companion" | "work" | null;
+  relationship: string | null;
+  prehistory: Array<{ speaker: "user" | "character"; text: string }>;
+  userMessages: string[];
+  acceptableStrategies: string[];
+  factConstraints: string[];
+  scoringAnchor: string | null;
+  blindOrder: "AB" | "BA";
+  orderIndex: number;
+  createdAt: Date;
+}
+
+export interface EvalSample {
+  id: string;
+  runId: string;
+  caseId: string;
+  slot: "A" | "B";
+  variantLabel: string;
+  variantConfig: Record<string, unknown>;
+  deliveredText: string;
+  rawText: string;
+  internalPolicy: unknown;
+  meta: Record<string, unknown>;
+  createdAt: Date;
+}
+
+export interface EvalRating {
+  id: string;
+  runId: string;
+  caseId: string;
+  reviewerId: string;
+  preference: EvalPreference;
+  scores: EvalScore | null;
+  tags: EvalRatingTag[];
+  annotations: Array<{ sampleId: string | null; quote: string }>;
+  rewrite: string | null;
+  status: "active" | "revoked";
+  createdAt: Date;
+  revokedAt: Date | null;
 }

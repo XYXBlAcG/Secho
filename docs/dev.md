@@ -139,6 +139,13 @@ docker compose up -d
 
 角色预设用于新建角色；已有实例和会话继续使用各自绑定的版本。语言编排及通用属性调整对现有会话生效，预设中的示范与资料由所绑定的角色版本决定。真实对话样本及版本比较见[评测说明](./eval/character-dialogue/review.md)。
 
+## 交互评测工作台（WP1）
+
+- 导入旧样本：`pnpm eval:import`（可选 `--dataset=character-dialogue|amiya`、`--email=<账号>`，默认 admin@example.com）。脚本读取 `docs/eval/` 下的归档 JSON，按来源哈希幂等导入，不调用模型；重复执行只补新增题目。
+- 数据：`eval_runs`（运行与来源哈希）、`eval_cases`（人物、对话对象、模式、前文、输入批次、评分锚点、固定左右顺序）、`eval_samples`（候选、变体标签与配置、原始/交付台词、内部策略、工具与用量证据）、`eval_ratings`（偏好、四维评分、标签、定位、改写、撤销历史）。迁移 0028。
+- 页面：`/eval` 列表与 `/eval/:runId` 盲评；一屏一题，A/B 位置固定隐藏版本与策略，提交后展开变体与策略摘要；支持都可以/都不对/跳过、撤销上一题、断点续评与统计。入口见 [eval-page.tsx](../apps/web/src/pages/eval-page.tsx)。
+- 接口与契约：[/api/eval 路由](../apps/server/src/routes/eval.ts)、[contracts/eval.ts](../packages/contracts/src/eval.ts)、[EvalService](../packages/core/src/eval-service.ts)。评分只保存在评测表，不写入聊天记忆、关系或角色版本。
+
 ## 固定人格与聊天模式
 
 - 消息公开内容：回合提交时用 [publicReplyText](../packages/contracts/src/chat-native.ts) 归一化（去除分段/贴纸/延迟标记与括号动作），入库与记忆抽取、后续上下文都使用公开文本；模型原始输出保留在 [提示词快照](../packages/contracts/src/prompt.ts) 的 `trace` 中，Telegram 分段与贴纸仍从原始输出派生。

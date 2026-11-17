@@ -14,6 +14,11 @@ import {
   conversationListSchema,
   conversationSchema,
   createChatStreamParser,
+  evalNextCaseSchema,
+  evalRunDetailSchema,
+  evalRunListSchema,
+  evalSubmitRatingResultSchema,
+  evalSummarySchema,
   llmSettingsSchema,
   llmSettingsTestResultSchema,
   memoryListSchema,
@@ -1560,6 +1565,161 @@ describe("sticker previews", () => {
       `${baseUrl}/api/conversations/${conversation.id}/stickers/${encodeURIComponent("开心")}/preview`,
       { headers: { cookie } },
     );
+
+    expect(response.status).toBe(404);
+  });
+});
+
+describe("evaluation workbench", () => {
+  async function ownerId(email: string): Promise<string> {
+    const rows = await context.database.pool.query<{ id: string }>(
+      "select id from users where email = $1",
+      [email],
+    );
+    const row = rows.rows[0];
+    if (!row) throw new Error("缺少用户");
+    return row.id;
+  }
+
+  async function importRun(email: string): Promise<string> {
+    const userId = await ownerId(email);
+    const result = await context.services.eval.importDataset(userId, {
+      title: "测试评测",
+      sourceHash: `hash-${email}`,
+      dataset: { kind: "test" },
+      model: "test-model",
+      cases: [
+        {
+          caseKey: "case-1",
+          characterName: "黑仪",
+          counterpartName: "阿良良木",
+          mode: "companion",
+          relationship: "阿良良木",
+          prehistory: [{ speaker: "user", text: "今天有空吗？" }],
+          userMessages: ["陪我去书店吧。"],
+          acceptableStrategies: [],
+          factConstraints: [],
+          scoringAnchor: null,
+          samples: [
+            {
+              slot: "A",
+              variantLabel: "调整前",
+              variantConfig: { stage: "before" },
+              deliveredText: "行吧。",
+              rawText: "行吧。",
+            },
+            {
+              slot: "B",
+              variantLabel: "调整后",
+              variantConfig: { stage: "after" },
+              deliveredText: "你挑书，我站着。",
+              rawText: "你挑书，我站着。",
+            },
+          ],
+        },
+        {
+          caseKey: "case-2",
+          characterName: "杏菜",
+          counterpartName: "温水",
+          mode: "companion",
+          relationship: "温水",
+          prehistory: [],
+          userMessages: ["今天吃什么？"],
+          acceptableStrategies: [],
+          factConstraints: [],
+          scoringAnchor: null,
+          samples: [
+            {
+              slot: "A",
+              variantLabel: "调整前",
+              variantConfig: {},
+              deliveredText: "随便。",
+              rawText: "随便。",
+            },
+            {
+              slot: "B",
+              variantLabel: "调整后",
+              variantConfig: {},
+              deliveredText: "你请客的话我认真想。",
+              rawText: "你请客的话我认真想。",
+            },
+          ],
+        },
+      ],
+    });
+    return result.run.id;
+  }
+
+  it("lists runs, serves blind candidates, records ratings and summarizes them", async () => {
+    const cookie = await signUp("eval-owner@example.com");
+    const runId = await importRun("eval-owner@example.com");
+
+    const listResponse = await fetch(`${baseUrl}/api/eval/runs`, { headers: { cookie } });
+    expect(listResponse.status).toBe(200);
+    expect(evalRunListSchema.parse(await listResponse.json())).toHaveLength(1);
+
+    const nextResponse = await fetch(`${baseUrl}/api/eval/runs/${runId}/next`, {
+      headers: { cookie },
+    });
+    expect(nextResponse.status).toBe(200);
+    const next = evalNextCaseSchema.parse(await nextResponse.json());
+    expect(next.progress).toEqual({ total: 2, rated: 0 });
+    expect(next.candidates).toHaveLength(2);
+    expect(JSON.stringify(next)).not.toContain("调整前");
+
+    const submitResponse = await fetch(
+      `${baseUrl}/api/eval/runs/${runId}/cases/${next.case.caseId}/ratings`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({
+          preference: "left",
+          tags: ["语气"],
+          annotations: [],
+          rewrite: null,
+        }),
+      },
+    );
+    expect(submitResponse.status).toBe(200);
+    const submitted = evalSubmitRatingResultSchema.parse(await submitResponse.json());
+    expect(submitted.reveal.map((reveal) => reveal.variantLabel).sort()).toEqual([
+      "调整前",
+      "调整后",
+    ]);
+
+    const detailResponse = await fetch(`${baseUrl}/api/eval/runs/${runId}`, {
+      headers: { cookie },
+    });
+    expect(detailResponse.status).toBe(200);
+    expect(evalRunDetailSchema.parse(await detailResponse.json()).progress).toEqual({
+      total: 2,
+      rated: 1,
+    });
+
+    const revokeResponse = await fetch(
+      `${baseUrl}/api/eval/runs/${runId}/ratings/${submitted.rating.id}/revoke`,
+      { method: "POST", headers: { cookie } },
+    );
+    expect(revokeResponse.status).toBe(204);
+
+    const summaryResponse = await fetch(`${baseUrl}/api/eval/runs/${runId}/summary`, {
+      headers: { cookie },
+    });
+    expect(summaryResponse.status).toBe(200);
+    expect(evalSummarySchema.parse(await summaryResponse.json())).toMatchObject({
+      totalCases: 2,
+      ratedCases: 0,
+    });
+  });
+
+  it("hides other users' evaluation runs", async () => {
+    await signUp("eval-owner-2@example.com");
+    const runId = await importRun("eval-owner-2@example.com");
+    const stranger = await signUp("eval-stranger@example.com");
+
+    const response = await fetch(`${baseUrl}/api/eval/runs/${runId}/next`, {
+      headers: { cookie: stranger },
+    });
 
     expect(response.status).toBe(404);
   });

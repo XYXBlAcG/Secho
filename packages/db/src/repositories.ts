@@ -36,6 +36,7 @@ import { PostgresMemoryRepository } from "./memory-repository.ts";
 import { PostgresMemoryDerivationRepository } from "./memory-derivation-repository.ts";
 import { PostgresMemoryExtractionRunRepository } from "./extraction-run-repository.ts";
 import { PostgresOutboxRepository } from "./outbox-repository.ts";
+import { PostgresEvalRepository } from "./eval-repository.ts";
 import {
   PostgresProactiveFeedbackRepository,
   PostgresProactivePreferencesRepository,
@@ -717,6 +718,7 @@ export function createRepositories(executor: DbExecutor): Repositories {
   return {
     chatTurns: new PostgresChatTurnRepository(executor),
     attachments: new PostgresAttachmentRepository(executor),
+    eval: new PostgresEvalRepository(executor),
     searchSettings: new PostgresSearchSettingsRepository(executor),
     characters: new PostgresCharacterRepository(executor),
     conversations: new PostgresConversationRepository(executor),
