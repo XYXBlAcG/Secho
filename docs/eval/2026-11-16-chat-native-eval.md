@@ -2,7 +2,7 @@
 
 <!-- overview:start -->
 
-_真实 Provider 双渠道聊天质量评测：直接 `createAppContext` + `ChatService.send` 流式生成，不经过 HTTP；程序化指标 + 同模型独立评审。复跑 `pnpm eval:naturalness`。_
+_真实 Provider 双渠道聊天质量评测：直接 `createAppContext` + `ChatService.send` 流式生成，不经过 HTTP；程序化指标 + 同模型独立评审。本页保留历史结果；当前入口与结果见[双角色语言评测](./character-dialogue/README.md)。_
 
 ## 环境与方法
 

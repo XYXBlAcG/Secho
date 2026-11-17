@@ -1,0 +1,8 @@
+{
+  "selectedVersion": "v2",
+  "reason": "v3/v4在塔露拉问答中出现卡池状态与舰上见面状态混淆；v2完整七场景中没有这项错误。v2仍有多余公告细节、动机解释和追问，保留原文供人工判断。",
+  "files": {
+    "apps/server/src/presets/amiya.ts": "78b6496e1ed6231de879af67fdcd9300ea16b3896f45d7484c8fd445260e1b7c",
+    "packages/llm/src/composer.ts": "f27dfb41019a5cff25432aa95671d9b99232d7e2c44ad05b9a493d63c0b3397b"
+  }
+}
