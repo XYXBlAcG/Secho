@@ -1,6 +1,12 @@
-import { characterProfileSchema, type CharacterProfile } from "@secho/contracts";
+import {
+  characterProfileSchema,
+  countCharacterProfileChars,
+  CHARACTER_PROFILE_TOTAL_CHARS,
+  type SpeechProfile,
+  type CharacterProfile,
+} from "@secho/contracts";
 
-export const PROFILE_TOTAL_MAX_CHARS = 30_000;
+export const PROFILE_TOTAL_MAX_CHARS = CHARACTER_PROFILE_TOTAL_CHARS;
 
 export const PROFILE_LIMITS = {
   longDescription: 20_000,
@@ -35,6 +41,7 @@ export interface ProfileDialogueForm {
 }
 
 export interface ProfileForm {
+  speech?: SpeechProfile;
   longDescription: string;
   speechStyle: string;
   relationships: string;
@@ -45,18 +52,10 @@ export interface ProfileForm {
   stickerPacks: string[];
 }
 
-export interface ProfileContent {
-  longDescription?: string;
-  speechStyle?: string;
-  relationships?: string;
-  worldSetting?: string;
-  greetingVariants: string[];
-  quirks: string[];
-  exampleDialogues: ProfileDialogueForm[];
-  stickerPacks: string[];
-}
+export type ProfileContent = CharacterProfile;
 
 export interface ProfileErrors {
+  speech?: string;
   longDescription?: string;
   speechStyle?: string;
   relationships?: string;
@@ -89,6 +88,9 @@ export function emptyProfileForm(): ProfileForm {
 export function profileToForm(profile: CharacterProfile | null): ProfileForm {
   if (profile === null) return emptyProfileForm();
   return {
+    ...(profile.speech
+      ? { speech: { ...profile.speech, fillers: [...profile.speech.fillers] } }
+      : {}),
     longDescription: profile.longDescription ?? "",
     speechStyle: profile.speechStyle ?? "",
     relationships: profile.relationships ?? "",
@@ -111,6 +113,9 @@ function normalizeTexts(values: readonly string[]): string[] {
 
 export function profileFormToContent(form: ProfileForm): ProfileContent {
   const content: ProfileContent = {
+    ...(form.speech
+      ? { speech: { ...form.speech, fillers: normalizeTexts(form.speech.fillers) } }
+      : {}),
     greetingVariants: normalizeTexts(form.greetingVariants),
     quirks: normalizeTexts(form.quirks),
     exampleDialogues: form.exampleDialogues
@@ -129,27 +134,11 @@ export function profileFormToContent(form: ProfileForm): ProfileContent {
   return content;
 }
 
-export function countProfileChars(content: ProfileContent): number {
-  let total = 0;
-  for (const text of [
-    content.longDescription,
-    content.speechStyle,
-    content.relationships,
-    content.worldSetting,
-  ]) {
-    if (text !== undefined) total += text.length;
-  }
-  for (const text of content.greetingVariants) total += text.length;
-  for (const text of content.quirks) total += text.length;
-  for (const dialogue of content.exampleDialogues) {
-    total += dialogue.user.length + dialogue.assistant.length;
-  }
-  for (const pack of content.stickerPacks) total += pack.length;
-  return total;
-}
+export const countProfileChars = countCharacterProfileChars;
 
 function isProfileContentEmpty(content: ProfileContent): boolean {
   return (
+    content.speech === undefined &&
     content.longDescription === undefined &&
     content.speechStyle === undefined &&
     content.relationships === undefined &&
@@ -173,6 +162,10 @@ function recordIssue(
     return;
   }
   if (typeof head !== "string") return;
+  if (head === "speech") {
+    errors.speech = "消息节奏参数无效";
+    return;
+  }
   const index = path[1];
   if (index !== undefined) {
     const position = Number(index) + 1;

@@ -1,4 +1,13 @@
 import type {
+  AttachmentRepository,
+  SearchSettingsRepository,
+  ImageAttachment,
+  SearchSettings,
+  ChatTools,
+} from "../index.ts";
+import type { ImageAttachmentDto } from "@secho/contracts";
+import type { ChatTurn, ChatTurnRepository } from "../index.ts";
+import type {
   AttributeDefinition,
   AttributePlan,
   LlmProvider,
@@ -43,7 +52,6 @@ import type {
   ChatModelConfig,
   Clock,
   CompiledPrompt,
-  ConversationTurnLock,
   ConversationRepository,
   AddCharacterVersionRecord,
   CreateCharacterRecord,
@@ -112,6 +120,18 @@ export class InMemoryCharacterRepository implements CharacterRepository {
 
   constructor(loreItems: LoreEntry[] = []) {
     this.loreItems = loreItems;
+  }
+
+  onDelete: ((characterId: string) => void) | undefined;
+
+  async deleteOwned(ownerId: string, characterId: string): Promise<boolean> {
+    const index = this.characters.findIndex((c) => c.id === characterId && c.ownerId === ownerId);
+    if (index < 0) return false;
+    this.characters.splice(index, 1);
+    for (let i = this.versions.length - 1; i >= 0; i--)
+      if (this.versions[i]?.characterId === characterId) this.versions.splice(i, 1);
+    this.onDelete?.(characterId);
+    return true;
   }
 
   async createWithVersion(input: CreateCharacterRecord): Promise<CharacterRecord> {
@@ -206,6 +226,10 @@ export class InMemoryConversationRepository implements ConversationRepository {
     this.messages = messages;
   }
 
+  async lock(id: string): Promise<Conversation | null> {
+    return this.findById(id);
+  }
+
   async create(input: CreateConversationRecord): Promise<Conversation> {
     const conversation: Conversation = {
       id: input.id,
@@ -297,15 +321,27 @@ export class InMemoryConversationRepository implements ConversationRepository {
       .map((item) => item.entry);
   }
 
+  onLeafChanged: ((conversationId: string) => void) | undefined;
+
   async setActiveLeaf(conversationId: string, messageId: string): Promise<void> {
     const conversation = this.items.find((item) => item.id === conversationId);
     if (!conversation) throw new Error(`conversation ${conversationId} 不存在`);
     conversation.activeLeafMessageId = messageId;
+    this.onLeafChanged?.(conversationId);
   }
 }
 
 export class InMemoryMessageRepository implements MessageRepository {
   readonly items: Message[] = [];
+
+  async findByInputKey(inputKey: string): Promise<Message | null> {
+    return this.items.find((m) => m.inputKey === inputKey) ?? null;
+  }
+
+  async setRoleState(messageId: string, state: NonNullable<Message["roleState"]>): Promise<void> {
+    const message = this.items.find((m) => m.id === messageId);
+    if (message) message.roleState = structuredClone(state);
+  }
 
   async insert(message: Message): Promise<void> {
     this.items.push({ ...message });
@@ -340,6 +376,11 @@ export class InMemoryMessageRepository implements MessageRepository {
 
 export class InMemoryPromptSnapshotRepository implements PromptSnapshotRepository {
   readonly items: PromptSnapshot[] = [];
+
+  async setTrace(id: string, trace: NonNullable<PromptSnapshot["trace"]>): Promise<void> {
+    const item = this.items.find((row) => row.id === id);
+    if (item) item.trace = structuredClone(trace);
+  }
 
   async insert(snapshot: PromptSnapshot): Promise<void> {
     this.items.push(snapshot);
@@ -692,13 +733,6 @@ export class InMemoryTraitRepository implements TraitRepository {
   }
 }
 
-export function createNoopTurnLock(): ConversationTurnLock {
-  return {
-    acquire: async () => "test-lock-token",
-    release: async () => undefined,
-  };
-}
-
 export function createTraitAdaptationProjector(
   offsets: Record<string, number> = {},
 ): TraitAdaptationProjector {
@@ -850,13 +884,27 @@ export class InMemoryTelegramGatewayRepository implements TelegramGatewayReposit
   }
 
   async enqueueOutbound(message: TelegramOutboundMessage): Promise<void> {
-    this.outbound.push(message);
+    await this.enqueueOutboundBatch([message]);
+  }
+
+  async enqueueOutboundBatch(messages: readonly TelegramOutboundMessage[]): Promise<void> {
+    this.outbound.push(...messages);
   }
 
   async listPendingOutbound(limit: number, now: Date): Promise<TelegramOutboundMessage[]> {
-    return this.outbound
-      .filter((item) => item.status === "pending" && item.nextAttemptAt <= now)
-      .slice(0, limit);
+    const heads = new Map<string, TelegramOutboundMessage>();
+    for (const item of this.outbound.filter((item) => item.status === "pending")) {
+      if (!heads.has(item.chatId)) heads.set(item.chatId, item);
+    }
+    return [...heads.values()].filter((item) => item.nextAttemptAt <= now).slice(0, limit);
+  }
+
+  async nextPendingOutboundAt(): Promise<Date | null> {
+    const firstByChat = new Map<string, TelegramOutboundMessage>();
+    for (const message of this.outbound.filter((item) => item.status === "pending"))
+      if (!firstByChat.has(message.chatId)) firstByChat.set(message.chatId, message);
+    const times = [...firstByChat.values()].map((message) => message.nextAttemptAt.getTime());
+    return times.length ? new Date(Math.min(...times)) : null;
   }
 
   async markOutboundSent(id: string, sentAt: Date): Promise<void> {
@@ -877,6 +925,15 @@ export class InMemoryTelegramGatewayRepository implements TelegramGatewayReposit
     if (item) {
       item.attempts = attempts;
       item.nextAttemptAt = nextAttemptAt;
+      item.lastError = lastError;
+    }
+  }
+
+  async markOutboundDead(id: string, attempts: number, lastError: string): Promise<void> {
+    const item = this.outbound.find((entry) => entry.id === id);
+    if (item) {
+      item.status = "failed";
+      item.attempts = attempts;
       item.lastError = lastError;
     }
   }
@@ -1023,7 +1080,84 @@ export class InMemoryProactiveFeedbackRepository implements ProactiveFeedbackRep
   }
 }
 
+export class InMemoryChatTurnRepository implements ChatTurnRepository {
+  readonly items = new Map<string, ChatTurn>();
+  async find(id: string): Promise<ChatTurn | null> {
+    return structuredClone(this.items.get(id) ?? null);
+  }
+  async save(turn: ChatTurn): Promise<void> {
+    this.items.set(turn.conversationId, structuredClone(turn));
+  }
+  async listDue(now: Date, limit: number): Promise<ChatTurn[]> {
+    return [...this.items.values()]
+      .filter(
+        (t) =>
+          (t.status === "pending" &&
+            t.dueAt <= now &&
+            (t.leaseUntil === null || t.leaseUntil <= now)) ||
+          (t.status === "generating" && t.leaseUntil !== null && t.leaseUntil <= now),
+      )
+      .slice(0, limit)
+      .map((t) => structuredClone(t));
+  }
+}
+
+export class InMemoryAttachmentRepository implements AttachmentRepository {
+  readonly items: ImageAttachment[] = [];
+  readonly links = new Map<string, string[]>();
+  async insert(image: ImageAttachment): Promise<void> {
+    this.items.push(structuredClone(image));
+  }
+  async find(id: string): Promise<ImageAttachment | null> {
+    return this.items.find((image) => image.id === id) ?? null;
+  }
+  async findBySource(conversationId: string, sourceKey: string): Promise<ImageAttachment | null> {
+    return (
+      this.items.find(
+        (image) => image.conversationId === conversationId && image.sourceKey === sourceKey,
+      ) ?? null
+    );
+  }
+  async link(messageId: string, ids: readonly string[]): Promise<void> {
+    this.links.set(messageId, [...ids]);
+  }
+  async infosByMessages(ids: readonly string[]): Promise<Map<string, ImageAttachmentDto[]>> {
+    return new Map(
+      ids.flatMap((messageId) => {
+        const infos = (this.links.get(messageId) ?? [])
+          .map((id) => this.items.find((image) => image.id === id)!)
+          .map(({ id, mediaType, width, height, sha256 }) => ({
+            id,
+            mediaType,
+            width,
+            height,
+            sha256,
+          }));
+        return infos.length ? [[messageId, infos]] : [];
+      }),
+    );
+  }
+  async deleteExpiredDrafts(before: Date): Promise<number> {
+    const used = new Set([...this.links.values()].flat());
+    const expired = this.items.filter((item) => item.createdAt < before && !used.has(item.id));
+    for (const item of expired) this.items.splice(this.items.indexOf(item), 1);
+    return expired.length;
+  }
+}
+export class InMemorySearchSettingsRepository implements SearchSettingsRepository {
+  readonly items = new Map<string, SearchSettings>();
+  async find(userId: string): Promise<SearchSettings | null> {
+    return this.items.get(userId) ?? null;
+  }
+  async save(settings: SearchSettings): Promise<void> {
+    this.items.set(settings.userId, structuredClone(settings));
+  }
+}
+
 export class InMemoryRepositories implements Repositories, UnitOfWork {
+  readonly chatTurns = new InMemoryChatTurnRepository();
+  readonly attachments = new InMemoryAttachmentRepository();
+  readonly searchSettings = new InMemorySearchSettingsRepository();
   readonly lore = new InMemoryLoreEntryRepository();
   readonly characters = new InMemoryCharacterRepository(this.lore.items);
   readonly messages = new InMemoryMessageRepository();
@@ -1048,8 +1182,54 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly telegram = new InMemoryTelegramRepository();
   readonly telegramGateway = new InMemoryTelegramGatewayRepository();
 
-  async run<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
-    return work(this);
+  constructor() {
+    this.conversations.onLeafChanged = (id) => {
+      const turn = this.chatTurns.items.get(id);
+      if (turn) {
+        turn.status = "idle";
+        turn.revision++;
+        turn.leaseUntil = null;
+      }
+    };
+    this.characters.onDelete = (characterId) => {
+      const ids = new Set(
+        this.conversations.items.filter((c) => c.characterId === characterId).map((c) => c.id),
+      );
+      const arrays = [
+        this.conversations.items,
+        this.messages.items,
+        this.snapshots.items,
+        this.usage.items,
+        this.addresses.items,
+        this.memory.items,
+        this.relationships.items,
+        this.telegramGateway.outbound,
+        this.attachments.items,
+      ];
+      for (const array of arrays)
+        for (let i = array.length - 1; i >= 0; i--) {
+          const row = array[i] as { id?: string; conversationId?: string; characterId?: string };
+          if (
+            row.characterId === characterId ||
+            ids.has(row.conversationId ?? "") ||
+            ids.has(row.id ?? "")
+          )
+            array.splice(i, 1);
+        }
+      for (const id of ids) this.chatTurns.items.delete(id);
+      for (const messageId of this.attachments.links.keys())
+        if (!this.messages.items.some((message) => message.id === messageId))
+          this.attachments.links.delete(messageId);
+      for (const link of this.telegram.links)
+        if (ids.has(link.activeConversationId ?? "")) link.activeConversationId = null;
+    };
+  }
+
+  private tail: Promise<unknown> = Promise.resolve();
+  run<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
+    const result = this.tail.then(() => work(this));
+    this.tail = result.catch(() => {});
+    return result;
   }
 }
 
@@ -1107,6 +1287,7 @@ export class StubPromptComposer implements PromptComposer {
       plan,
       templateVersion: this.templateVersion,
       attributePlan: EMPTY_ATTRIBUTE_PLAN,
+      contextMessages: [...input.history, input.currentMessage],
     };
   }
 }
@@ -1156,6 +1337,7 @@ export class StubLlmProvider implements LlmProvider {
 }
 
 export interface CoreFixture {
+  chatTools: ChatTools;
   repositories: InMemoryRepositories;
   clock: Clock & { advance: (milliseconds: number) => void };
   ids: IdGenerator;
@@ -1163,7 +1345,6 @@ export interface CoreFixture {
   llmResolver: LlmProviderResolver;
   memoryRetriever: MemoryRetriever;
   traitAdaptations: TraitAdaptationProjector;
-  turnLock: ConversationTurnLock;
   composer: PromptComposer;
   model: ChatModelConfig;
   attributeDefinitions: AttributeDefinition[];
@@ -1179,13 +1360,16 @@ export function createCoreFixture(
   const llm = overrides.llm ?? new StubLlmProvider({ deltas: ["你", "好"] });
   return {
     repositories: new InMemoryRepositories(),
+    chatTools: {
+      definitions: async () => [],
+      execute: async () => ({ text: "disabled", sources: [], isError: true }),
+    },
     clock: createFixedClock(),
     ids: createSequentialIds(),
     llm,
     llmResolver: createStaticLlmResolver(llm),
     memoryRetriever: createMemoryRetrieverStub(),
     traitAdaptations: createTraitAdaptationProjector(),
-    turnLock: createNoopTurnLock(),
     composer: overrides.composer ?? new StubPromptComposer(),
     model: {
       model: "test-model",

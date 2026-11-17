@@ -31,6 +31,8 @@ export class PostgresOutboxRepository implements OutboxRepository {
   }): Promise<void> {
     await this.db.insert(outbox).values({
       id: event.id,
+      conversationId:
+        typeof event.payload.conversationId === "string" ? event.payload.conversationId : null,
       type: event.type,
       payload: event.payload,
       createdAt: event.createdAt,

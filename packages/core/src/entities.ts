@@ -1,4 +1,9 @@
 import type {
+  RoleState,
+  ImageAttachmentDto,
+  ImageMediaType,
+  WebSource,
+  GenerationTrace,
   AttributePlan,
   RelationshipIntent,
   ProfileReviewStatus,
@@ -102,6 +107,10 @@ export interface Message {
   content: string;
   promptSnapshotId: string | null;
   proactiveTriggerId?: string | null;
+  inputKey?: string | null;
+  roleState?: RoleState | null;
+  attachments?: ImageAttachmentDto[];
+  sources?: WebSource[];
   createdAt: Date;
 }
 
@@ -132,6 +141,7 @@ export interface PromptTokenCounts {
 }
 
 export interface PromptSnapshot {
+  trace?: GenerationTrace[];
   id: string;
   conversationId: string;
   messageId: string | null;
@@ -146,6 +156,7 @@ export interface PromptSnapshot {
 }
 
 export interface UsageEvent {
+  estimated?: boolean;
   id: string;
   userId: string;
   conversationId: string;
@@ -371,9 +382,10 @@ export interface MemoryExtractionRun {
 }
 
 export type TelegramOutboundStatus = "pending" | "sent" | "failed";
-export type TelegramOutboundKind = "text" | "sticker";
+export type TelegramOutboundKind = "text" | "sticker" | "typing";
 
 export interface TelegramOutboundMessage {
+  conversationId?: string | null;
   id: string;
   chatId: string;
   kind: TelegramOutboundKind;
@@ -431,4 +443,43 @@ export interface ProactiveRecentRating {
   kind: ProactiveTriggerKind;
   rating: ProactiveFeedbackRating;
   createdAt: Date;
+}
+
+export interface ChatTurn {
+  conversationId: string;
+  revision: number;
+  leafMessageId: string;
+  channel: "web" | "telegram";
+  telegramChatId: string | null;
+  firstReceivedAt: Date;
+  lastReceivedAt: Date;
+  dueAt: Date;
+  leaseUntil: Date | null;
+  status: "pending" | "generating" | "idle" | "failed";
+  interruptions: number;
+  error: string | null;
+}
+
+export interface ImageAttachment extends ImageAttachmentDto {
+  ownerId: string;
+  conversationId: string;
+  original: Uint8Array;
+  data: Uint8Array;
+  sourceKey: string | null;
+  createdAt: Date;
+}
+
+export interface ProcessedImage {
+  mediaType: ImageMediaType;
+  width: number;
+  height: number;
+  data: Uint8Array;
+}
+
+export interface SearchSettings {
+  userId: string;
+  enabled: boolean;
+  apiKeyCiphertext: string | null;
+  apiKeyHint: string | null;
+  updatedAt: Date;
 }

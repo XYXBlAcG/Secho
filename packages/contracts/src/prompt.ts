@@ -1,3 +1,4 @@
+import { generationTraceSchema } from "./chat-capabilities.ts";
 import { z } from "zod";
 import { attributePlanSchema } from "./attributes.ts";
 
@@ -14,6 +15,7 @@ export const promptSnapshotDetailSchema = z.object({
   }),
   attributePlan: attributePlanSchema.nullable(),
   memoryIds: z.array(z.uuid()),
+  trace: z.array(generationTraceSchema).optional(),
   createdAt: z.iso.datetime(),
 });
 export type PromptSnapshotDetailDto = z.infer<typeof promptSnapshotDetailSchema>;

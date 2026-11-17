@@ -1,4 +1,10 @@
-import type { AttributePlan, PromptPlan } from "@secho/contracts";
+import type {
+  WebSource,
+  GenerationTrace,
+  RoleState,
+  AttributePlan,
+  PromptPlan,
+} from "@secho/contracts";
 import type { PromptTokenCounts } from "@secho/core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
@@ -58,6 +64,9 @@ export const messages = pgTable(
     senderType: text("sender_type", { enum: ["user", "character", "system"] }).notNull(),
     senderId: text("sender_id").notNull(),
     content: text("content").notNull(),
+    inputKey: text("input_key").unique(),
+    roleState: jsonb("role_state").$type<RoleState>(),
+    sources: jsonb("sources").$type<WebSource[]>().default([]).notNull(),
     visibility: text("visibility", { enum: ["public", "private"] })
       .default("public")
       .notNull(),
@@ -106,6 +115,7 @@ export const promptSnapshots = pgTable(
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
     messageId: uuid("message_id"),
+    trace: jsonb("trace").$type<GenerationTrace[]>().default([]).notNull(),
     model: text("model").notNull(),
     templateVersion: text("template_version").notNull(),
     plan: jsonb("plan").$type<PromptPlan>().notNull(),
@@ -135,6 +145,7 @@ export const usageEvents = pgTable(
       .references(() => conversations.id, { onDelete: "cascade" }),
     kind: text("kind", { enum: ["chat"] }).notNull(),
     model: text("model").notNull(),
+    estimated: boolean("estimated").notNull().default(false),
     inputTokens: integer("input_tokens").default(0).notNull(),
     outputTokens: integer("output_tokens").default(0).notNull(),
     latencyMs: integer("latency_ms").default(0).notNull(),
@@ -147,6 +158,9 @@ export const outbox = pgTable(
   "outbox",
   {
     id: uuid("id").primaryKey(),
+    conversationId: uuid("conversation_id").references(() => conversations.id, {
+      onDelete: "cascade",
+    }),
     type: text("type").notNull(),
     payload: jsonb("payload").$type<Record<string, unknown>>().default({}).notNull(),
     status: text("status", { enum: ["pending", "dispatched", "failed"] })
@@ -155,7 +169,10 @@ export const outbox = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     dispatchedAt: timestamp("dispatched_at", { withTimezone: true }),
   },
-  (table) => [index("idx_outbox_status_created_at").on(table.status, table.createdAt)],
+  (table) => [
+    index("idx_outbox_status_created_at").on(table.status, table.createdAt),
+    index("idx_outbox_conversation").on(table.conversationId),
+  ],
 );
 
 export const userCharacterAddresses = pgTable(
@@ -171,4 +188,27 @@ export const userCharacterAddresses = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.characterId] })],
+);
+
+export const chatTurns = pgTable(
+  "chat_turns",
+  {
+    conversationId: uuid("conversation_id")
+      .primaryKey()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    leafMessageId: uuid("leaf_message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    channel: text("channel", { enum: ["web", "telegram"] }).notNull(),
+    telegramChatId: text("telegram_chat_id"),
+    firstReceivedAt: timestamp("first_received_at", { withTimezone: true }).notNull(),
+    lastReceivedAt: timestamp("last_received_at", { withTimezone: true }).notNull(),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    status: text("status", { enum: ["pending", "generating", "idle", "failed"] }).notNull(),
+    interruptions: integer("interruptions").notNull().default(0),
+    error: text("error"),
+  },
+  (table) => [index("idx_chat_turns_due").on(table.status, table.dueAt)],
 );

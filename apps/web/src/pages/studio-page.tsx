@@ -1,3 +1,4 @@
+import { DeleteCharacterButton } from "../components/delete-character-button.tsx";
 import type { AttributeCategory, AttributeWeights } from "@secho/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router";
@@ -269,6 +270,7 @@ function StudioPage({ characterId }: { characterId: string }) {
             {createVersion.isPending ? "保存中" : "保存为新版本"}
           </button>
         </div>
+        <DeleteCharacterButton characterId={characterId} name={character.data?.name ?? "人物"} />
       </header>
 
       <div className="mx-auto w-full max-w-6xl px-3">

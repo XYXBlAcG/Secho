@@ -9,6 +9,7 @@ import { toApiError } from "./http-errors.ts";
 import { registerAttributeRoutes } from "./routes/attributes.ts";
 import { registerCharacterPresetRoutes } from "./routes/character-presets.ts";
 import { registerCharacterRoutes } from "./routes/characters.ts";
+import { registerChatCapabilityRoutes } from "./routes/chat-capabilities.ts";
 import { registerChatRoutes } from "./routes/chat.ts";
 import { registerConversationRoutes } from "./routes/conversations.ts";
 import { registerHealthRoutes } from "./routes/health.ts";
@@ -68,6 +69,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerCharacterPresetRoutes(app, context);
   registerConversationRoutes(app, context);
   registerChatRoutes(app, context);
+  registerChatCapabilityRoutes(app, context);
   registerSettingsRoutes(app, context);
   registerTelegramRoutes(app, context);
   registerMemoryRoutes(app, context);

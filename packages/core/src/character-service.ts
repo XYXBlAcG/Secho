@@ -141,6 +141,11 @@ export class CharacterService {
     return toCharacterDto(record);
   }
 
+  async delete(ownerId: string, characterId: string): Promise<void> {
+    if (!(await this.deps.characters.deleteOwned(ownerId, characterId)))
+      throw new ChatServiceError("character_not_found", "角色不存在");
+  }
+
   async list(ownerId: string): Promise<CharacterDto[]> {
     const records = await this.deps.characters.listByOwner(ownerId);
     return records.map(toCharacterDto);

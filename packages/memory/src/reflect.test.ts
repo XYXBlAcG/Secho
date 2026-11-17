@@ -1,3 +1,4 @@
+import { llmMessageText } from "@secho/contracts";
 import { describe, expect, it } from "vitest";
 import type { Memory } from "@secho/core";
 import { DailyReflectionService } from "./reflect.ts";
@@ -127,7 +128,7 @@ describe("DailyReflectionService.reflect", () => {
     expect(request?.temperature).toBe(0.2);
     expect(request?.system).toContain("三件事");
     expect(request?.system).toContain("120");
-    const prompt = request?.messages[0]?.content ?? "";
+    const prompt = request?.messages[0] ? llmMessageText(request.messages[0]) : "";
     expect(prompt).toContain("记忆1");
     expect(prompt).toContain("记忆20");
     expect(prompt).not.toContain("低重要性1");

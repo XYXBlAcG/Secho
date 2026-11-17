@@ -34,6 +34,7 @@ function toChatServiceApiError(error: ChatServiceError): { status: number; body:
       return { status: 404, body: { code: "not_found", message: error.message } };
     case "conversation_busy":
       return { status: 409, body: { code: "conversation_busy", message: error.message } };
+    case "invalid_input":
     case "regenerate_target_invalid":
     case "context_budget_exceeded":
     case "telegram_not_configured":
@@ -81,6 +82,20 @@ export function toApiError(error: unknown): { status: number; body: ApiError } {
     return {
       status: 400,
       body: { code: "bad_request", message: error.issues[0]?.message ?? "请求参数无效" },
+    };
+  if (
+    error instanceof Error &&
+    "statusCode" in error &&
+    typeof error.statusCode === "number" &&
+    error.statusCode >= 400 &&
+    error.statusCode < 500
+  )
+    return {
+      status: error.statusCode,
+      body: {
+        code: "bad_request",
+        message: error.statusCode === 413 ? "图片不能超过10MB" : error.message,
+      },
     };
   return { status: 500, body: { code: "internal", message: "服务器内部错误" } };
 }

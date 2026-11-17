@@ -1,4 +1,5 @@
 export type ChatServiceErrorCode =
+  | "invalid_input"
   | "character_not_found"
   | "conversation_not_found"
   | "conversation_busy"

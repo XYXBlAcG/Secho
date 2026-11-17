@@ -35,6 +35,10 @@ const DEFAULT_USAGE: LlmUsage = {
 export class InMemoryConversationRepository implements ConversationRepository {
   readonly items: Conversation[] = [];
 
+  async lock(id: string): Promise<Conversation | null> {
+    return this.findById(id);
+  }
+
   async create(input: CreateConversationRecord): Promise<Conversation> {
     const conversation: Conversation = {
       id: input.id,
@@ -102,6 +106,14 @@ export class InMemoryConversationRepository implements ConversationRepository {
 
 export class InMemoryMessageRepository implements MessageRepository {
   readonly items: Message[] = [];
+
+  async findByInputKey(inputKey: string): Promise<Message | null> {
+    return this.items.find((m) => m.inputKey === inputKey) ?? null;
+  }
+  async setRoleState(messageId: string, state: NonNullable<Message["roleState"]>): Promise<void> {
+    const message = await this.findById(messageId);
+    if (message) message.roleState = structuredClone(state);
+  }
 
   async insert(message: Message): Promise<void> {
     this.items.push({ ...message });

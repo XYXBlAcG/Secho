@@ -136,6 +136,8 @@ function buildMessage(input: {
     senderType: input.senderType,
     senderId: input.senderId,
     content: input.content,
+    inputKey: null,
+    roleState: null,
     promptSnapshotId: input.promptSnapshotId ?? null,
     proactiveTriggerId: null,
     createdAt: input.createdAt,
@@ -1229,10 +1231,13 @@ describe("memory repository", () => {
 
 describe("outbox repository", () => {
   it("inserts pending events and lists them oldest first with a limit", async () => {
+    const ownerId = await createUser("owner");
+    const character = await createCharacter(ownerId);
+    const conversation = await createConversation(ownerId, character);
     const first = {
       id: newId(),
       type: "memory.extract.requested",
-      payload: { conversationId: newId(), turns: 6 },
+      payload: { conversationId: conversation.id, turns: 6 },
       createdAt: new Date("2026-11-02T00:00:00.000Z"),
     };
     const second = {
@@ -1255,10 +1260,13 @@ describe("outbox repository", () => {
   });
 
   it("marks the given events as dispatched with the dispatch time", async () => {
+    const ownerId = await createUser("owner");
+    const character = await createCharacter(ownerId);
+    const conversation = await createConversation(ownerId, character);
     const first = {
       id: newId(),
       type: "memory.extract.requested",
-      payload: { conversationId: newId() },
+      payload: { conversationId: conversation.id },
       createdAt: new Date("2026-11-02T00:00:00.000Z"),
     };
     const second = {

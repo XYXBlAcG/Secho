@@ -107,6 +107,7 @@ export function createWorkerDependencies(config: AppConfig): WorkerDependencies 
     clock,
   });
   const proactiveMessages = new ProactiveMessageService({
+    unitOfWork: unitOfWork,
     repositories,
     composer,
     attributeDefinitions: curatedAttributes,

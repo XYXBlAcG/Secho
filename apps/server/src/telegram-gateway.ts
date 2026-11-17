@@ -1,6 +1,7 @@
-import { extractStickerIntents, splitChatReply } from "@secho/contracts";
-import type { CharacterDto, ChatStreamEvent } from "@secho/contracts";
-import { ChatServiceError } from "@secho/core";
+import { IMAGE_MAX_BYTES } from "@secho/contracts";
+import type { AttachmentService } from "@secho/core";
+import type { CharacterDto } from "@secho/contracts";
+import { ChatServiceError, splitTelegramText } from "@secho/core";
 import type {
   CharacterService,
   ChatService,
@@ -24,16 +25,11 @@ const NETWORK_RETRY_MS = 2000;
 const TOKEN_INVALID_RETRY_MS = 60_000;
 const RATE_LIMIT_RETRY_SECONDS = 5;
 const DEFAULT_POLL_INTERVAL_MS = 1000;
-const DEFAULT_RATE_LIMIT_MS = 2000;
-const MAX_MESSAGE_CODE_UNITS = 4096;
-const MAX_CHAT_SEGMENTS = 8;
 const MAX_STICKERS_PER_REPLY = 2;
-const DEFAULT_SEGMENT_DELAY_MS = 400;
-const RATE_LIMIT_ENTRIES_LIMIT = 1024;
 const OUTBOUND_BATCH_LIMIT = 20;
 const OUTBOUND_MAX_RETRY_MS = 60_000;
+const MAX_OUTBOUND_ATTEMPTS = 8;
 const MAX_OUTBOUND_ERROR_LENGTH = 300;
-const MAX_CHAT_QUEUE_PENDING = 5;
 const DEFAULT_STOP_WAIT_MS = 5000;
 const UNKNOWN_CHAT_ID = "0";
 const DEFAULT_OUTBOUND_RETRY_DELAYS_MS = [4000, 8000, 16_000, 32_000, 60_000];
@@ -64,8 +60,6 @@ const CHAT_TITLE = "最近会话：";
 const ACTIVE_CONVERSATION_MARKER = " ← 当前会话";
 const EMPTY_PREVIEW_TEXT = "还没有消息";
 const UNKNOWN_CHARACTER_NAME = "未知角色";
-const BACKLOG_TEXT = "消息有点多，我慢慢来，你先等我一下";
-const BUSY_TEXT = "对方正在回复，请稍候";
 
 function parseSequence(value: string | undefined): number | null {
   if (value === undefined || !/^\d+$/.test(value)) return null;
@@ -89,19 +83,6 @@ function characterName(
   return character?.name ?? fallback ?? UNKNOWN_CHARACTER_NAME;
 }
 
-function splitMessageText(text: string): string[] {
-  const chunks: string[] = [];
-  let start = 0;
-  while (start < text.length) {
-    let end = Math.min(start + MAX_MESSAGE_CODE_UNITS, text.length);
-    const boundary = text.charCodeAt(end - 1);
-    if (end < text.length && boundary >= 0xd800 && boundary <= 0xdbff) end -= 1;
-    chunks.push(text.slice(start, end));
-    start = end;
-  }
-  return chunks;
-}
-
 export interface TelegramGatewayLogger {
   debug(context: Record<string, unknown>, message: string): void;
   info(context: Record<string, unknown>, message: string): void;
@@ -111,6 +92,7 @@ export interface TelegramGatewayLogger {
 export type TelegramGatewaySleep = (milliseconds: number, signal: AbortSignal) => Promise<void>;
 
 export interface TelegramGatewayOptions {
+  attachments: Pick<AttachmentService, "upload">;
   getToken: () => Promise<string | null>;
   linkService: Pick<
     TelegramLinkService,
@@ -118,8 +100,8 @@ export interface TelegramGatewayOptions {
   >;
   characterService: Pick<CharacterService, "list" | "get">;
   conversationService: Pick<ConversationService, "create">;
-  chat: Pick<ChatService, "send">;
-  conversations: Pick<ConversationRepository, "listByOwnerWithPreview">;
+  chat: Pick<ChatService, "accept" | "cancelPending">;
+  conversations: Pick<ConversationRepository, "listByOwnerWithPreview" | "findById">;
   reliability: TelegramGatewayRepository;
   ids: IdGenerator;
   logger: TelegramGatewayLogger;
@@ -127,18 +109,10 @@ export interface TelegramGatewayOptions {
   sleep?: TelegramGatewaySleep;
   now?: () => number;
   pollIntervalMs?: number;
-  rateLimitMs?: number;
   outboundRetry?: number[];
   stopWaitMs?: number;
-  segmentDelayMs?: number;
   stickerPack: string | null;
   stickerCatalog?: StickerCatalog;
-}
-
-interface ChatQueueState {
-  tail: Promise<void>;
-  pending: number;
-  backlogNotified: boolean;
 }
 
 type OutboundContent = { kind: "text"; text: string } | { kind: "sticker"; stickerFileId: string };
@@ -167,8 +141,12 @@ export class TelegramGateway {
   >;
   private readonly characterService: Pick<CharacterService, "list" | "get">;
   private readonly conversationService: Pick<ConversationService, "create">;
-  private readonly chat: Pick<ChatService, "send">;
-  private readonly conversations: Pick<ConversationRepository, "listByOwnerWithPreview">;
+  private readonly attachments: Pick<AttachmentService, "upload">;
+  private readonly chat: Pick<ChatService, "accept" | "cancelPending">;
+  private readonly conversations: Pick<
+    ConversationRepository,
+    "listByOwnerWithPreview" | "findById"
+  >;
   private readonly reliability: TelegramGatewayRepository;
   private readonly ids: IdGenerator;
   private readonly logger: TelegramGatewayLogger;
@@ -176,23 +154,19 @@ export class TelegramGateway {
   private readonly sleep: TelegramGatewaySleep;
   private readonly now: () => number;
   private readonly pollIntervalMs: number;
-  private readonly rateLimitMs: number;
   private readonly outboundRetry: readonly number[];
   private readonly stopWaitMs: number;
-  private readonly segmentDelayMs: number;
   private readonly stickerPack: string | null;
   private readonly injectedStickerCatalog: StickerCatalog | null;
   private stickerCatalog: StickerCatalog | null = null;
-  private readonly chatQueues = new Map<string, ChatQueueState>();
-  private readonly lastHandledAt = new Map<string, number>();
-  private readonly drainTimers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly drainTimers = new Map<number, ReturnType<typeof setTimeout>>();
+  private drainPoll: ReturnType<typeof setInterval> | null = null;
   private drainTail: Promise<void> = Promise.resolve();
   private client: TelegramClient | null = null;
   private clientToken: string | null = null;
   private offset: number | null = null;
   private persistedOffset: number | null = null;
   private controller: AbortController | null = null;
-  private processingController: AbortController | null = null;
   private pollSignal: AbortSignal | null = null;
   private loop: Promise<void> | null = null;
   private tokenMissing = false;
@@ -203,6 +177,7 @@ export class TelegramGateway {
     this.characterService = options.characterService;
     this.conversationService = options.conversationService;
     this.chat = options.chat;
+    this.attachments = options.attachments;
     this.conversations = options.conversations;
     this.reliability = options.reliability;
     this.ids = options.ids;
@@ -211,10 +186,8 @@ export class TelegramGateway {
     this.sleep = options.sleep ?? abortableSleep;
     this.now = options.now ?? Date.now;
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
-    this.rateLimitMs = options.rateLimitMs ?? DEFAULT_RATE_LIMIT_MS;
     this.outboundRetry = options.outboundRetry ?? DEFAULT_OUTBOUND_RETRY_DELAYS_MS;
     this.stopWaitMs = options.stopWaitMs ?? DEFAULT_STOP_WAIT_MS;
-    this.segmentDelayMs = options.segmentDelayMs ?? DEFAULT_SEGMENT_DELAY_MS;
     this.stickerPack = options.stickerPack;
     this.injectedStickerCatalog = options.stickerCatalog ?? null;
   }
@@ -222,34 +195,33 @@ export class TelegramGateway {
   start(): void {
     if (this.loop !== null) return;
     const controller = new AbortController();
-    const processingController = new AbortController();
     this.controller = controller;
-    this.processingController = processingController;
     this.pollSignal = controller.signal;
     this.logger.info({ pollIntervalMs: this.pollIntervalMs }, "Telegram long polling 网关已启动");
-    this.loop = this.run(controller.signal, processingController.signal);
+    this.drainPoll = setInterval(() => {
+      if (this.client !== null) void this.scheduleDrain(this.client);
+    }, 500);
+    this.loop = this.run(controller.signal);
   }
 
   async stop(): Promise<void> {
+    if (this.drainPoll) clearInterval(this.drainPoll);
+    this.drainPoll = null;
     const loop = this.loop;
     if (loop === null) return;
     this.loop = null;
-    for (const timer of this.drainTimers) clearTimeout(timer);
+    for (const timer of this.drainTimers.values()) clearTimeout(timer);
     this.drainTimers.clear();
     const controller = this.controller;
-    const processingController = this.processingController;
     this.controller = null;
-    this.processingController = null;
     controller?.abort();
-    await this.waitLimited(loop);
-    processingController?.abort();
     await this.waitLimited(loop);
     this.pollSignal = null;
     await this.waitLimited(this.drainTail);
     this.logger.info({}, "Telegram long polling 网关已停止");
   }
 
-  private async run(signal: AbortSignal, processingSignal: AbortSignal): Promise<void> {
+  private async run(signal: AbortSignal): Promise<void> {
     await this.loadOffset();
     while (!signal.aborted) {
       try {
@@ -281,9 +253,8 @@ export class TelegramGateway {
           this.offset = nextOffset;
           for (const update of updates) {
             if (signal.aborted) break;
-            await this.processUpdate(client, update, processingSignal);
+            await this.processUpdate(client, update);
           }
-          await Promise.all([...this.chatQueues.values()].map((queue) => queue.tail));
           if (signal.aborted) break;
           await this.reliability.saveOffset(nextOffset);
           this.persistedOffset = nextOffset;
@@ -310,6 +281,7 @@ export class TelegramGateway {
     if (this.client !== null && this.clientToken === token) return this.client;
     if (this.clientToken !== null) {
       this.offset = null;
+      this.persistedOffset = null;
       this.logger.info({}, "Telegram Bot Token 已变更，重建 Bot 客户端");
     }
     const client = this.clientFactory(token);
@@ -320,115 +292,76 @@ export class TelegramGateway {
     return client;
   }
 
-  private async processUpdate(
-    client: TelegramClient,
-    update: TelegramUpdate,
-    signal: AbortSignal,
-  ): Promise<void> {
+  private async processUpdate(client: TelegramClient, update: TelegramUpdate): Promise<void> {
     const message = update.message;
     const chatId = message === undefined ? UNKNOWN_CHAT_ID : String(message.chat.id);
-    const claimed = await this.reliability.claimUpdate(update.update_id, chatId);
-    if (!claimed) {
-      this.logger.debug(
-        { updateId: update.update_id, chatId },
-        "Telegram update 已处理过，跳过重复投递",
-      );
+    if (message === undefined || message.chat.type !== "private" || message.from?.is_bot === true)
       return;
-    }
-    if (message === undefined) return;
-    if (message.chat.type !== "private") return;
-    if (message.from?.is_bot === true) return;
-    const text = message.text?.trim() ?? "";
-    if (text.length === 0) return;
-    this.scheduleMessage(client, message, text, signal);
-  }
-
-  private scheduleMessage(
-    client: TelegramClient,
-    message: TelegramMessage,
-    text: string,
-    signal: AbortSignal,
-  ): void {
-    const chatId = String(message.chat.id);
-    const queue = this.ensureChatQueue(chatId);
-    if (queue.pending >= MAX_CHAT_QUEUE_PENDING) {
-      if (!queue.backlogNotified) {
-        queue.backlogNotified = true;
-        this.logger.debug({ chatId, pending: queue.pending }, "Telegram chat 积压，提示稍后发送");
-        void this.appendChatTask(chatId, queue, signal, () =>
-          this.sendText(client, chatId, BACKLOG_TEXT),
-        );
+    const text = (message.text ?? message.caption)?.trim() ?? "";
+    const photo = message.photo?.at(-1);
+    if (!text && !photo) return;
+    if (!(await this.reliability.claimUpdate(update.update_id, chatId))) return;
+    if (!text.startsWith("/")) {
+      const link = await this.requireLink(client, chatId);
+      if (!link) return;
+      const conversation = await this.resolveActiveConversation(link);
+      if (!conversation) {
+        await this.sendText(client, chatId, NO_CONVERSATION_TEXT);
+        return;
       }
-      return;
-    }
-    void this.appendChatTask(chatId, queue, signal, async () => {
-      await this.throttleChat(chatId, signal);
-      await this.dispatchMessage(client, message, text, signal);
-    });
-  }
-
-  private ensureChatQueue(chatId: string): ChatQueueState {
-    const existing = this.chatQueues.get(chatId);
-    if (existing !== undefined) return existing;
-    const queue: ChatQueueState = { tail: Promise.resolve(), pending: 0, backlogNotified: false };
-    this.chatQueues.set(chatId, queue);
-    return queue;
-  }
-
-  private appendChatTask(
-    chatId: string,
-    queue: ChatQueueState,
-    signal: AbortSignal,
-    task: () => Promise<void>,
-  ): Promise<void> {
-    queue.pending += 1;
-    const run = queue.tail
-      .then(() => {
-        if (signal.aborted) return;
-        return task();
-      })
-      .catch((error: unknown) => {
-        this.logger.warn({ chatId, err: error }, "Telegram 消息处理失败");
-      })
-      .finally(() => {
-        queue.pending -= 1;
-        if (queue.pending === 0) {
-          queue.backlogNotified = false;
-          if (this.chatQueues.get(chatId) === queue) this.chatQueues.delete(chatId);
+      const inputKey = `telegram:${this.clientToken?.split(":")[0] ?? "bot"}:${update.update_id}`;
+      const imageIds: string[] = [];
+      if (photo) {
+        try {
+          const bytes = await client.downloadPhoto(
+            photo.file_id,
+            IMAGE_MAX_BYTES,
+            this.pollSignal ?? undefined,
+          );
+          const image = await this.attachments.upload(
+            link.userId,
+            conversation.id,
+            bytes,
+            inputKey,
+          );
+          imageIds.push(image.id);
+        } catch (error) {
+          if (this.pollSignal?.aborted) throw error;
+          await this.sendText(
+            client,
+            chatId,
+            "这张图片未能读取，请重发JPEG、PNG或WebP图片（每张最多10MB）。",
+          );
+          return;
         }
-      });
-    queue.tail = run;
-    return run;
-  }
-
-  private async throttleChat(chatId: string, signal: AbortSignal): Promise<void> {
-    const previous = this.lastHandledAt.get(chatId);
-    if (previous !== undefined) {
-      const remaining = this.rateLimitMs - (this.now() - previous);
-      if (remaining > 0) {
-        this.logger.debug({ chatId, waitMs: remaining }, "Telegram chat 处理节流，等待后继续");
-        await this.sleep(remaining, signal);
       }
-    }
-    this.lastHandledAt.set(chatId, this.now());
-    if (this.lastHandledAt.size > RATE_LIMIT_ENTRIES_LIMIT) {
-      const current = this.now();
-      for (const [key, at] of this.lastHandledAt) {
-        if (current - at >= this.rateLimitMs) this.lastHandledAt.delete(key);
+      try {
+        await this.chat.accept({
+          imageIds,
+          ownerId: link.userId,
+          conversationId: conversation.id,
+          content: text,
+          inputKey,
+          channel: "telegram",
+          telegramChatId: chatId,
+        });
+      } catch (error) {
+        if (!(error instanceof ChatServiceError) || error.code !== "invalid_input") throw error;
+        await this.sendText(client, chatId, error.message);
       }
+      return;
     }
+    await this.dispatchMessage(client, message, text);
   }
 
   private async dispatchMessage(
     client: TelegramClient,
     message: TelegramMessage,
     text: string,
-    signal: AbortSignal,
   ): Promise<void> {
     const chatId = String(message.chat.id);
     const [head = "", ...args] = text.split(/\s+/);
     if (!head.startsWith("/")) {
-      await this.handleChatMessage(client, message, text, signal);
       return;
     }
     const [command = ""] = head.slice(1).split("@");
@@ -541,6 +474,8 @@ export class TelegramGateway {
         return;
       }
       const characters = await this.characterService.list(link.userId);
+      if (link.activeConversationId && link.activeConversationId !== target.id)
+        await this.chat.cancelPending(link.userId, link.activeConversationId, chatId);
       await this.linkService.setActiveConversation(link.userId, link.id, target.id);
       await this.sendText(
         client,
@@ -588,6 +523,8 @@ export class TelegramGateway {
     const conversation = await this.conversationService.create(link.userId, {
       characterId: target.id,
     });
+    if (link.activeConversationId)
+      await this.chat.cancelPending(link.userId, link.activeConversationId, chatId);
     await this.linkService.setActiveConversation(link.userId, link.id, conversation.id);
     await this.sendText(client, chatId, `已开始和「${target.name}」的新对话`);
   }
@@ -638,130 +575,23 @@ export class TelegramGateway {
     return conversations[0] ?? null;
   }
 
-  private async handleChatMessage(
-    client: TelegramClient,
-    message: TelegramMessage,
-    text: string,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const chatId = String(message.chat.id);
-    const link = await this.requireLink(client, chatId);
-    if (link === null) return;
-    const conversation = await this.resolveActiveConversation(link);
-    if (conversation === null) {
-      await this.sendText(client, chatId, NO_CONVERSATION_TEXT);
-      return;
-    }
-    let reply: string;
-    try {
-      reply = await this.collectReply(link.userId, conversation.id, text, signal);
-    } catch (error) {
-      if (error instanceof ChatServiceError && error.code === "conversation_busy") {
-        await this.sendText(client, chatId, BUSY_TEXT);
-        return;
-      }
-      throw error;
-    }
-    if (signal.aborted) return;
-    const segments = splitChatReply(reply, { allowMultiple: true });
-    const stickerIntents = extractStickerIntents(reply);
-    if (segments.length === 0 && stickerIntents.length === 0) return;
-    const stickerPacks =
-      stickerIntents.length === 0
-        ? []
-        : await this.resolveStickerPacks(link.userId, conversation.characterId);
-    await this.sendSegments(client, chatId, segments, stickerIntents, stickerPacks);
-  }
-
-  private async collectReply(
-    ownerId: string,
-    conversationId: string,
-    content: string,
-    signal: AbortSignal,
-  ): Promise<string> {
-    let reply = "";
-    const events: AsyncIterable<ChatStreamEvent> = this.chat.send({
-      ownerId,
-      conversationId,
-      content,
-      signal,
-      channel: "telegram",
-    });
-    for await (const event of events) {
-      if (event.type === "message.delta") reply += event.text;
-      else if (event.type === "error") return event.message;
-      else if (event.type === "message.done") break;
-    }
-    return reply;
-  }
-
   private async sendText(client: TelegramClient, chatId: string, text: string): Promise<void> {
     const now = this.now();
-    for (const chunk of splitMessageText(text)) {
+    for (const chunk of splitTelegramText(text)) {
       await this.enqueueOutbound(chatId, { kind: "text", text: chunk }, now);
     }
     await this.scheduleDrain(client);
   }
 
-  private async sendSegments(
-    client: TelegramClient,
-    chatId: string,
-    segments: readonly string[],
-    stickerIntents: readonly string[],
-    stickerPacks: readonly string[],
-  ): Promise<void> {
-    const capped =
-      segments.length > MAX_CHAT_SEGMENTS
-        ? [
-            ...segments.slice(0, MAX_CHAT_SEGMENTS - 1),
-            segments.slice(MAX_CHAT_SEGMENTS - 1).join("\n\n"),
-          ]
-        : segments;
-    if (capped.length !== segments.length) {
-      this.logger.debug(
-        { chatId, segments: segments.length, limit: MAX_CHAT_SEGMENTS },
-        "Telegram 回复分段超过上限，超出部分并入最后一段",
-      );
-    }
-    const start = this.now();
-    let index = 0;
-    for (const segment of capped) {
-      for (const chunk of splitMessageText(segment)) {
-        await this.enqueueOutbound(
-          chatId,
-          { kind: "text", text: chunk },
-          start + index * this.segmentDelayMs,
-        );
-        index += 1;
-      }
-    }
-    const stickerFileIdsPromise = this.resolveStickerFileIds(chatId, stickerIntents, stickerPacks);
-    await this.scheduleDrain(client);
-    const textCount = index;
-    this.armDrainTimers(client, start, 1, textCount);
-    const stickerFileIds = await stickerFileIdsPromise;
-    for (const stickerFileId of stickerFileIds) {
-      await this.enqueueOutbound(
-        chatId,
-        { kind: "sticker", stickerFileId },
-        start + index * this.segmentDelayMs,
-      );
-      index += 1;
-    }
-    if (stickerFileIds.length === 0) return;
-    await this.scheduleDrain(client);
-    this.armDrainTimers(client, start, textCount, index);
-  }
-
-  private armDrainTimers(client: TelegramClient, start: number, from: number, to: number): void {
-    if (this.segmentDelayMs <= 0) return;
-    for (let step = Math.max(1, from); step < to; step += 1) {
-      const delay = Math.max(0, start + step * this.segmentDelayMs - this.now());
+  private armDrainTimers(client: TelegramClient, times: readonly number[]): void {
+    for (const at of new Set(times)) {
+      const delay = at - this.now();
+      if (delay <= 0 || this.drainTimers.has(at)) continue;
       const timer = setTimeout(() => {
-        this.drainTimers.delete(timer);
+        this.drainTimers.delete(at);
         void this.scheduleDrain(client);
       }, delay);
-      this.drainTimers.add(timer);
+      this.drainTimers.set(at, timer);
     }
   }
 
@@ -842,7 +672,11 @@ export class TelegramGateway {
         OUTBOUND_BATCH_LIMIT,
         this.nowDate(),
       );
-      if (pending.length === 0) return;
+      if (pending.length === 0) {
+        const next = await this.reliability.nextPendingOutboundAt();
+        if (next) this.armDrainTimers(client, [Math.max(this.now() + 1, next.getTime())]);
+        return;
+      }
       for (const message of pending) {
         if (attempted >= OUTBOUND_BATCH_LIMIT || signal.aborted) return;
         attempted += 1;
@@ -856,18 +690,34 @@ export class TelegramGateway {
     message: TelegramOutboundMessage,
   ): Promise<void> {
     try {
-      if (message.kind === "sticker") {
-        if (message.stickerFileId === null) throw new Error("Telegram 外发贴纸缺少 file_id");
-        await client.sendSticker({ chatId: message.chatId, fileId: message.stickerFileId });
-      } else {
+      if (message.conversationId && !(await this.conversations.findById(message.conversationId)))
+        return;
+      if (message.kind === "typing") {
         try {
           await client.sendChatAction({ chatId: message.chatId, action: "typing" });
         } catch (error) {
-          this.logger.debug(
-            { chatId: message.chatId, err: error },
-            "Telegram typing 指示发送失败，继续发送文本",
-          );
+          this.logger.debug({ chatId: message.chatId, err: error }, "Telegram typing 指示发送失败");
         }
+      } else if (message.kind === "sticker") {
+        let fileId = message.stickerFileId;
+        if (fileId === null && message.conversationId) {
+          const conversation = await this.conversations.findById(message.conversationId);
+          if (!conversation) return;
+          const packs = await this.resolveStickerPacks(
+            conversation.ownerId,
+            conversation.characterId,
+          );
+          fileId =
+            (await this.resolveStickerFileIds(message.chatId, [message.text], packs))[0] ?? null;
+          if (fileId === null) {
+            await this.reliability.markOutboundSent(message.id, this.nowDate());
+            return;
+          }
+          if (!(await this.conversations.findById(message.conversationId))) return;
+        }
+        if (fileId === null) throw new Error("Telegram 外发贴纸缺少 file_id");
+        await client.sendSticker({ chatId: message.chatId, fileId });
+      } else {
         await client.sendMessage({
           chatId: message.chatId,
           text: message.text,
@@ -880,6 +730,16 @@ export class TelegramGateway {
     } catch (error) {
       const attempts = message.attempts + 1;
       const lastError = this.outboundErrorText(error);
+      const terminal =
+        error instanceof TelegramApiError && (error.code === 401 || error.code === 403);
+      if (terminal || attempts >= MAX_OUTBOUND_ATTEMPTS) {
+        this.logger.warn(
+          { chatId: message.chatId, messageId: message.id, attempts, err: lastError },
+          "Telegram 外发消息终止，不再重试",
+        );
+        await this.reliability.markOutboundDead(message.id, attempts, lastError);
+        return;
+      }
       const delay = this.outboundRetryDelay(error, attempts);
       this.logger.warn(
         { chatId: message.chatId, messageId: message.id, attempts, err: lastError },
@@ -891,6 +751,7 @@ export class TelegramGateway {
         new Date(this.now() + delay),
         lastError,
       );
+      this.armDrainTimers(client, [this.now() + delay]);
     }
   }
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chatDeliverySchema } from "./chat-delivery.ts";
 import { messageSchema } from "./messages.ts";
 
 export const chatStreamUsageSchema = z.object({
@@ -33,6 +34,7 @@ export const chatStreamEventSchema = z.discriminatedUnion("type", [
     type: z.literal("message.done"),
     message: messageSchema,
     usage: chatStreamUsageSchema,
+    delivery: z.array(chatDeliverySchema).optional(),
   }),
   z.object({
     type: z.literal("error"),

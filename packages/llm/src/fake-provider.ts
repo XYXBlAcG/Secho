@@ -1,4 +1,4 @@
-import { LlmError, estimateTokens } from "@secho/contracts";
+import { LlmError, estimateTokens, estimateLlmInputTokens, llmMessageText } from "@secho/contracts";
 import type {
   LlmProvider,
   LlmRequest,
@@ -13,10 +13,8 @@ export class FakeLlmProvider implements LlmProvider {
   async generateText(request: LlmRequest): Promise<LlmTextResult> {
     const startedAt = Date.now();
     const lastUserMessage = request.messages.findLast((message) => message.role === "user");
-    const text = `（演示模式）我听见你说：“${lastUserMessage?.content ?? ""}”。`;
-    const inputTokens =
-      estimateTokens(request.system ?? "") +
-      request.messages.reduce((total, message) => total + estimateTokens(message.content), 0);
+    const text = `（演示模式）我听见你说：“${lastUserMessage ? llmMessageText(lastUserMessage) : ""}”。`;
+    const inputTokens = estimateLlmInputTokens(request);
     const outputTokens = estimateTokens(text);
     const usage: LlmUsage = {
       inputTokens,

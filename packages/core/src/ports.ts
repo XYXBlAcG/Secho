@@ -1,4 +1,10 @@
 import type {
+  RoleState,
+  ImageAttachmentDto,
+  GenerationTrace,
+  LlmTool,
+  LlmToolCall,
+  WebSource,
   AttributeDefinition,
   AttributePlan,
   ChatChannel,
@@ -7,6 +13,10 @@ import type {
   PromptPlan,
 } from "@secho/contracts";
 import type {
+  ChatTurn,
+  ImageAttachment,
+  ProcessedImage,
+  SearchSettings,
   CharacterRecord,
   CharacterVersion,
   CharacterVersionSnapshot,
@@ -57,6 +67,7 @@ export interface AddCharacterVersionRecord extends CharacterVersionSnapshot {
 }
 
 export interface CharacterRepository {
+  deleteOwned(ownerId: string, characterId: string): Promise<boolean>;
   createWithVersion(input: CreateCharacterRecord): Promise<CharacterRecord>;
   addVersion(input: AddCharacterVersionRecord): Promise<CharacterRecord>;
   activateVersion(characterId: string, versionId: string): Promise<CharacterRecord>;
@@ -77,6 +88,7 @@ export interface CreateConversationRecord {
 }
 
 export interface ConversationRepository {
+  lock(id: string): Promise<Conversation | null>;
   create(input: CreateConversationRecord): Promise<Conversation>;
   findById(id: string): Promise<Conversation | null>;
   listByOwnerWithPreview(ownerId: string): Promise<ConversationWithLastMessage[]>;
@@ -86,6 +98,8 @@ export interface ConversationRepository {
 }
 
 export interface MessageRepository {
+  findByInputKey(inputKey: string): Promise<Message | null>;
+  setRoleState(messageId: string, state: RoleState): Promise<void>;
   insert(message: Message): Promise<void>;
   findById(id: string): Promise<Message | null>;
   listPathTo(messageId: string | null): Promise<Message[]>;
@@ -93,6 +107,7 @@ export interface MessageRepository {
 }
 
 export interface PromptSnapshotRepository {
+  setTrace(id: string, trace: GenerationTrace[]): Promise<void>;
   insert(snapshot: PromptSnapshot): Promise<void>;
   findById(id: string): Promise<PromptSnapshot | null>;
 }
@@ -207,16 +222,6 @@ export interface MemoryRetrievalInput {
   relationshipFit?: number;
 }
 
-export interface ConversationTurnLock {
-  acquire(input: {
-    conversationId: string;
-    holder: string;
-    now: Date;
-    ttlMs: number;
-  }): Promise<string | null>;
-  release(conversationId: string, token: string): Promise<void>;
-}
-
 export interface MemoryRetriever {
   retrieve(input: MemoryRetrievalInput): Promise<Memory[]>;
 }
@@ -266,7 +271,9 @@ export interface TelegramGatewayRepository {
   getOffset(): Promise<number | null>;
   saveOffset(offset: number): Promise<void>;
   enqueueOutbound(message: TelegramOutboundMessage): Promise<void>;
+  enqueueOutboundBatch(messages: readonly TelegramOutboundMessage[]): Promise<void>;
   listPendingOutbound(limit: number, now: Date): Promise<TelegramOutboundMessage[]>;
+  nextPendingOutboundAt(): Promise<Date | null>;
   markOutboundSent(id: string, sentAt: Date): Promise<void>;
   markOutboundFailed(
     id: string,
@@ -274,6 +281,7 @@ export interface TelegramGatewayRepository {
     nextAttemptAt: Date,
     lastError: string,
   ): Promise<void>;
+  markOutboundDead(id: string, attempts: number, lastError: string): Promise<void>;
 }
 
 export interface ProactivePreferencesRepository {
@@ -306,7 +314,41 @@ export interface ProactiveFeedbackRepository {
   ): Promise<ProactiveRecentRating[]>;
 }
 
+export interface ChatTurnRepository {
+  find(conversationId: string): Promise<ChatTurn | null>;
+  save(turn: ChatTurn): Promise<void>;
+  listDue(now: Date, limit: number): Promise<ChatTurn[]>;
+}
+
+export interface AttachmentRepository {
+  insert(image: ImageAttachment): Promise<void>;
+  find(id: string): Promise<ImageAttachment | null>;
+  findBySource(conversationId: string, sourceKey: string): Promise<ImageAttachment | null>;
+  link(messageId: string, ids: readonly string[]): Promise<void>;
+  infosByMessages(ids: readonly string[]): Promise<Map<string, ImageAttachmentDto[]>>;
+  deleteExpiredDrafts(before: Date): Promise<number>;
+}
+export interface ImageProcessor {
+  process(data: Uint8Array): Promise<ProcessedImage>;
+}
+export interface SearchSettingsRepository {
+  find(userId: string): Promise<SearchSettings | null>;
+  save(settings: SearchSettings): Promise<void>;
+}
+export interface ChatToolOutput {
+  text: string;
+  sources: WebSource[];
+  isError: boolean;
+}
+export interface ChatTools {
+  definitions(ownerId: string): Promise<LlmTool[]>;
+  execute(ownerId: string, call: LlmToolCall, signal?: AbortSignal): Promise<ChatToolOutput>;
+}
+
 export interface Repositories {
+  attachments: AttachmentRepository;
+  searchSettings: SearchSettingsRepository;
+  chatTurns: ChatTurnRepository;
   characters: CharacterRepository;
   conversations: ConversationRepository;
   messages: MessageRepository;
@@ -335,6 +377,7 @@ export interface UnitOfWork {
 }
 
 export interface PromptComposeInput {
+  currentTime?: Date;
   character: CharacterRecord;
   attributeDefinitions: AttributeDefinition[];
   loreEntries: LoreEntry[];
@@ -344,6 +387,7 @@ export interface PromptComposeInput {
   attributeAdaptations: Record<string, number>;
   history: Message[];
   currentMessage: Message;
+  roleState?: RoleState;
   channel: ChatChannel;
   model: string;
   contextWindow: number;
@@ -351,6 +395,7 @@ export interface PromptComposeInput {
 }
 
 export interface CompiledPrompt {
+  contextMessages: Message[];
   system: string;
   plan: PromptPlan;
   templateVersion: string;
@@ -387,6 +432,7 @@ export interface ChatModelConfig {
 }
 
 export interface ServiceDependencies {
+  chatTools: ChatTools;
   repositories: Repositories;
   unitOfWork: UnitOfWork;
   ids: IdGenerator;
@@ -397,5 +443,4 @@ export interface ServiceDependencies {
   attributeDefinitions: AttributeDefinition[];
   memoryRetriever: MemoryRetriever;
   traitAdaptations: TraitAdaptationProjector;
-  turnLock: ConversationTurnLock;
 }

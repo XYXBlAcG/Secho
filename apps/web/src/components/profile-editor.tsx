@@ -1,3 +1,4 @@
+import { speechProfileSchema, type SpeechProfile } from "@secho/contracts";
 import {
   PROFILE_FIELD_LABELS,
   PROFILE_LIMITS,
@@ -227,6 +228,88 @@ function DialogueEditor({
   );
 }
 
+const SPEECH_RATES = [
+  { key: "fragmentRate", label: "分段", max: 1, step: 0.05 },
+  { key: "punctuationless", label: "省略句末标点", max: 1, step: 0.05 },
+  { key: "emojiRate", label: "Emoji", max: 1, step: 0.05 },
+  { key: "stickerRate", label: "贴纸", max: 1, step: 0.05 },
+  { key: "typoRate", label: "偶发口误", max: 0.03, step: 0.005 },
+] as const;
+
+function SpeechEditor({
+  value,
+  onChange,
+}: {
+  value: SpeechProfile | undefined;
+  onChange: (value: SpeechProfile | undefined) => void;
+}) {
+  return (
+    <div className="mt-4 flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-muted">消息节奏</span>
+        <button
+          type="button"
+          className={ADD_BUTTON_CLASS}
+          onClick={() => onChange(value ? undefined : speechProfileSchema.parse({}))}
+        >
+          {value ? "恢复默认" : "自定义"}
+        </button>
+      </div>
+      {value ? (
+        <>
+          <label className="flex items-center justify-between gap-2 text-xs text-muted">
+            节奏
+            <select
+              aria-label="消息节奏"
+              className={INPUT_CLASS}
+              value={value.cadence}
+              onChange={(event) =>
+                onChange({
+                  ...value,
+                  cadence: speechProfileSchema.shape.cadence.parse(event.target.value),
+                })
+              }
+            >
+              <option value="bursty">轻快连发</option>
+              <option value="measured">从容</option>
+              <option value="slow">慢慢说</option>
+            </select>
+          </label>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {SPEECH_RATES.map(({ key, label, max, step }) => (
+              <label key={key} className="flex items-center gap-3 text-xs text-muted">
+                <span className="w-24 shrink-0">{label}</span>
+                <input
+                  aria-label={label}
+                  type="range"
+                  min={0}
+                  max={max}
+                  step={step}
+                  value={value[key]}
+                  onChange={(event) => onChange({ ...value, [key]: Number(event.target.value) })}
+                  className="min-w-0 flex-1 accent-accent"
+                />
+                <output className="w-12 text-right tabular-nums">
+                  {Math.round(value[key] * 1000) / 10}%
+                </output>
+              </label>
+            ))}
+          </div>
+          <StringListEditor
+            label="语气词"
+            maxEntries={12}
+            entryLimit={30}
+            entries={value.fillers}
+            placeholder="语气词"
+            error={undefined}
+            onChange={(fillers) => onChange({ ...value, fillers })}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export function ProfileEditor({ form, errors, totalChars, onChange }: ProfileEditorProps) {
   const overTotal = totalChars > PROFILE_TOTAL_MAX_CHARS;
   return (
@@ -242,6 +325,16 @@ export function ProfileEditor({ form, errors, totalChars, onChange }: ProfileEdi
         </span>
       </div>
       <FieldError message={errors.total} />
+      <SpeechEditor
+        value={form.speech}
+        onChange={(speech) => {
+          const next = { ...form };
+          if (speech) next.speech = speech;
+          else delete next.speech;
+          onChange(next);
+        }}
+      />
+      <FieldError message={errors.speech} />
       <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
         <TextAreaField
           label={PROFILE_FIELD_LABELS.longDescription}

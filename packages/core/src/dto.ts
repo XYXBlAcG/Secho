@@ -73,6 +73,8 @@ export function toMessageDto(record: Message): MessageDto {
     senderType: record.senderType,
     senderId: record.senderId,
     content: record.content,
+    ...(record.attachments?.length ? { attachments: record.attachments } : {}),
+    ...(record.sources?.length ? { sources: record.sources } : {}),
     promptSnapshotId: record.promptSnapshotId,
     proactiveTriggerId: record.proactiveTriggerId ?? null,
     createdAt: record.createdAt.toISOString(),
@@ -89,6 +91,7 @@ export function toPromptSnapshotDetailDto(snapshot: PromptSnapshot): PromptSnaps
     tokenCounts: snapshot.tokenCounts,
     attributePlan: snapshot.attributePlan,
     memoryIds: snapshot.memoryIds,
+    ...(snapshot.trace ? { trace: snapshot.trace } : {}),
     createdAt: snapshot.createdAt.toISOString(),
   };
 }

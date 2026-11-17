@@ -1,3 +1,5 @@
+export * from "./telegram-delivery.ts";
+export * from "./character-dialogue.ts";
 export * from "./character-card.ts";
 export * from "./character-service.ts";
 export * from "./chat-service.ts";
@@ -29,3 +31,7 @@ export * from "./proactive-policy.ts";
 export * from "./proactive-preferences-service.ts";
 export * from "./telegram-link-service.ts";
 export * from "./telegram-settings-service.ts";
+export * from "./chat-generation.ts";
+export * from "./search-tool-service.ts";
+export * from "./attachment-service.ts";
+export * from "./model-context.ts";

@@ -30,18 +30,19 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@secho/attributes": "workspace:*",
+    "@secho/config": "workspace:*",
+    "@secho/core": "workspace:*",
+    "@secho/db": "workspace:*",
+    "@secho/llm": "workspace:*",
     "@types/node": "24.19.2",
     "eslint": "10.15.0",
     "globals": "17.14.0",
     "prettier": "3.10.1",
+    "sharp": "^0.35.5",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.2",
     "vitest": "5.1.0",
-    "@secho/config": "workspace:*",
-    "@secho/db": "workspace:*",
-    "@secho/attributes": "workspace:*",
-    "@secho/core": "workspace:*",
-    "@secho/llm": "workspace:*",
     "zod": "4.6.7"
   }
 }

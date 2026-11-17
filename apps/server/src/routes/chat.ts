@@ -24,6 +24,8 @@ function toStreamErrorCode(code: ChatServiceErrorCode): ChatStreamErrorCode {
       return "conversation_not_found";
     case "conversation_busy":
       return "conversation_busy";
+    case "invalid_input":
+      return "internal";
     case "regenerate_target_invalid":
       return "regenerate_target_invalid";
     case "context_budget_exceeded":
@@ -108,15 +110,29 @@ export function registerChatRoutes(app: FastifyInstance, context: AppContext): v
     if (!user) return reply;
     const { id } = parseParams(request, conversationParamsSchema);
     const input = parseBody(request, sendMessageInputSchema);
-    await streamReply(request, reply, (signal) =>
-      context.services.chat.send({
-        ownerId: user.id,
-        conversationId: id,
-        content: input.content,
-        signal,
-      }),
-    );
-    return reply;
+    const message = await context.services.chat.accept({
+      ownerId: user.id,
+      conversationId: id,
+      content: input.content,
+      imageIds: input.imageIds,
+      inputKey: `web:${input.clientMessageId}`,
+    });
+    return reply.code(202).send(message);
+  });
+
+  app.post("/api/conversations/:id/turn/retry", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, conversationParamsSchema);
+    await context.services.chat.retry(user.id, id);
+    return reply.code(204).send();
+  });
+
+  app.get("/api/conversations/:id/turn", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, conversationParamsSchema);
+    return context.services.chat.status(user.id, id);
   });
 
   app.post("/api/conversations/:id/regenerate", async (request, reply) => {

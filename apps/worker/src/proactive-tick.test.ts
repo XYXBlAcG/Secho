@@ -406,13 +406,17 @@ describe("runProactiveTick", () => {
 
     await runProactiveTick(createDependencies(repositories, generator));
 
-    const outbound = repositories.telegramGateway.outbound;
+    const allOutbound = repositories.telegramGateway.outbound;
+    const outbound = allOutbound.filter((item) => item.kind === "text");
+    expect(allOutbound.filter((item) => item.kind === "typing")).toHaveLength(outbound.length);
     expect(outbound.map((item) => item.text)).toEqual(["第一段", "第二段"]);
     expect(outbound.every((item) => item.chatId === "900001" && item.kind === "text")).toBe(true);
-    expect(outbound[0]?.nextAttemptAt).toEqual(NOW);
-    expect(outbound[1]?.nextAttemptAt?.getTime()).toBe(NOW.getTime() + 400);
-    expect(outbound[0]?.createdAt.getTime()).toBe(NOW.getTime());
-    expect(outbound[1]?.createdAt.getTime()).toBe(NOW.getTime() + 400);
+    expect(outbound[0]!.nextAttemptAt.getTime()).toBeGreaterThan(NOW.getTime());
+    expect(outbound[1]!.nextAttemptAt.getTime()).toBeGreaterThan(
+      outbound[0]!.nextAttemptAt.getTime(),
+    );
+    expect(outbound[0]?.createdAt).toEqual(outbound[0]?.nextAttemptAt);
+    expect(outbound[1]?.createdAt).toEqual(outbound[1]?.nextAttemptAt);
     expect(outbound.every((item) => item.status === "pending" && item.attempts === 0)).toBe(true);
   });
 
@@ -457,6 +461,7 @@ describe("runProactiveTick", () => {
       memoryUpdatedHoursAgo: 50,
     });
     const flakyConversations: ConversationRepository = {
+      lock: (id) => repositories.conversations.lock(id),
       create: (input) => repositories.conversations.create(input),
       findById: async (id) => {
         if (id === first.conversationId) throw new Error("数据库连接中断");

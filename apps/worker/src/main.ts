@@ -116,6 +116,11 @@ async function registerQueues(): Promise<void> {
       logger.warn({ jobId: job?.id }, "记忆抽取任务 payload 无效，跳过");
       return;
     }
+    if (
+      !(await dependencies.repositories.conversations.findById(parsed.data.conversationId)) ||
+      !(await dependencies.repositories.characters.findById(parsed.data.characterId))
+    )
+      return;
     let batches = 0;
     while (batches < 10) {
       const extractionResult = await dependencies.extraction.extract(parsed.data);

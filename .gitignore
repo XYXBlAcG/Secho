@@ -6,5 +6,6 @@ coverage/
 *.log
 .DS_Store
 .tmp/
+.pnpm-store/
 test-results/
 playwright-report/

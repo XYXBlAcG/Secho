@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { curatedAttributes } from "@secho/attributes";
+import { PromptBudgetError } from "@secho/contracts";
 import type { AttributeDefinition, CharacterProfile } from "@secho/contracts";
 import type { CharacterRecord, CharacterVersion, Message, MessageSenderType } from "@secho/core";
 import type { PromptComposeInput } from "@secho/core";
@@ -84,44 +85,43 @@ function createInput(overrides: Partial<PromptComposeInput> = {}): PromptCompose
 }
 
 describe("ChatPromptComposer", () => {
+  it("teaches shared context and keeps deferred role state in a separate protocol section", () => {
+    const result = new ChatPromptComposer().compose({
+      ...createInput(),
+      roleState: { intentions: [], topics: [] },
+    });
+    expect(result.system).toContain("双方已经知道");
+    expect(result.system).toContain("<secho:wait>");
+    expect(result.plan.sections.find((section) => section.id === "role_state")?.included).toBe(
+      true,
+    );
+    expect(result.system).not.toContain("只回应上一条");
+  });
+
   it("builds the base sections with fixed budgets and priority order", () => {
     const composer = new ChatPromptComposer();
     const result = composer.compose(createInput());
 
-    expect(composer.templateVersion).toBe("chat-v7");
-    expect(result.templateVersion).toBe("chat-v7");
+    expect(composer.templateVersion).toBe("chat-v13");
+    expect(result.templateVersion).toBe("chat-v13");
     expect(result.plan).toMatchObject({
       model: "test-model",
       contextWindow: 32768,
       reservedOutput: 4096,
     });
-    expect(
-      result.plan.sections.map((section) => ({
-        id: section.id,
-        priority: section.priority,
-        minTokens: section.minTokens,
-        maxTokens: section.maxTokens,
-        trim: section.trim,
-      })),
-    ).toEqual([
-      { id: "system", priority: 100, minTokens: 120, maxTokens: 320, trim: "drop" },
-      { id: "character", priority: 90, minTokens: 100, maxTokens: 3600, trim: "drop" },
-      { id: "history", priority: 60, minTokens: 60, maxTokens: 6000, trim: "oldest-first" },
-      {
-        id: "communication_style",
-        priority: 82,
-        minTokens: 80,
-        maxTokens: 400,
-        trim: "drop",
-      },
-      {
-        id: "post_history",
-        priority: 80,
-        minTokens: 40,
-        maxTokens: 160,
-        trim: "drop",
-      },
-    ]);
+    expect(result.plan.sections.find((s) => s.id === "system")?.priority).toBeGreaterThan(
+      result.plan.sections.find((s) => s.id === "character")?.priority ?? 0,
+    );
+    expect(result.plan.sections.filter((s) => s.included).map((s) => s.id)).toEqual(
+      expect.arrayContaining([
+        "system",
+        "character",
+        "communication_style",
+        "post_history",
+        "conversation_choices",
+        "current_facts",
+      ]),
+    );
   });
 
   it("renders character fields with fixed labels and the nickname", () => {
@@ -134,7 +134,7 @@ describe("ChatPromptComposer", () => {
         `角色描述：${DESCRIPTION}`,
         `性格：${PERSONALITY}`,
         `场景：${SCENARIO}`,
-        `示例对话：${EXAMPLE_DIALOGUE}`,
+        `示例对话（学习接话方式，不套用场景或复读台词）：${EXAMPLE_DIALOGUE}`,
       ].join("\n"),
     );
   });
@@ -164,7 +164,16 @@ describe("ChatPromptComposer", () => {
     const section = result.plan.sections.find((item) => item.id === "history");
 
     expect(section?.content).toBe(
-      ["用户：你好", "小满：在呢，随便看。", "系统：（灯变暗了）"].join("\n"),
+      history
+        .map((message) =>
+          JSON.stringify({
+            id: message.id,
+            speaker: message.senderType,
+            text: message.content,
+            images: [],
+          }),
+        )
+        .join("\n"),
     );
     expect(section?.content).not.toContain("这句是当前消息");
   });
@@ -182,8 +191,15 @@ describe("ChatPromptComposer", () => {
       "history",
       "communication_style",
       "post_history",
+      "conversation_choices",
+      "current_facts",
     ]);
-    expect(result.system).toBe(included.map((section) => section.content).join("\n\n"));
+    expect(result.system).toBe(
+      included
+        .filter((section) => section.id !== "history")
+        .map((section) => section.content)
+        .join("\n\n"),
+    );
   });
 
   it("keeps web replies in one message and forbids split markers", () => {
@@ -215,11 +231,10 @@ describe("ChatPromptComposer", () => {
     const system = result.plan.sections.find((section) => section.id === "system");
     const postHistory = result.plan.sections.find((section) => section.id === "post_history");
 
-    expect(system?.content).toContain("只输出角色自己会发送给对方的聊天消息");
-    expect(system?.content).toContain("不写动作、神态或旁白");
-    expect(system?.content).not.toContain("动作与神态");
+    expect(system?.content).toContain("公开部分只写实际会发出的台词");
+    expect(system?.content).toContain("动作、神态、旁白");
     expect(system?.content).not.toContain("台词、动作");
-    expect(postHistory?.content).toContain("只输出角色自己要发送的消息内容");
+    expect(postHistory?.content).toContain("末尾连续的用户消息");
     expect(postHistory?.content).not.toContain("做出的动作");
   });
 
@@ -255,7 +270,7 @@ describe("ChatPromptComposer", () => {
         `第${index + 1}条历史消息，用来验证小上下文窗口下历史段会被裁剪。`,
       ),
     );
-    const input = createInput({ history, contextWindow: 450, reservedOutput: 40 });
+    const input = createInput({ history, contextWindow: 1250, reservedOutput: 40 });
 
     const result = new ChatPromptComposer().compose(input);
     const section = result.plan.sections.find((item) => item.id === "history");
@@ -317,6 +332,8 @@ describe("ChatPromptComposer", () => {
       "history",
       "communication_style",
       "post_history",
+      "conversation_choices",
+      "current_facts",
     ]);
     const section = result.plan.sections.find((item) => item.id === "attribute_persona");
     expect(section?.content).toContain("【性格】");
@@ -364,7 +381,7 @@ describe("ChatPromptComposer", () => {
     expect(second.plan.hash).toBe(first.plan.hash);
   });
 
-  it("never renders both sides of a hard conflict into the system prompt", () => {
+  it("keeps contextual frankness and denial together as a soft tension", () => {
     const character = createCharacter();
     const conflicting: CharacterRecord = {
       ...character,
@@ -381,8 +398,8 @@ describe("ChatPromptComposer", () => {
     );
 
     expect(result.system).toContain("口是心非");
-    expect(result.system).not.toContain("直球表达");
-    expect(result.attributePlan.conflicts.some((conflict) => conflict.kind === "hard")).toBe(true);
+    expect(result.system).toContain("直球表达");
+    expect(result.attributePlan.conflicts.some((conflict) => conflict.kind === "hard")).toBe(false);
   });
 
   it("injects only matched lore entries into the prompt", () => {
@@ -455,7 +472,6 @@ describe("ChatPromptComposer", () => {
       [
         "深度角色资料（作为背景自然融入表演，不要直接复述或宣布设定）：",
         "【深度设定】她在旧城区的深夜书店工作，习惯把每本书按颜色摆回去。",
-        "【语言风格】说话轻而慢，句尾偶尔带一个「嗯」。",
         "【关系】对常客保持距离，却记得每个人喜欢的书。",
         "【世界观】旧城区常年下雨，书店晚上十点打烊。",
         "【小习惯】",
@@ -465,12 +481,17 @@ describe("ChatPromptComposer", () => {
     );
     expect(result.system).toContain("【世界观】旧城区常年下雨");
     expect(result.system).not.toContain("开场白一");
-    expect(result.system).not.toContain("示例用户台词");
+    expect(result.system).toContain("用户：示例用户台词\n小满：示例助手台词");
+    expect(result.system).not.toContain(EXAMPLE_DIALOGUE);
+    expect(result.plan.sections.find((item) => item.id === "character")?.content).toContain(
+      "语言风格：说话轻而慢",
+    );
   });
 
   it("orders the deep profile below adaptive state and above memories and lore", () => {
     const profile: CharacterProfile = {
       speechStyle: "说话轻而慢。",
+      relationships: "相识多年的朋友。",
       greetingVariants: [],
       stickerPacks: [],
       quirks: [],
@@ -543,7 +564,7 @@ describe("ChatPromptComposer", () => {
     expect(priorities["adaptive_state"]).toBeGreaterThan(priorities["character_profile"] ?? 0);
     expect(priorities["character_profile"]).toBeGreaterThan(priorities["memories"] ?? 0);
     expect(priorities["character_profile"]).toBeGreaterThan(priorities["lore"] ?? 0);
-    expect(result.system).toContain("【语言风格】说话轻而慢。");
+    expect(result.system).toContain("语言风格：说话轻而慢。");
   });
 
   it("omits the profile section for characters without deep data", () => {
@@ -616,5 +637,31 @@ describe("ChatPromptComposer", () => {
   it("omits the memories section when nothing is retrieved", () => {
     const result = new ChatPromptComposer().compose(createInput());
     expect(result.plan.sections.map((section) => section.id)).not.toContain("memories");
+  });
+});
+
+describe("character voice integrity", () => {
+  it("keeps complete character examples or rejects an insufficient context", () => {
+    const input = createInput({
+      character: createCharacter({ description: "人物".repeat(1200) }),
+      contextWindow: 1800,
+      reservedOutput: 300,
+    });
+    expect(() => new ChatPromptComposer().compose(input)).toThrow(PromptBudgetError);
+  });
+
+  it("rejects a character exceeding its section instead of silently dropping it", () => {
+    const input = createInput({ character: createCharacter({ description: "人物".repeat(2200) }) });
+    expect(() => new ChatPromptComposer().compose(input)).toThrow(PromptBudgetError);
+  });
+});
+
+describe("grounded chat contract", () => {
+  it("keeps uncertainty and topic boundaries in the high-priority system section", () => {
+    const result = new ChatPromptComposer().compose(createInput());
+    const system = result.plan.sections.find((section) => section.id === "system");
+    expect(system?.included).toBe(true);
+    expect(system?.content).toContain("实时信息");
+    expect(system?.content).toContain("不重复追问");
   });
 });

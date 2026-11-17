@@ -105,4 +105,24 @@ describe("getChatNativeProtocolRules", () => {
   it("differs between channels", () => {
     expect(webRules).not.toBe(telegramRules);
   });
+
+  it("applies speech habits only to the channels that deliver them", () => {
+    const speech = {
+      cadence: "bursty" as const,
+      fragmentRate: 0.8,
+      punctuationless: 0.6,
+      typoRate: 0,
+      emojiRate: 0.2,
+      stickerRate: 0.25,
+      fillers: ["诶", "可是"],
+    };
+    const web = getChatNativeProtocolRules("web", speech);
+    const telegram = getChatNativeProtocolRules("telegram", speech);
+    expect(web).toContain("语气词参考：诶、可是");
+    expect(web).toContain("普通emoji偶尔用");
+    expect(web).not.toContain("轻快连发");
+    expect(web).not.toContain("贴纸只在情绪合适时用");
+    expect(telegram).toContain("轻快连发");
+    expect(telegram).toContain("贴纸只在情绪合适时用");
+  });
 });

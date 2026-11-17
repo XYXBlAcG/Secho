@@ -9,10 +9,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@secho/attributes": "workspace:*",
+    "@secho/config": "workspace:*",
     "@secho/contracts": "workspace:*",
     "@secho/core": "workspace:*",
-    "companion-core": "file:../../vendor/companion-core-0.2.0.tgz",
-    "@secho/config": "workspace:*",
-    "@secho/attributes": "workspace:*"
+    "companion-core": "file:../../vendor/companion-core-0.3.0.tgz"
   }
 }

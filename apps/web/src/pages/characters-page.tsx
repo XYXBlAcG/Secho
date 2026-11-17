@@ -1,3 +1,4 @@
+import { DeleteCharacterButton } from "../components/delete-character-button.tsx";
 import type { CharacterDto, CharacterCardExportFormat } from "@secho/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ChangeEvent } from "react";
@@ -134,6 +135,7 @@ export function CharactersPage() {
           <Link to={`/persona/${character.id}`} className="transition-colors hover:text-ink">
             关系
           </Link>
+          <DeleteCharacterButton characterId={character.id} name={character.name} />
           {CARD_EXPORT_FORMATS.map((format) => (
             <button
               key={format}

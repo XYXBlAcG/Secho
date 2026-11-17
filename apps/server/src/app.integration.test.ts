@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { deflateSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
@@ -23,6 +24,7 @@ import {
   previewPersonaResultSchema,
   promptSnapshotDetailSchema,
   type ChatStreamEvent,
+  type MessageDto,
 } from "@secho/contracts";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -117,21 +119,53 @@ function parseStream(body: string): ChatStreamEvent[] {
   return createChatStreamParser()(body);
 }
 
-async function streamChat(
+async function completeChatRequest(
   path: string,
   cookie: string,
   payload: unknown,
-): Promise<{ status: number; contentType: string | null; events: ChatStreamEvent[] }> {
+): Promise<{
+  status: number;
+  contentType: string | null;
+  reply: MessageDto | null;
+  body: unknown;
+}> {
+  const incoming = path.endsWith("/messages");
   const response = await fetch(`${baseUrl}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json", cookie },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(
+      incoming
+        ? { ...(payload as Record<string, unknown>), clientMessageId: randomUUID() }
+        : payload,
+    ),
   });
-  const body = await response.text();
+  const contentType = response.headers.get("content-type");
+  if (!incoming) {
+    const events = parseStream(await response.text());
+    const done = events.find((event) => event.type === "message.done");
+    return {
+      status: response.status,
+      contentType,
+      reply: done?.type === "message.done" ? done.message : null,
+      body: events,
+    };
+  }
+  const body: unknown = await response.json();
+  if (response.status !== 202) return { status: response.status, contentType, reply: null, body };
+  const conversationId = path.split("/")[3]!;
+  await context.database.pool.query(
+    "update chat_turns set due_at=now() - interval '1 second' where conversation_id=$1",
+    [conversationId],
+  );
+  await context.services.chat.processPending();
+  const history = await fetch(`${baseUrl}${path}`, { headers: { cookie } });
+  const messages = messageListSchema.parse(await history.json());
+  const reply = messages.at(-1);
   return {
     status: response.status,
-    contentType: response.headers.get("content-type"),
-    events: parseStream(body),
+    contentType,
+    reply: reply?.senderType === "character" ? reply : null,
+    body,
   };
 }
 
@@ -166,33 +200,33 @@ describe("auth and health", () => {
   });
 });
 
-describe("characters, conversations and streaming chat", () => {
-  it("runs a full chat exchange over sse", async () => {
+describe("characters, conversations and chat", () => {
+  it("accepts a message and retrieves the committed background reply", async () => {
     const cookie = await signUp("chat@example.com");
     const character = await createCharacter(cookie);
     const conversation = await createConversation(cookie, character.id);
 
-    const stream = await streamChat(`/api/conversations/${conversation.id}/messages`, cookie, {
-      content: "你好",
-    });
-    expect(stream.status).toBe(200);
-    expect(stream.contentType).toContain("text/event-stream");
-    const types = stream.events.map((event) => event.type);
-    expect(types[0]).toBe("message.start");
-    expect(types.at(-1)).toBe("message.done");
-    expect(types.filter((type) => type === "message.delta").length).toBeGreaterThan(0);
-    const done = stream.events.at(-1);
-    if (done?.type !== "message.done") throw new Error("缺少 message.done");
-    expect(done.message.content).toContain("你好");
-    expect(done.message.promptSnapshotId).not.toBeNull();
+    const stream = await completeChatRequest(
+      `/api/conversations/${conversation.id}/messages`,
+      cookie,
+      {
+        content: "你好",
+      },
+    );
+    expect(stream.status).toBe(202);
+    expect(stream.contentType).toContain("application/json");
+    const reply = stream.reply;
+    if (!reply) throw new Error("缺少已提交回复");
+    expect(reply.content).toContain("你好");
+    expect(reply.promptSnapshotId).not.toBeNull();
 
     const history = await fetch(`${baseUrl}/api/conversations/${conversation.id}/messages`, {
       headers: { cookie },
     });
     const messages = await json(history, messageListSchema);
     expect(messages.map((message) => message.senderType)).toEqual(["user", "character"]);
-    expect(messages[1]?.id).toBe(done.message.id);
-    expect(messages[1]?.promptSnapshotId).toBe(done.message.promptSnapshotId);
+    expect(messages[1]?.id).toBe(reply.id);
+    expect(messages[1]?.promptSnapshotId).toBe(reply.promptSnapshotId);
   });
 
   it("lists conversations with the latest message preview ordered by activity", async () => {
@@ -204,7 +238,9 @@ describe("characters, conversations and streaming chat", () => {
       idle.id,
       new Date("2020-01-01T00:00:00.000Z"),
     ]);
-    await streamChat(`/api/conversations/${active.id}/messages`, cookie, { content: "今晚吃什么" });
+    await completeChatRequest(`/api/conversations/${active.id}/messages`, cookie, {
+      content: "今晚吃什么",
+    });
     const messagesResponse = await fetch(`${baseUrl}/api/conversations/${active.id}/messages`, {
       headers: { cookie },
     });
@@ -227,7 +263,7 @@ describe("characters, conversations and streaming chat", () => {
     const cookie = await signUp("regen@example.com");
     const character = await createCharacter(cookie);
     const conversation = await createConversation(cookie, character.id);
-    await streamChat(`/api/conversations/${conversation.id}/messages`, cookie, {
+    await completeChatRequest(`/api/conversations/${conversation.id}/messages`, cookie, {
       content: "第一句",
     });
 
@@ -238,20 +274,24 @@ describe("characters, conversations and streaming chat", () => {
     const originalReply = before[1];
     if (!originalReply) throw new Error("缺少原始回复");
 
-    const stream = await streamChat(`/api/conversations/${conversation.id}/regenerate`, cookie, {
-      messageId: originalReply.id,
-    });
-    const done = stream.events.at(-1);
-    if (done?.type !== "message.done") throw new Error("缺少 message.done");
-    expect(done.message.id).not.toBe(originalReply.id);
-    expect(done.message.parentId).toBe(before[0]?.id);
+    const stream = await completeChatRequest(
+      `/api/conversations/${conversation.id}/regenerate`,
+      cookie,
+      {
+        messageId: originalReply.id,
+      },
+    );
+    const reply = stream.reply;
+    if (!reply) throw new Error("缺少已提交回复");
+    expect(reply.id).not.toBe(originalReply.id);
+    expect(reply.parentId).toBe(before[0]?.id);
 
     const afterResponse = await fetch(`${baseUrl}/api/conversations/${conversation.id}/messages`, {
       headers: { cookie },
     });
     const after = await json(afterResponse, messageListSchema);
     expect(after).toHaveLength(2);
-    expect(after[1]?.id).toBe(done.message.id);
+    expect(after[1]?.id).toBe(reply.id);
     expect(after[1]?.parentId).toBe(before[0]?.id);
   });
 
@@ -268,17 +308,15 @@ describe("characters, conversations and streaming chat", () => {
     expect(await response.json()).toMatchObject({ code: "not_found" });
   });
 
-  it("reports a streaming error for an unknown conversation", async () => {
+  it("rejects an unknown conversation before accepting input", async () => {
     const cookie = await signUp("missing@example.com");
-    const stream = await streamChat(
+    const stream = await completeChatRequest(
       "/api/conversations/0199c3f2-9f7a-7c3e-9a55-0b6f0d3a1c11/messages",
       cookie,
       { content: "你好" },
     );
-    expect(stream.status).toBe(200);
-    expect(stream.events).toEqual([
-      { type: "error", code: "conversation_not_found", message: "会话不存在" },
-    ]);
+    expect(stream.status).toBe(404);
+    expect(stream.body).toMatchObject({ code: "not_found", message: "会话不存在" });
   });
 });
 
@@ -477,14 +515,18 @@ describe("attribute persona", () => {
       silver_hair: { weight: 45, locked: false },
     });
     const conversation = await createConversation(cookie, character.id);
-    const stream = await streamChat(`/api/conversations/${conversation.id}/messages`, cookie, {
-      content: "你好",
-    });
-    const done = stream.events.at(-1);
-    if (done?.type !== "message.done") throw new Error("缺少 message.done");
+    const stream = await completeChatRequest(
+      `/api/conversations/${conversation.id}/messages`,
+      cookie,
+      {
+        content: "你好",
+      },
+    );
+    const reply = stream.reply;
+    if (!reply) throw new Error("缺少已提交回复");
 
     const response = await fetch(
-      `${baseUrl}/api/conversations/${conversation.id}/messages/${done.message.id}/snapshot`,
+      `${baseUrl}/api/conversations/${conversation.id}/messages/${reply.id}/snapshot`,
       { headers: { cookie } },
     );
     expect(response.status).toBe(200);
@@ -493,7 +535,7 @@ describe("attribute persona", () => {
     expect(snapshot.attributePlan?.selections.map((selection) => selection.attributeId)).toEqual(
       expect.arrayContaining(["tsundere", "silver_hair"]),
     );
-    expect(snapshot.templateVersion).toBe("chat-v7");
+    expect(snapshot.templateVersion).toBe("chat-v13");
     expect(snapshot.tokenCounts.prompt).toBeGreaterThan(0);
     expect(snapshot.hash).toHaveLength(16);
   });
@@ -656,12 +698,16 @@ describe("web managed model credentials", () => {
     });
     const character = await createCharacter(cookie);
     const conversation = await createConversation(cookie, character.id);
-    const stream = await streamChat(`/api/conversations/${conversation.id}/messages`, cookie, {
-      content: "你好",
-    });
-    const done = stream.events.at(-1);
-    if (done?.type !== "message.done") throw new Error("缺少 message.done");
-    expect(done.message.content).toBe("来自 mock 模型的回复");
+    const stream = await completeChatRequest(
+      `/api/conversations/${conversation.id}/messages`,
+      cookie,
+      {
+        content: "你好",
+      },
+    );
+    const reply = stream.reply;
+    if (!reply) throw new Error("缺少已提交回复");
+    expect(reply.content).toBe("来自 mock 模型的回复");
     expect(requests.at(-1)).toMatchObject({
       authorization: "Bearer sk-user-key-abcd",
       model: "mock-model",
@@ -716,7 +762,9 @@ describe("web managed model credentials", () => {
     expect(await saved.json()).toEqual({ address: "阿澄" });
 
     const conversation = await createConversation(cookie, character.id);
-    await streamChat(`/api/conversations/${conversation.id}/messages`, cookie, { content: "你好" });
+    await completeChatRequest(`/api/conversations/${conversation.id}/messages`, cookie, {
+      content: "你好",
+    });
     expect(requests.at(-1)?.system).toContain("「阿澄」");
 
     const cleared = await fetch(`${baseUrl}/api/characters/${character.id}/address`, {
@@ -819,17 +867,21 @@ describe("web managed model credentials", () => {
       updatedAt: new Date(),
     });
     const conversation = await createConversation(cookie, character.id);
-    const stream = await streamChat(`/api/conversations/${conversation.id}/messages`, cookie, {
-      content: "我想喝点热牛奶",
-    });
-    const done = stream.events.at(-1);
-    if (done?.type !== "message.done") throw new Error("缺少 message.done");
+    const stream = await completeChatRequest(
+      `/api/conversations/${conversation.id}/messages`,
+      cookie,
+      {
+        content: "我想喝点热牛奶",
+      },
+    );
+    const reply = stream.reply;
+    if (!reply) throw new Error("缺少已提交回复");
     const system = requests.at(-1)?.system ?? "";
     expect(system).toContain("对方喜欢在晚上喝热牛奶。");
     expect(system).toContain("不要主动提起对方的家庭。");
 
     const snapshotResponse = await fetch(
-      `${baseUrl}/api/conversations/${conversation.id}/messages/${done.message.id}/snapshot`,
+      `${baseUrl}/api/conversations/${conversation.id}/messages/${reply.id}/snapshot`,
       { headers: { cookie } },
     );
     const snapshot = promptSnapshotDetailSchema.parse(await snapshotResponse.json());
@@ -1180,7 +1232,7 @@ describe("built-in character presets", () => {
     const listResponse = await fetch(`${baseUrl}/api/character-presets`, { headers: { cookie } });
     expect(listResponse.status).toBe(200);
     const presets = characterPresetListSchema.parse(await listResponse.json());
-    expect(presets).toHaveLength(2);
+    expect(presets).toHaveLength(3);
     expect(presets.find((preset) => preset.id === "banami_ana")).toMatchObject({
       id: "banami_ana",
       name: "八奈见杏菜",
@@ -1191,8 +1243,24 @@ describe("built-in character presets", () => {
     expect(presets.find((preset) => preset.id === "senjougahara_hitagi")).toMatchObject({
       name: "战场原黑仪",
       nickname: "黑仪",
-      defaultAddress: "后辈",
+      defaultAddress: "阿良良木",
     });
+
+    expect(presets.find((preset) => preset.id === "amiya")).toMatchObject({
+      name: "阿米娅",
+      defaultAddress: "博士",
+    });
+    const amiyaResponse = await fetch(`${baseUrl}/api/character-presets/amiya/instantiate`, {
+      method: "POST",
+      headers: { cookie },
+    });
+    expect(amiyaResponse.status).toBe(201);
+    const amiya = characterSchema.parse(await amiyaResponse.json());
+    expect(amiya.currentVersion.profile?.relationships).toContain("博士");
+    const amiyaAddress = await fetch(`${baseUrl}/api/characters/${amiya.id}/address`, {
+      headers: { cookie },
+    });
+    expect(await amiyaAddress.json()).toMatchObject({ address: "博士" });
 
     const response = await fetch(`${baseUrl}/api/character-presets/banami_ana/instantiate`, {
       method: "POST",
@@ -1246,7 +1314,9 @@ describe("message branches", () => {
     const cookie = await signUp("branches@example.com");
     const character = await createCharacter(cookie);
     const conversation = await createConversation(cookie, character.id);
-    await streamChat(`/api/conversations/${conversation.id}/messages`, cookie, { content: "你好" });
+    await completeChatRequest(`/api/conversations/${conversation.id}/messages`, cookie, {
+      content: "你好",
+    });
     const beforeResponse = await fetch(`${baseUrl}/api/conversations/${conversation.id}/messages`, {
       headers: { cookie },
     });
@@ -1254,7 +1324,7 @@ describe("message branches", () => {
     const firstReply = before[1];
     if (!firstReply) throw new Error("缺少原始回复");
 
-    await streamChat(`/api/conversations/${conversation.id}/regenerate`, cookie, {
+    await completeChatRequest(`/api/conversations/${conversation.id}/regenerate`, cookie, {
       messageId: firstReply.id,
     });
     const branchesResponse = await fetch(

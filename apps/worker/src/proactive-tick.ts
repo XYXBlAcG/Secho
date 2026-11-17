@@ -1,6 +1,7 @@
-import { splitChatReply, type ProactiveTriggerKind } from "@secho/contracts";
+import { planChatDelivery, type ChatDelivery, type ProactiveTriggerKind } from "@secho/contracts";
 import {
   buildTriggerCandidates,
+  buildTelegramReplyMessages,
   createDefaultProactivePreferences,
   getLocalTime,
   isMemoryFollowupWindow,
@@ -25,7 +26,6 @@ const SKIPPED_AUDIT_WINDOW_MS = 6 * 3_600_000;
 const SKIPPED_AUDIT_LOOKBACK = 50;
 const DAILY_WINDOW_MS = 24 * 3_600_000;
 const FEEDBACK_WINDOW_MS = 14 * 24 * 3_600_000;
-const TELEGRAM_SEGMENT_DELAY_MS = 400;
 
 export interface ProactiveMessageGenerator {
   generate(input: {
@@ -33,7 +33,7 @@ export interface ProactiveMessageGenerator {
     characterId: string;
     conversationId: string;
     trigger: ProactiveTrigger;
-  }): Promise<{ messageId: string; text: string }>;
+  }): Promise<{ messageId: string; text: string; delivery?: ChatDelivery[] }>;
 }
 
 export interface ProactiveTickDependencies {
@@ -131,32 +131,23 @@ async function deliverTelegramSegments(input: {
   repositories: Repositories;
   ids: IdGenerator;
   ownerId: string;
+  conversationId: string;
   text: string;
+  delivery?: ChatDelivery[];
   now: Date;
 }): Promise<void> {
   const links = await input.repositories.telegram.listLinksByUser(input.ownerId);
   const link = links.find((item) => item.status === "active");
   if (link === undefined) return;
-  const segments = splitChatReply(input.text, { allowMultiple: true });
-  let index = 0;
-  for (const segment of segments) {
-    const scheduledAt = new Date(input.now.getTime() + index * TELEGRAM_SEGMENT_DELAY_MS);
-    await input.repositories.telegramGateway.enqueueOutbound({
-      id: input.ids.next(),
+  const delivery = input.delivery ?? planChatDelivery(input.text, undefined, "telegram");
+  await input.repositories.telegramGateway.enqueueOutboundBatch(
+    buildTelegramReplyMessages(delivery, {
+      conversationId: input.conversationId,
       chatId: link.chatId,
-      kind: "text",
-      text: segment,
-      stickerFileId: null,
-      replyToMessageId: null,
-      status: "pending",
-      attempts: 0,
-      nextAttemptAt: scheduledAt,
-      lastError: null,
-      createdAt: scheduledAt,
-      sentAt: null,
-    });
-    index += 1;
-  }
+      now: input.now,
+      ids: input.ids,
+    }),
+  );
 }
 
 async function processPair(
@@ -260,7 +251,9 @@ async function processPair(
       repositories,
       ids: deps.ids,
       ownerId: pair.ownerId,
+      conversationId: pair.conversationId,
       text: generated.text,
+      ...(generated.delivery ? { delivery: generated.delivery } : {}),
       now,
     });
     await repositories.proactiveTriggers.markStatus(trigger.id, "sent", now);

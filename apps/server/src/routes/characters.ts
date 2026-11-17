@@ -49,6 +49,14 @@ export function registerCharacterRoutes(app: FastifyInstance, context: AppContex
     return context.services.characters.get(user.id, id);
   });
 
+  app.delete("/api/characters/:id", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, characterParamsSchema);
+    await context.services.characters.delete(user.id, id);
+    return reply.code(204).send();
+  });
+
   app.get("/api/characters/:id/versions", async (request, reply) => {
     const user = await authenticate(context, request, reply);
     if (!user) return reply;

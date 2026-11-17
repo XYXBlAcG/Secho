@@ -27,7 +27,11 @@ function withoutRedirects(fetchImpl: typeof fetch): typeof fetch {
   return async (input, init) => fetchImpl(input, { ...init, redirect: "error" });
 }
 
-export function createLlmProvider(config: LlmConfig, sessionKey?: string): LlmProvider {
+export function createLlmProvider(
+  config: LlmConfig,
+  sessionKey?: string,
+  fetchImpl: typeof fetch = globalThis.fetch,
+): LlmProvider {
   if (config.provider === "fake") return new FakeLlmProvider();
   const baseUrl =
     config.baseUrl ?? (config.provider === "opencode-go" ? OPENCODE_GO_BASE_URL : null);
@@ -41,7 +45,7 @@ export function createLlmProvider(config: LlmConfig, sessionKey?: string): LlmPr
       model: config.model,
       timeoutMs: config.timeoutMs,
       fetch: withoutRedirects(
-        withRequestHeaders(globalThis.fetch, {
+        withRequestHeaders(fetchImpl, {
           "x-opencode-session": opencodeSessionId(sessionKey ?? "server-default"),
           "User-Agent": "secho/0.1",
         }),
@@ -53,6 +57,6 @@ export function createLlmProvider(config: LlmConfig, sessionKey?: string): LlmPr
     apiKey,
     model: config.model,
     timeoutMs: config.timeoutMs,
-    fetch: withoutRedirects(globalThis.fetch),
+    fetch: withoutRedirects(fetchImpl),
   });
 }

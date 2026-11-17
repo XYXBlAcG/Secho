@@ -1,3 +1,4 @@
+import { characterProfileSchema } from "@secho/contracts";
 import type { CharacterProfile } from "@secho/contracts";
 import { describe, expect, it } from "vitest";
 import {
@@ -414,5 +415,17 @@ describe("列表增删", () => {
 
   it("删除越界索引时保持列表内容", () => {
     expect(removeListEntry(["a", "b"], 5)).toEqual(["a", "b"]);
+  });
+});
+
+describe("speech form persistence", () => {
+  it("round trips rate settings and counts only filler text toward the profile budget", () => {
+    const profile = characterProfileSchema.parse({
+      speech: { cadence: "bursty", fragmentRate: 0.8, fillers: ["诶", "你听我说"] },
+    });
+    const form = profileToForm(profile);
+    expect(validateProfileForm(form).profile).toEqual(profile);
+    expect(countProfileChars(profileFormToContent(form))).toBe(5);
+    expect(isProfileDirty(form, profile)).toBe(false);
   });
 });

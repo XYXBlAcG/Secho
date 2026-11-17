@@ -127,6 +127,55 @@
       "when": 1794825811123,
       "tag": "0017_white_whistler",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1794839241552,
+      "tag": "0018_bored_shocker",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1794839679065,
+      "tag": "0019_careful_paladin",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1794840259382,
+      "tag": "0020_omniscient_shriek",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1794840788612,
+      "tag": "0021_high_ink",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1794841306031,
+      "tag": "0022_wakeful_sentry",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1794841544519,
+      "tag": "0023_absurd_the_liberteens",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1794848740893,
+      "tag": "0024_high_loners",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,12 @@
 import {
+  imageAttachmentSchema,
+  searchSettingsSchema,
+  searchConnectionResultSchema,
+  type SaveSearchSettingsInput,
+} from "@secho/contracts";
+import type { MessageDto } from "@secho/contracts";
+import { chatTurnStatusSchema } from "@secho/contracts";
+import {
   attributeCatalogSchema,
   characterAddressSchema,
   characterCardExportFileSchema,
@@ -14,6 +22,7 @@ import {
   memoryListSchema,
   memorySchema,
   messageBranchesSchema,
+  messageSchema,
   messageListSchema,
   personaEditResultSchema,
   personaStateSchema,
@@ -314,13 +323,27 @@ export function switchActiveLeaf(
 export function sendMessage(
   conversationId: string,
   content: string,
-  handlers: StreamHandlers,
-): Promise<void> {
-  return streamChat(
+  clientMessageId: string,
+  imageIds: string[] = [],
+): Promise<MessageDto> {
+  return requestJson(
     `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
-    { content },
-    handlers,
+    messageSchema,
+    { method: "POST", body: { content, clientMessageId, imageIds } },
   );
+}
+
+export function fetchChatTurn(conversationId: string) {
+  return requestJson(
+    `/api/conversations/${encodeURIComponent(conversationId)}/turn`,
+    chatTurnStatusSchema,
+  );
+}
+
+export function deleteCharacter(characterId: string): Promise<void> {
+  return requestNoContent(`/api/characters/${encodeURIComponent(characterId)}`, {
+    method: "DELETE",
+  });
 }
 
 export function regenerate(
@@ -480,4 +503,30 @@ export function submitProactiveFeedback(
     proactiveFeedbackSchema,
     { method: "POST", body: input },
   );
+}
+
+export function retryChatTurn(conversationId: string): Promise<void> {
+  return requestNoContent(`/api/conversations/${encodeURIComponent(conversationId)}/turn/retry`, {
+    method: "POST",
+  });
+}
+
+export async function uploadChatImage(conversationId: string, file: File) {
+  const response = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}/images`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": file.type },
+    body: file,
+  });
+  if (!response.ok) throw await readApiError(response);
+  return imageAttachmentSchema.parse(await response.json());
+}
+export function fetchSearchSettings() {
+  return requestJson("/api/settings/search", searchSettingsSchema);
+}
+export function saveSearchSettings(input: SaveSearchSettingsInput) {
+  return requestJson("/api/settings/search", searchSettingsSchema, { method: "PUT", body: input });
+}
+export function testSearchSettings() {
+  return requestJson("/api/settings/search/test", searchConnectionResultSchema, { method: "POST" });
 }

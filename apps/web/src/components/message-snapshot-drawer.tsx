@@ -138,6 +138,34 @@ function SnapshotPanel({
         </div>
       </section>
 
+      {detail.trace?.some((item) => item.kind === "tool") ? (
+        <details className="text-xs text-ink/90">
+          <summary className="cursor-pointer text-muted">联网记录</summary>
+          <div className="mt-2 flex flex-col gap-3">
+            {detail.trace
+              .filter((item) => item.kind === "tool")
+              .map((item, index) => (
+                <details key={index}>
+                  <summary className="cursor-pointer">
+                    {item.name === "web_search"
+                      ? "搜索"
+                      : item.name === "read_web_page"
+                        ? "读取网页"
+                        : item.name}
+                    {item.isError ? " · 失败" : ""}
+                  </summary>
+                  <pre className="my-2 whitespace-pre-wrap break-words font-mono text-[11px]">
+                    {item.arguments}
+                  </pre>
+                  <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-[11px] text-muted">
+                    {item.output}
+                  </pre>
+                </details>
+              ))}
+          </div>
+        </details>
+      ) : null}
+
       <section aria-label="属性计划" className="flex flex-col gap-2">
         <p className="text-[11px] text-muted">属性</p>
         {plan === null ? (

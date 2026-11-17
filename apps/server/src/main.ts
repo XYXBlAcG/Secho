@@ -4,6 +4,7 @@ import { createTelegramClient } from "@secho/telegram";
 import { buildApp } from "./app.ts";
 import { createAppContext } from "./context.ts";
 import { promoteConfiguredAdmins } from "./instance-admin.ts";
+import { ChatTurnRunner } from "./chat-turn-runner.ts";
 import { TelegramGateway } from "./telegram-gateway.ts";
 
 const config = loadConfig();
@@ -18,6 +19,7 @@ const telegramGateway = config.telegramPollingEnabled
       characterService: context.services.characters,
       conversationService: context.services.conversations,
       chat: context.services.chat,
+      attachments: context.services.attachments,
       conversations: context.repositories.conversations,
       reliability: context.repositories.telegramGateway,
       ids: createIdGenerator(),
@@ -27,12 +29,25 @@ const telegramGateway = config.telegramPollingEnabled
     })
   : null;
 
+const chatTurns = new ChatTurnRunner(context.services.chat, (error) =>
+  app.log.error({ err: error }, "对话回合处理失败"),
+);
+
+await context.services.attachments.cleanup();
+const attachmentCleanup = setInterval(() => {
+  void context.services.attachments
+    .cleanup()
+    .catch((error) => app.log.error({ err: error }, "临时图片清理失败"));
+}, 3600000);
+
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  clearInterval(attachmentCleanup);
   app.log.info({ signal }, "server 正在关闭");
   try {
+    await chatTurns.stop();
     await telegramGateway?.stop();
     await app.close();
     await context.close();
@@ -56,5 +71,6 @@ if (config.appEncryptionKey === null) {
   );
 }
 await app.listen({ port: config.port, host: config.host });
+chatTurns.start();
 telegramGateway?.start();
 app.log.info({ port: config.port, host: config.host }, "server 已启动");

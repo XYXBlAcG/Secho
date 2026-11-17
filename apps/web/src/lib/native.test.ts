@@ -100,3 +100,10 @@ describe("appendAssistantDelta", () => {
     expect(displayAssistantText(raw)).toBe("句子。\n下一句。");
   });
 });
+
+it("hides complete and partial delay protocol while streaming", () => {
+  expect(displayAssistantText("先说一句<secho:delay:12")).toBe("先说一句");
+  expect(displayAssistantText("先说一句<secho:split><secho:delay:1200>再补一句")).toBe(
+    "先说一句\n再补一句",
+  );
+});

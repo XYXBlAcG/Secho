@@ -25,6 +25,8 @@ import {
   createConversation,
   createTelegramBindCode,
   deleteMemory,
+  deleteCharacter,
+  fetchChatTurn,
   dismissProfileReview,
   fetchAttributeCatalog,
   fetchCharacter,
@@ -508,5 +510,25 @@ export function useRevokeTelegramLink() {
   return useMutation({
     mutationFn: revokeTelegramLink,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.telegramLinks }),
+  });
+}
+
+export function useChatTurn(conversationId: string) {
+  return useQuery({
+    queryKey: ["conversations", conversationId, "turn"],
+    queryFn: () => fetchChatTurn(conversationId),
+    refetchInterval: 750,
+  });
+}
+
+export function useDeleteCharacter() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: deleteCharacter,
+    onSuccess: async (_data, characterId) => {
+      client.removeQueries({ queryKey: queryKeys.character(characterId) });
+      client.removeQueries({ queryKey: ["conversations"] });
+      await client.invalidateQueries({ queryKey: queryKeys.characters });
+    },
   });
 }

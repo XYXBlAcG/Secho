@@ -2,19 +2,31 @@ import type {
   ChatChannel,
   ChatStreamEvent,
   ChatStreamUsage,
-  LlmMessage,
   LlmRequest,
   LlmUsage,
 } from "@secho/contracts";
-import { LlmError, PromptBudgetError, estimateTokens } from "@secho/contracts";
+import {
+  extractStickerIntents,
+  parseRoleReply,
+  LlmError,
+  PromptBudgetError,
+  estimateTokens,
+  planChatDelivery,
+} from "@secho/contracts";
+import { ChatGenerationService } from "./chat-generation.ts";
+import { buildModelContext, estimateImageContextTokens } from "./model-context.ts";
+import type { GenerationTrace, WebSource } from "@secho/contracts";
 import { toMessageDto } from "./dto.ts";
 import type {
+  ChatTurn,
   CharacterRecord,
   Conversation,
   Message,
   PromptSnapshot,
-  UsageEvent,
 } from "./entities.ts";
+import { groundRoleState, inheritedRoleState } from "./role-state.ts";
+import { ChatTurnCoordinator, type AcceptChatInput } from "./chat-turn-coordinator.ts";
+import { buildTelegramReplyMessages } from "./telegram-delivery.ts";
 import { ChatServiceError } from "./errors.ts";
 import {
   applyRelationshipInteraction,
@@ -25,8 +37,6 @@ import type { CompiledPrompt, ServiceDependencies } from "./ports.ts";
 
 export type { ChatChannel } from "@secho/contracts";
 
-const TURN_LOCK_TTL_MS = 120_000;
-
 interface GenerateReplyInput {
   ownerId: string;
   conversation: Conversation;
@@ -35,57 +45,123 @@ interface GenerateReplyInput {
   currentMessage: Message;
   channel: ChatChannel;
   signal: AbortSignal | undefined;
+  claim?: ChatTurn;
 }
 
 export class ChatService {
   private readonly deps: ServiceDependencies;
+  private readonly turns: ChatTurnCoordinator;
 
   constructor(deps: ServiceDependencies) {
     this.deps = deps;
+    this.turns = new ChatTurnCoordinator(deps);
   }
 
   async *send(input: {
     ownerId: string;
     conversationId: string;
     content: string;
+    imageIds?: string[];
     channel?: ChatChannel;
     signal?: AbortSignal;
   }): AsyncIterable<ChatStreamEvent> {
-    const { conversation, character } = await this.requireConversation(
-      input.ownerId,
-      input.conversationId,
+    await this.accept({ ...input, inputKey: this.deps.ids.next() });
+    yield* this.processTurn(input.conversationId, true, input.signal);
+  }
+
+  accept(input: AcceptChatInput) {
+    return this.turns.accept(input);
+  }
+  cancelPending(ownerId: string, conversationId: string, telegramChatId: string) {
+    return this.turns.cancelPending(ownerId, conversationId, telegramChatId);
+  }
+  retry(ownerId: string, conversationId: string) {
+    return this.turns.retry(ownerId, conversationId);
+  }
+  status(ownerId: string, conversationId: string) {
+    return this.turns.status(ownerId, conversationId);
+  }
+
+  async processPending(): Promise<number> {
+    const pending = await this.deps.repositories.chatTurns.listDue(this.deps.clock.now(), 8);
+    const results = await Promise.allSettled(
+      pending.map(async (turn) => {
+        for await (const event of this.processTurn(turn.conversationId)) {
+          if (event.type === "error") continue;
+        }
+      }),
     );
-    const channel = input.channel ?? "web";
-    const lockToken = await this.acquireTurn(conversation.id, channel);
-    try {
-      const history = await this.deps.repositories.messages.listPathTo(
-        conversation.activeLeafMessageId,
+    const failures = results.filter((result) => result.status === "rejected");
+    if (failures.length)
+      throw new AggregateError(
+        failures.map((result): unknown => result.reason),
+        "对话回合处理失败",
       );
-      const userMessage: Message = {
-        id: this.deps.ids.next(),
-        conversationId: conversation.id,
-        parentId: conversation.activeLeafMessageId,
-        senderType: "user",
-        senderId: input.ownerId,
-        content: input.content,
-        promptSnapshotId: null,
-        createdAt: this.deps.clock.now(),
-      };
-      await this.deps.unitOfWork.run(async (repositories) => {
-        await repositories.messages.insert(userMessage);
-        await repositories.conversations.setActiveLeaf(conversation.id, userMessage.id);
-      });
-      yield* this.generateReply({
-        ownerId: input.ownerId,
+    return pending.length;
+  }
+
+  private async *processTurn(
+    conversationId: string,
+    force = false,
+    signal?: AbortSignal,
+    claimed?: ChatTurn,
+  ): AsyncIterable<ChatStreamEvent> {
+    const claim = claimed ?? (await this.turns.claim(conversationId, force));
+    if (!claim) return;
+    let failure: string | null = null;
+    const controller = new AbortController();
+    const generationSignal = signal
+      ? AbortSignal.any([signal, controller.signal])
+      : controller.signal;
+    const check: { current: Promise<void> | null } = { current: null };
+    const monitor = setInterval(() => {
+      if (check.current) return;
+      check.current = this.turns
+        .refresh(claim)
+        .then((valid) => {
+          if (!valid) controller.abort();
+        })
+        .catch(() => controller.abort())
+        .finally(() => {
+          check.current = null;
+        });
+    }, 500);
+    try {
+      const current = await this.deps.repositories.conversations.findById(conversationId);
+      if (!current) return;
+      const { conversation, character } = await this.requireConversation(
+        current.ownerId,
+        conversationId,
+      );
+      const path = await this.deps.repositories.messages.listPathTo(claim.leafMessageId);
+      let currentMessage = path.at(-1);
+      let history = path.slice(0, -1);
+      if (!currentMessage) return;
+      if (currentMessage.senderType === "character") {
+        currentMessage = history.at(-1);
+        history = history.slice(0, -1);
+      }
+      if (!currentMessage || currentMessage.senderType !== "user") return;
+      for await (const event of this.generateReply({
+        ownerId: conversation.ownerId,
         conversation,
         character,
         history,
-        currentMessage: userMessage,
-        channel,
-        signal: input.signal,
-      });
+        currentMessage,
+        channel: claim.channel,
+        signal: generationSignal,
+        claim,
+      })) {
+        if (event.type === "error") failure = event.message;
+        yield event;
+      }
+    } catch (error) {
+      failure = "生成失败，请重试";
+      throw error;
     } finally {
-      await this.deps.turnLock.release(conversation.id, lockToken);
+      clearInterval(monitor);
+      if (check.current) await check.current;
+      await this.turns.release(claim, failure);
     }
   }
 
@@ -96,47 +172,13 @@ export class ChatService {
     channel?: ChatChannel;
     signal?: AbortSignal;
   }): AsyncIterable<ChatStreamEvent> {
-    const { conversation, character } = await this.requireConversation(
+    const claim = await this.turns.claimRegenerate(
       input.ownerId,
       input.conversationId,
+      input.messageId,
+      input.channel ?? "web",
     );
-    if (conversation.activeLeafMessageId !== input.messageId)
-      throw new ChatServiceError("regenerate_target_invalid", "只能重新生成当前分支的最新一条回复");
-    const target = await this.deps.repositories.messages.findById(input.messageId);
-    if (!target || target.conversationId !== conversation.id || target.senderType !== "character")
-      throw new ChatServiceError("regenerate_target_invalid", "目标消息不可重新生成");
-    if (!target.parentId)
-      throw new ChatServiceError("regenerate_target_invalid", "目标消息缺少用户输入");
-    const userMessage = await this.deps.repositories.messages.findById(target.parentId);
-    if (!userMessage || userMessage.senderType !== "user")
-      throw new ChatServiceError("regenerate_target_invalid", "目标消息缺少用户输入");
-    const history = await this.deps.repositories.messages.listPathTo(userMessage.parentId);
-    const channel = input.channel ?? "web";
-    const lockToken = await this.acquireTurn(conversation.id, channel);
-    try {
-      yield* this.generateReply({
-        ownerId: input.ownerId,
-        conversation,
-        character,
-        history,
-        currentMessage: userMessage,
-        channel,
-        signal: input.signal,
-      });
-    } finally {
-      await this.deps.turnLock.release(conversation.id, lockToken);
-    }
-  }
-
-  private async acquireTurn(conversationId: string, channel: ChatChannel): Promise<string> {
-    const token = await this.deps.turnLock.acquire({
-      conversationId,
-      holder: channel,
-      now: this.deps.clock.now(),
-      ttlMs: TURN_LOCK_TTL_MS,
-    });
-    if (token === null) throw new ChatServiceError("conversation_busy", "对方正在回复，请稍候");
-    return token;
+    yield* this.processTurn(input.conversationId, true, input.signal, claim);
   }
 
   private async requireConversation(
@@ -184,21 +226,25 @@ export class ChatService {
       ),
       relationshipFit: relationshipFit(relationship),
     });
-    const inputTokens = estimateTokens(currentMessage.content);
+    const inputTokens =
+      estimateTokens(currentMessage.content) +
+      estimateImageContextTokens([...history, currentMessage]);
     let compiled: CompiledPrompt;
     try {
       compiled = this.deps.composer.compose({
         character,
+        currentTime: this.deps.clock.now(),
         attributeDefinitions: this.deps.attributeDefinitions,
         loreEntries,
         userAddress: address?.address ?? null,
         memories,
         relationship,
         attributeAdaptations,
+        roleState: inheritedRoleState([...history, currentMessage]),
         history,
         currentMessage,
         channel,
-        model: model.model,
+        model: runtime.model,
         contextWindow: model.contextWindow - inputTokens,
         reservedOutput: model.reservedOutput,
       });
@@ -230,10 +276,27 @@ export class ChatService {
       hash: compiled.plan.hash,
       createdAt: this.deps.clock.now(),
     };
-    await this.deps.repositories.snapshots.insert(snapshot);
+    const valid = await this.deps.unitOfWork.run(async (r) => {
+      const active = await r.conversations.lock(conversation.id);
+      const turn = await r.chatTurns.find(conversation.id);
+      if (
+        !active ||
+        active.activeLeafMessageId !==
+          (input.claim?.leafMessageId ?? conversation.activeLeafMessageId) ||
+        (input.claim && turn?.revision !== input.claim.revision)
+      )
+        return false;
+      await r.snapshots.insert(snapshot);
+      return true;
+    });
+    if (!valid) return;
     const assistantMessageId = this.deps.ids.next();
-    yield { type: "message.start", messageId: assistantMessageId, snapshotId: snapshot.id };
-    const messages: LlmMessage[] = [{ role: "user", content: currentMessage.content }];
+    let deltas: string[] = [];
+    const messages = await buildModelContext(
+      compiled.contextMessages,
+      this.deps.repositories.attachments,
+      input.ownerId,
+    );
     const request: LlmRequest = {
       model: runtime.model,
       system: compiled.system,
@@ -244,40 +307,69 @@ export class ChatService {
     };
     let text = "";
     let usage: LlmUsage | undefined;
+    let generationError: unknown;
+    let sources: WebSource[] = [];
+    const trace: GenerationTrace[] = [];
     try {
-      if (runtime.provider.streamText) {
-        const stream = await runtime.provider.streamText(request);
-        for await (const delta of stream.textStream) {
-          if (signal?.aborted) return;
-          text += delta;
-          yield { type: "message.delta", text: delta };
-        }
-        usage = await stream.usage;
-      } else {
-        const result = await runtime.provider.generateText(request);
-        text = result.text;
-        usage = result.usage;
-        yield { type: "message.delta", text: result.text };
-      }
+      const result = await new ChatGenerationService(this.deps.chatTools).generate({
+        ownerId: input.ownerId,
+        runtime,
+        request,
+        contextWindow: model.contextWindow,
+        onTrace: async (item) => {
+          trace.push(item);
+          await this.deps.unitOfWork.run(async (r) => {
+            if (!(await r.conversations.lock(conversation.id))) return;
+            await r.snapshots.setTrace(snapshot.id, trace);
+            if (item.kind === "model")
+              await r.usage.insert({
+                id: this.deps.ids.next(),
+                userId: input.ownerId,
+                conversationId: conversation.id,
+                kind: "chat",
+                model: runtime.model,
+                inputTokens: item.inputTokens,
+                outputTokens: item.outputTokens,
+                latencyMs: item.latencyMs,
+                estimated: item.estimated,
+                createdAt: this.deps.clock.now(),
+              });
+          });
+        },
+      });
+      text = result.text;
+      deltas = result.deltas;
+      usage = result.usage;
+      sources = result.sources;
     } catch (error) {
-      if (signal?.aborted) return;
-      if (error instanceof LlmError) {
-        yield { type: "error", code: "llm_failed", message: "生成回复失败，请重试" };
-        return;
-      }
-      throw error;
-    }
-    if (signal?.aborted) return;
-    const content = text.trim();
-    if (content.length === 0) {
-      yield { type: "error", code: "llm_failed", message: "模型返回了空回复" };
-      return;
+      generationError = error;
     }
     const usageEvent: ChatStreamUsage = {
       inputTokens: usage?.inputTokens ?? 0,
       outputTokens: usage?.outputTokens ?? 0,
       latencyMs: usage?.latencyMs ?? 0,
     };
+    if (signal?.aborted) return;
+    if (generationError) {
+      if (generationError instanceof LlmError) {
+        yield { type: "error", code: "llm_failed", message: "生成回复失败，请重试" };
+        return;
+      }
+      if (generationError instanceof Error) throw generationError;
+      throw new Error("模型调用失败", { cause: generationError });
+    }
+    let parsed: ReturnType<typeof parseRoleReply>;
+    try {
+      parsed = parseRoleReply(text);
+    } catch {
+      yield { type: "error", code: "llm_failed", message: "角色回复格式无效，请重试" };
+      return;
+    }
+    const content = parsed.text;
+    if (content.length === 0 && !parsed.wait) {
+      yield { type: "error", code: "llm_failed", message: "模型返回了空回复" };
+      return;
+    }
     const createdAt = this.deps.clock.now();
     const assistantMessage: Message = {
       id: assistantMessageId,
@@ -286,24 +378,33 @@ export class ChatService {
       senderType: "character",
       senderId: conversation.characterId,
       content,
+      ...(sources.length ? { sources } : {}),
+      roleState: groundRoleState(parsed.state ?? inheritedRoleState([...history, currentMessage]), [
+        ...history,
+        currentMessage,
+      ]),
       promptSnapshotId: snapshot.id,
       createdAt,
     };
-    const usageRecord: UsageEvent = {
-      id: this.deps.ids.next(),
-      userId: input.ownerId,
-      conversationId: conversation.id,
-      kind: "chat",
-      model: runtime.model,
-      inputTokens: usageEvent.inputTokens,
-      outputTokens: usageEvent.outputTokens,
-      latencyMs: usageEvent.latencyMs,
-      createdAt,
-    };
-    await this.deps.unitOfWork.run(async (repositories) => {
+    const delivery = planChatDelivery(content, character.currentVersion.profile?.speech, channel);
+    const committed = await this.deps.unitOfWork.run(async (repositories) => {
+      const active = await repositories.conversations.lock(conversation.id);
+      if (!active) return false;
+      const turn = await repositories.chatTurns.find(conversation.id);
+      if (
+        active.activeLeafMessageId !==
+          (input.claim?.leafMessageId ?? conversation.activeLeafMessageId) ||
+        (input.claim &&
+          (turn?.revision !== input.claim.revision ||
+            turn.leaseUntil?.getTime() !== input.claim.leaseUntil?.getTime()))
+      )
+        return false;
+      if (parsed.wait) {
+        await repositories.messages.setRoleState(currentMessage.id, assistantMessage.roleState!);
+        return false;
+      }
       await repositories.messages.insert(assistantMessage);
       await repositories.conversations.setActiveLeaf(conversation.id, assistantMessage.id);
-      await repositories.usage.insert(usageRecord);
       const currentRelationship =
         (await repositories.relationships.find(input.ownerId, conversation.characterId)) ??
         createDefaultRelationship(input.ownerId, conversation.characterId, createdAt);
@@ -320,11 +421,74 @@ export class ChatService {
         },
         createdAt,
       });
+      if (input.claim?.telegramChatId) {
+        const outbound = buildTelegramReplyMessages(delivery, {
+          chatId: input.claim.telegramChatId,
+          now: createdAt,
+          ids: this.deps.ids,
+          conversationId: conversation.id,
+        });
+        for (const message of outbound) await repositories.telegramGateway.enqueueOutbound(message);
+        if (sources.length) {
+          const at = new Date(
+            Math.max(
+              createdAt.getTime(),
+              ...outbound.map((message) => message.nextAttemptAt.getTime()),
+            ) + 300,
+          );
+          await repositories.telegramGateway.enqueueOutbound({
+            id: this.deps.ids.next(),
+            conversationId: conversation.id,
+            chatId: input.claim.telegramChatId,
+            kind: "text",
+            text: sources
+              .slice(0, 3)
+              .map((source) => `${source.title}\n${source.url}`)
+              .join("\n"),
+            stickerFileId: null,
+            replyToMessageId: null,
+            status: "pending",
+            attempts: 0,
+            nextAttemptAt: at,
+            lastError: null,
+            createdAt: at,
+            sentAt: null,
+          });
+        }
+        let stickerAt = Math.max(
+          createdAt.getTime(),
+          ...outbound.map((message) => message.nextAttemptAt.getTime()),
+        );
+        for (const intent of extractStickerIntents(content).slice(0, 2)) {
+          stickerAt += 400;
+          await repositories.telegramGateway.enqueueOutbound({
+            id: this.deps.ids.next(),
+            conversationId: conversation.id,
+            chatId: input.claim.telegramChatId,
+            kind: "sticker",
+            text: intent,
+            stickerFileId: null,
+            replyToMessageId: null,
+            status: "pending",
+            attempts: 0,
+            nextAttemptAt: new Date(stickerAt),
+            lastError: null,
+            createdAt: new Date(stickerAt),
+            sentAt: null,
+          });
+        }
+      }
+      return true;
     });
+    if (!committed) return;
+    yield { type: "message.start", messageId: assistantMessageId, snapshotId: snapshot.id };
+    if (parsed.state || parsed.wait) yield { type: "message.delta", text: content };
+    else for (const delta of deltas) yield { type: "message.delta", text: delta };
     yield {
       type: "message.done",
       message: toMessageDto(assistantMessage),
       usage: usageEvent,
+      delivery,
     };
   }
 }

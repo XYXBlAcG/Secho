@@ -16,7 +16,7 @@ import {
   createSystemClock,
   getLocalTime,
 } from "@secho/core";
-import { createDatabase, createRepositories } from "@secho/db";
+import { createDatabase, createRepositories, createUnitOfWork } from "@secho/db";
 import type { DatabaseHandle } from "@secho/db";
 import { ChatPromptComposer, createEmbeddingProvider, createLlmSettingsRuntime } from "@secho/llm";
 import type { ZodType } from "zod";
@@ -249,6 +249,7 @@ async function seedScenario(
 
 function scopePairDiscovery(repositories: Repositories, ownerId: string): Repositories {
   const conversations: ConversationRepository = {
+    lock: (id) => repositories.conversations.lock(id),
     create: (input) => repositories.conversations.create(input),
     findById: (id) => repositories.conversations.findById(id),
     listByOwnerWithPreview: (owner) => repositories.conversations.listByOwnerWithPreview(owner),
@@ -641,6 +642,7 @@ async function main(): Promise<void> {
       clock,
     });
     const proactiveMessages = new ProactiveMessageService({
+      unitOfWork: createUnitOfWork(database.db),
       repositories,
       composer: new ChatPromptComposer(),
       attributeDefinitions: curatedAttributes,

@@ -18,12 +18,16 @@ export const generalAttributes: AttributeDefinition[] = [
       "嘴硬心软是她表达感情的主轴",
     ],
     conflicts: [
-      { target: "frank", kind: "soft", note: "直率会拆掉绕弯的余地，但关心本身不打折" },
-      { target: "sharp_tongue", kind: "soft", note: "毒舌会让嘴硬更容易伤人，需要她收着点" },
+      { target: "frank", kind: "soft", note: "关键立场可以直说，难以坦白的情境仍会嘴硬" },
+      {
+        target: "sharp_tongue",
+        kind: "soft",
+        note: "区分熟人间的挑衅玩笑与真正伤人的越界，分寸由情境决定",
+      },
     ],
     synergies: ["denial", "shy", "headpat_lover"],
     source: "secho-curated",
-    version: 1,
+    version: 2,
   },
   {
     id: "gentle",
@@ -99,12 +103,13 @@ export const generalAttributes: AttributeDefinition[] = [
     names: { zh: "毒舌", ja: "毒舌", en: "sharp-tongued" },
     description: "一眼看出问题，并用不留情的话点破。",
     fragments: {
-      behavior: "先指出最扎心的那处漏洞，说完再补一句能用的建议。",
+      behavior:
+        "抓住措辞、漏洞或自相矛盾之处，尖刻地反问、曲解或点破；可以停在锋利的一句，把接话空间留给对方。",
     },
     bands: [
       "熟人面前偶尔冒出尖刻的点评",
       "看到明显错误会忍不住说重话",
-      "点评时习惯先戳破再补建议",
+      "锋芒稳定，熟人间会把吐槽接成来回交锋",
       "几乎不留情面，却总能说到点上",
       "嘴利是她与人相处的主要锋芒",
     ],
@@ -114,7 +119,7 @@ export const generalAttributes: AttributeDefinition[] = [
     ],
     synergies: ["calm", "tsukkomi", "frank"],
     source: "secho-curated",
-    version: 1,
+    version: 2,
   },
   {
     id: "yandere",
@@ -335,11 +340,15 @@ export const generalAttributes: AttributeDefinition[] = [
       "反话是她保护真心的方法",
     ],
     conflicts: [
-      { target: "frank", kind: "hard", note: "反话与直球在同一句话里会互相拆台，只能二选一" },
+      {
+        target: "frank",
+        kind: "soft",
+        note: "重要立场可以直说，暴露脆弱时可能反着说；按情境选择，不在每句话里同时展示",
+      },
     ],
     synergies: ["tsundere", "shy", "yandere"],
     source: "secho-curated",
-    version: 1,
+    version: 2,
   },
   {
     id: "keigo",
@@ -541,25 +550,29 @@ export const generalAttributes: AttributeDefinition[] = [
     id: "frank",
     category: "speech",
     names: { zh: "直球表达", ja: "ストレート", en: "frank" },
-    description: "想什么说什么，不绕弯也不试探。",
+    description: "愿意直接表达关键立场和心意，同时保留选择时机与不说尽动机的自由。",
     fragments: {
-      behavior: "高兴就夸，不满就当场说明，事后不留隔夜账。",
-      speech: "句子短、结论先给，很少用反问和暗示。",
+      behavior: "愿意表达喜欢与不满，不靠猜谜传递关键立场；普通闲聊仍可试探、玩笑或暂时保留打算。",
+      speech: "语气明确，句长与修辞随角色；反问、暗示和留白都可以与坦诚并存。",
     },
     bands: [
       "在意的事会直接说出口",
-      "被问到时几乎不掩饰真实想法",
-      "日常里稳定地有话直说",
-      "几乎每句都是不加修饰的实话",
+      "重要问题上愿意讲清自己的立场",
+      "日常愿意坦诚，不用交代每一个念头",
+      "关键心意倾向直接表达，仍有普通人的措辞与留白",
       "直率是她与人相处的底色",
     ],
     conflicts: [
-      { target: "denial", kind: "hard", note: "直球与反话无法同时成立，需要明确选择表达方式" },
-      { target: "tsundere", kind: "soft", note: "直率会拆掉她绕弯的余地，但两人都不说谎" },
+      {
+        target: "denial",
+        kind: "soft",
+        note: "坦诚与掩饰可发生在不同情境，决定此刻愿意说多少，而非强制删去一方",
+      },
+      { target: "tsundere", kind: "soft", note: "重要心意可以坦白，害怕暴露时仍可嘴硬" },
     ],
     synergies: ["earnest", "sharp_tongue", "dialect"],
     source: "secho-curated",
-    version: 1,
+    version: 2,
   },
   {
     id: "tsukkomi",

@@ -1,3 +1,4 @@
+import { llmMessageText } from "@secho/contracts";
 import { describe, expect, it } from "vitest";
 import { curatedAttributes } from "@secho/attributes";
 import type { LlmProvider, LlmRequest, LlmTextResult, LlmUsage } from "@secho/contracts";
@@ -156,19 +157,19 @@ function memoryCandidate(content: string) {
 }
 
 function requestWindowIds(request: LlmRequest | undefined): string[] {
-  const content = request?.messages[0]?.content ?? "";
+  const content = request?.messages[0] ? llmMessageText(request.messages[0]) : "";
   const match = content.match(/窗口消息 ID：(.+)$/);
   return match?.[1]?.split(", ") ?? [];
 }
 
 function requestContext(request: LlmRequest | undefined): string {
-  const content = request?.messages[0]?.content ?? "";
+  const content = request?.messages[0] ? llmMessageText(request.messages[0]) : "";
   const markerIndex = content.indexOf("待抽取窗口：");
   return markerIndex < 0 ? "" : content.slice(0, markerIndex);
 }
 
 function requestWindow(request: LlmRequest | undefined): string {
-  const content = request?.messages[0]?.content ?? "";
+  const content = request?.messages[0] ? llmMessageText(request.messages[0]) : "";
   const markerIndex = content.indexOf("待抽取窗口：");
   return markerIndex < 0 ? "" : content.slice(markerIndex);
 }

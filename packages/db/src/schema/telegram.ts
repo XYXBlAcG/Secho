@@ -1,4 +1,13 @@
-import { bigint, index, pgTable, smallint, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  bigserial,
+  bigint,
+  index,
+  pgTable,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { users } from "./auth.ts";
 import { conversations } from "./conversations.ts";
 
@@ -61,9 +70,13 @@ export const telegramGatewayState = pgTable("telegram_gateway_state", {
 export const telegramOutboundMessages = pgTable(
   "telegram_outbound_messages",
   {
+    queueSequence: bigserial("queue_sequence", { mode: "number" }).notNull(),
     id: uuid("id").primaryKey(),
     chatId: bigint("chat_id", { mode: "number" }).notNull(),
-    kind: text("kind", { enum: ["text", "sticker"] })
+    conversationId: uuid("conversation_id").references(() => conversations.id, {
+      onDelete: "cascade",
+    }),
+    kind: text("kind", { enum: ["text", "sticker", "typing"] })
       .default("text")
       .notNull(),
     text: text("text").notNull(),
@@ -84,16 +97,7 @@ export const telegramOutboundMessages = pgTable(
       table.nextAttemptAt,
       table.createdAt,
     ),
-    index("idx_telegram_outbound_chat").on(table.chatId, table.createdAt),
+    index("idx_telegram_outbound_conversation").on(table.conversationId),
+    index("idx_telegram_outbound_chat").on(table.chatId, table.queueSequence),
   ],
 );
-
-export const conversationTurns = pgTable("conversation_turns", {
-  conversationId: uuid("conversation_id")
-    .primaryKey()
-    .references(() => conversations.id, { onDelete: "cascade" }),
-  token: text("token").notNull(),
-  holder: text("holder").notNull(),
-  acquiredAt: timestamp("acquired_at", { withTimezone: true }).notNull(),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-});

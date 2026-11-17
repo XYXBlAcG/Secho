@@ -116,3 +116,37 @@ describe("createLlmProvider", () => {
     expect(provider).toBeInstanceOf(OpenAICompatibleProvider);
   });
 });
+
+describe("provider transport injection", () => {
+  it("uses the supplied transport with the real OpenCode headers and request model", async () => {
+    const transport = vi.fn(async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (typeof init?.body !== "string") throw new Error("缺少JSON请求体");
+      expect(JSON.parse(init.body)).toMatchObject({
+        model: "deepseek-v4.1-flash",
+        max_tokens: 300,
+      });
+      expect(new Headers(init?.headers).get("x-opencode-session")).toMatch(/^ses_secho_/);
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "你好。" } }],
+          usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
+        }),
+      );
+    });
+    const provider = createLlmProvider(
+      createConfig({ provider: "opencode-go", apiKey: "test", model: "deepseek-v4.1-flash" }),
+      "eval",
+      transport,
+    );
+    expect(
+      (
+        await provider.generateText({
+          model: "deepseek-v4.1-flash",
+          messages: [{ role: "user", content: "你好" }],
+          maxOutputTokens: 300,
+        })
+      ).usage.totalTokens,
+    ).toBe(5);
+    expect(transport).toHaveBeenCalledOnce();
+  });
+});

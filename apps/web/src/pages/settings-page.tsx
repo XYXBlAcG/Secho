@@ -1,3 +1,4 @@
+import { SearchSettingsSection } from "../components/search-settings-section.tsx";
 import { Link, Navigate } from "react-router";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LlmSettingsForm } from "../components/llm-settings-form.tsx";
@@ -49,6 +50,7 @@ export function SettingsPage() {
               <h2 className="px-1 text-sm font-medium text-ink">模型</h2>
               <LlmSettingsForm settings={settings.data} />
             </section>
+            <SearchSettingsSection />
             <TelegramSettingsSection />
           </div>
         )}

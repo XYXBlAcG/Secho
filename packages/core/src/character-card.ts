@@ -1,3 +1,4 @@
+import { renderCharacterDialogue } from "./character-dialogue.ts";
 import { inflateSync } from "node:zlib";
 import { characterProfileSchema } from "@secho/contracts";
 import type {
@@ -237,6 +238,7 @@ function isEmptyProfile(profile: CharacterProfile): boolean {
     ...profile.quirks,
     ...profile.exampleDialogues.flatMap((dialogue) => [dialogue.user, dialogue.assistant]),
   ];
+  if (profile.speech !== undefined) return false;
   return texts.every((text) => (text ?? "").length === 0);
 }
 
@@ -295,6 +297,7 @@ export function parseCharacterCard(card: unknown): ParsedCharacterCard {
   const lore = parseLoreEntries(data.character_book);
   warnings.push(...lore.warnings);
   const profile = parseProfile(data, warnings);
+  if (profile?.exampleDialogues.length) core.exampleDialogue = "";
   const sourceCard: Record<string, unknown> =
     spec === "v1" ? { original: card } : { original: card, data };
   return {
@@ -481,7 +484,7 @@ function buildCharacterCardData(
     personality: core.personality,
     scenario: core.scenario,
     first_mes: core.firstMessage,
-    mes_example: core.exampleDialogue,
+    mes_example: renderCharacterDialogue(core, profile, nickname ?? name),
     tags: Array.isArray(original.tags) ? original.tags : [],
     extensions: buildExtensions(original, profile),
   };

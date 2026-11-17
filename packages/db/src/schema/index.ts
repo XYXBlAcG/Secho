@@ -1,3 +1,4 @@
+import * as capabilitySchema from "./chat-capabilities.ts";
 import * as authSchema from "./auth.ts";
 import * as characterSchema from "./characters.ts";
 import * as conversationSchema from "./conversations.ts";
@@ -18,7 +19,10 @@ export * from "./profile-reviews.ts";
 export * from "./relationships.ts";
 export * from "./telegram.ts";
 
+export * from "./chat-capabilities.ts";
+
 export const schema = {
+  ...capabilitySchema,
   ...authSchema,
   ...characterSchema,
   ...conversationSchema,

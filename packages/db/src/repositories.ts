@@ -1,3 +1,7 @@
+import {
+  PostgresAttachmentRepository,
+  PostgresSearchSettingsRepository,
+} from "./chat-capability-repository.ts";
 import type {
   CharacterRecord,
   CharacterRepository,
@@ -23,6 +27,7 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
 import { PostgresUserCharacterAddressRepository } from "./address-repository.ts";
 import { PostgresLlmProviderConfigRepository } from "./llm-provider-config-repository.ts";
+import { PostgresChatTurnRepository } from "./chat-turn-repository.ts";
 import { PostgresLoreEntryRepository } from "./lore-repository.ts";
 import { PostgresProfileReviewRepository } from "./profile-review-repository.ts";
 import { PostgresMemoryRepository } from "./memory-repository.ts";
@@ -43,9 +48,11 @@ import {
   characters,
   loreEntries,
   conversations,
+  chatTurns,
   messages,
   promptSnapshots,
   usageEvents,
+  outbox,
 } from "./schema/index.ts";
 
 type CharacterRow = typeof characters.$inferSelect;
@@ -62,6 +69,9 @@ type MessageColumns = Pick<
   | "senderType"
   | "senderId"
   | "content"
+  | "inputKey"
+  | "roleState"
+  | "sources"
   | "promptSnapshotId"
   | "proactiveTriggerId"
   | "createdAt"
@@ -168,6 +178,9 @@ function toMessage(row: MessageColumns): Message {
     senderType: row.senderType,
     senderId: row.senderId,
     content: row.content,
+    inputKey: row.inputKey,
+    roleState: row.roleState,
+    ...(row.sources.length ? { sources: row.sources } : {}),
     promptSnapshotId: row.promptSnapshotId,
     proactiveTriggerId: row.proactiveTriggerId,
     createdAt: row.createdAt,
@@ -179,6 +192,7 @@ function toPromptSnapshot(row: PromptSnapshotRow): PromptSnapshot {
     id: row.id,
     conversationId: row.conversationId,
     messageId: row.messageId,
+    ...(row.trace.length ? { trace: row.trace } : {}),
     model: row.model,
     templateVersion: row.templateVersion,
     plan: row.plan,
@@ -195,6 +209,32 @@ class PostgresCharacterRepository implements CharacterRepository {
 
   constructor(db: DbExecutor) {
     this.db = db;
+  }
+
+  async deleteOwned(ownerId: string, characterId: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const owned = await tx
+        .select({ id: characters.id })
+        .from(characters)
+        .where(and(eq(characters.id, characterId), eq(characters.ownerId, ownerId)));
+      if (!owned.length) return false;
+      await tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.characterId, characterId))
+        .orderBy(asc(conversations.id))
+        .for("update");
+      await tx
+        .delete(outbox)
+        .where(
+          sql`${outbox.payload}->>'characterId' = ${characterId} or ${outbox.conversationId} in (select id from conversations where character_id = ${characterId})`,
+        );
+      const deleted = await tx
+        .delete(characters)
+        .where(and(eq(characters.id, characterId), eq(characters.ownerId, ownerId)))
+        .returning({ id: characters.id });
+      return deleted.length > 0;
+    });
   }
 
   async createWithVersion(input: CreateCharacterRecord): Promise<CharacterRecord> {
@@ -355,6 +395,15 @@ class PostgresConversationRepository implements ConversationRepository {
     this.db = db;
   }
 
+  async lock(id: string): Promise<Conversation | null> {
+    const [row] = await this.db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, id))
+      .for("update");
+    return row ? toConversation(row) : null;
+  }
+
   async create(input: CreateConversationRecord): Promise<Conversation> {
     await this.db.insert(conversations).values({
       id: input.id,
@@ -462,10 +511,21 @@ class PostgresConversationRepository implements ConversationRepository {
   }
 
   async setActiveLeaf(conversationId: string, messageId: string): Promise<void> {
-    await this.db
-      .update(conversations)
-      .set({ activeLeafMessageId: messageId, updatedAt: sql`now()` })
-      .where(eq(conversations.id, conversationId));
+    await this.db.transaction(async (tx) => {
+      await tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.id, conversationId))
+        .for("update");
+      await tx
+        .update(conversations)
+        .set({ activeLeafMessageId: messageId, updatedAt: sql`now()` })
+        .where(eq(conversations.id, conversationId));
+      await tx
+        .update(chatTurns)
+        .set({ status: "idle", revision: sql`${chatTurns.revision} + 1`, leaseUntil: null })
+        .where(eq(chatTurns.conversationId, conversationId));
+    });
   }
 
   async setMemoryCursor(conversationId: string, messageId: string | null): Promise<void> {
@@ -483,6 +543,15 @@ class PostgresMessageRepository implements MessageRepository {
     this.db = db;
   }
 
+  async findByInputKey(inputKey: string): Promise<Message | null> {
+    const [row] = await this.db.select().from(messages).where(eq(messages.inputKey, inputKey));
+    return row ? (await this.withAttachments([toMessage(row)]))[0]! : null;
+  }
+
+  async setRoleState(messageId: string, state: NonNullable<Message["roleState"]>): Promise<void> {
+    await this.db.update(messages).set({ roleState: state }).where(eq(messages.id, messageId));
+  }
+
   async insert(message: Message): Promise<void> {
     await this.db.insert(messages).values({
       id: message.id,
@@ -491,6 +560,9 @@ class PostgresMessageRepository implements MessageRepository {
       senderType: message.senderType,
       senderId: message.senderId,
       content: message.content,
+      inputKey: message.inputKey ?? null,
+      roleState: message.roleState ?? null,
+      sources: message.sources ?? [],
       promptSnapshotId: message.promptSnapshotId,
       proactiveTriggerId: message.proactiveTriggerId ?? null,
       createdAt: message.createdAt,
@@ -500,7 +572,7 @@ class PostgresMessageRepository implements MessageRepository {
   async findById(id: string): Promise<Message | null> {
     const rows = await this.db.select().from(messages).where(eq(messages.id, id)).limit(1);
     const row = rows[0];
-    return row ? toMessage(row) : null;
+    return row ? (await this.withAttachments([toMessage(row)]))[0]! : null;
   }
 
   async listSiblings(conversationId: string, parentId: string | null): Promise<Message[]> {
@@ -513,27 +585,37 @@ class PostgresMessageRepository implements MessageRepository {
       .from(messages)
       .where(conditions)
       .orderBy(asc(messages.createdAt), asc(messages.id));
-    return rows.map(toMessage);
+    return this.withAttachments(rows.map(toMessage));
   }
 
   async listPathTo(messageId: string | null): Promise<Message[]> {
     if (messageId === null) return [];
     const result = await this.db.execute<MessagePathRow>(sql`
       with recursive ancestors as (
-        select id, conversation_id, parent_id, sender_type, sender_id, content, prompt_snapshot_id, proactive_trigger_id, created_at
+        select id, conversation_id, parent_id, sender_type, sender_id, content, prompt_snapshot_id, proactive_trigger_id, input_key, role_state, sources, created_at, 0 as depth
         from messages
         where id = ${messageId}
         union all
-        select m.id, m.conversation_id, m.parent_id, m.sender_type, m.sender_id, m.content, m.prompt_snapshot_id, m.proactive_trigger_id, m.created_at
+        select m.id, m.conversation_id, m.parent_id, m.sender_type, m.sender_id, m.content, m.prompt_snapshot_id, m.proactive_trigger_id, m.input_key, m.role_state, m.sources, m.created_at, a.depth + 1
         from messages m
         join ancestors a on m.id = a.parent_id
       )
-      select id, conversation_id as "conversationId", parent_id as "parentId", sender_type as "senderType", sender_id as "senderId", content, prompt_snapshot_id as "promptSnapshotId", proactive_trigger_id as "proactiveTriggerId", round(extract(epoch from created_at) * 1000)::double precision as "createdAtMs"
+      select id, conversation_id as "conversationId", parent_id as "parentId", sender_type as "senderType", sender_id as "senderId", content, prompt_snapshot_id as "promptSnapshotId", proactive_trigger_id as "proactiveTriggerId", input_key as "inputKey", role_state as "roleState", sources, round(extract(epoch from created_at) * 1000)::double precision as "createdAtMs"
       from ancestors
-      order by created_at asc
+      order by depth desc
     `);
-    return result.rows.map(({ createdAtMs, ...row }) =>
-      toMessage({ ...row, createdAt: new Date(createdAtMs) }),
+    return this.withAttachments(
+      result.rows.map(({ createdAtMs, ...row }) =>
+        toMessage({ ...row, createdAt: new Date(createdAtMs) }),
+      ),
+    );
+  }
+  private async withAttachments(rows: Message[]): Promise<Message[]> {
+    const infos = await new PostgresAttachmentRepository(this.db).infosByMessages(
+      rows.map((row) => row.id),
+    );
+    return rows.map((row) =>
+      infos.has(row.id) ? { ...row, attachments: infos.get(row.id)! } : row,
     );
   }
 }
@@ -545,6 +627,10 @@ class PostgresPromptSnapshotRepository implements PromptSnapshotRepository {
     this.db = db;
   }
 
+  async setTrace(id: string, trace: NonNullable<PromptSnapshot["trace"]>): Promise<void> {
+    await this.db.update(promptSnapshots).set({ trace }).where(eq(promptSnapshots.id, id));
+  }
+
   async insert(snapshot: PromptSnapshot): Promise<void> {
     await this.db.insert(promptSnapshots).values({
       id: snapshot.id,
@@ -552,6 +638,7 @@ class PostgresPromptSnapshotRepository implements PromptSnapshotRepository {
       messageId: snapshot.messageId,
       model: snapshot.model,
       templateVersion: snapshot.templateVersion,
+      trace: snapshot.trace ?? [],
       plan: snapshot.plan,
       attributePlan: snapshot.attributePlan,
       memoryIds: snapshot.memoryIds,
@@ -587,6 +674,7 @@ class PostgresUsageRepository implements UsageRepository {
       kind: event.kind,
       model: event.model,
       inputTokens: event.inputTokens,
+      estimated: event.estimated ?? false,
       outputTokens: event.outputTokens,
       latencyMs: event.latencyMs,
       createdAt: event.createdAt,
@@ -597,6 +685,9 @@ class PostgresUsageRepository implements UsageRepository {
 export function createRepositories(executor: DbExecutor): Repositories {
   const llmProviderConfigs = new PostgresLlmProviderConfigRepository(executor);
   return {
+    chatTurns: new PostgresChatTurnRepository(executor),
+    attachments: new PostgresAttachmentRepository(executor),
+    searchSettings: new PostgresSearchSettingsRepository(executor),
     characters: new PostgresCharacterRepository(executor),
     conversations: new PostgresConversationRepository(executor),
     messages: new PostgresMessageRepository(executor),

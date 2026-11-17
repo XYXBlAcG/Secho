@@ -1,5 +1,11 @@
+import { buildModelContext, estimateImageContextTokens } from "./model-context.ts";
 import type { AttributeDefinition, LlmMessage } from "@secho/contracts";
-import { estimateTokens, splitChatReply } from "@secho/contracts";
+import {
+  estimateTokens,
+  splitChatReply,
+  planChatDelivery,
+  type ChatDelivery,
+} from "@secho/contracts";
 import type { CharacterRecord, Conversation, Message, ProactiveTrigger } from "./entities.ts";
 import { ChatServiceError } from "./errors.ts";
 import type {
@@ -11,6 +17,7 @@ import type {
   PromptComposer,
   Repositories,
   TraitAdaptationProjector,
+  UnitOfWork,
 } from "./ports.ts";
 import { relationshipFit } from "./relationship-state.ts";
 
@@ -22,6 +29,7 @@ const PROACTIVE_CHANNEL = "web";
 const PROACTIVE_MESSAGE_ID = "proactive-prompt";
 
 export interface ProactiveMessageServiceDependencies {
+  unitOfWork: UnitOfWork;
   repositories: Repositories;
   composer: PromptComposer;
   attributeDefinitions: AttributeDefinition[];
@@ -41,6 +49,7 @@ export interface GenerateProactiveMessageInput {
 }
 
 export interface GeneratedProactiveMessage {
+  delivery?: ChatDelivery[];
   messageId: string;
   text: string;
 }
@@ -101,6 +110,7 @@ export class ProactiveMessageService {
     };
     const compiled = this.deps.composer.compose({
       character,
+      currentTime: this.deps.clock.now(),
       attributeDefinitions: this.deps.attributeDefinitions,
       loreEntries,
       userAddress: address?.address ?? null,
@@ -110,11 +120,18 @@ export class ProactiveMessageService {
       history,
       currentMessage: syntheticMessage,
       channel: PROACTIVE_CHANNEL,
-      model: this.deps.model.model,
-      contextWindow: this.deps.model.contextWindow - estimateTokens(PROACTIVE_PROMPT_CONTENT),
+      model: runtime.model,
+      contextWindow:
+        this.deps.model.contextWindow -
+        estimateTokens(PROACTIVE_PROMPT_CONTENT) -
+        estimateImageContextTokens(history),
       reservedOutput: this.deps.model.reservedOutput,
     });
-    const messages: LlmMessage[] = [{ role: "user", content: PROACTIVE_PROMPT_CONTENT }];
+    const messages: LlmMessage[] = await buildModelContext(
+      compiled.contextMessages,
+      this.deps.repositories.attachments,
+      input.ownerId,
+    );
     const result = await runtime.provider.generateText({
       model: runtime.model,
       system: [compiled.system, this.buildProactiveInstruction(input.trigger)].join("\n\n"),
@@ -135,9 +152,24 @@ export class ProactiveMessageService {
       proactiveTriggerId: input.trigger.id,
       createdAt: this.deps.clock.now(),
     };
-    await this.deps.repositories.messages.insert(message);
-    await this.deps.repositories.conversations.setActiveLeaf(conversation.id, message.id);
-    return { messageId: message.id, text };
+    await this.deps.unitOfWork.run(async (r) => {
+      const active = await r.conversations.lock(conversation.id);
+      const turn = await r.chatTurns.find(conversation.id);
+      if (
+        !active ||
+        active.activeLeafMessageId !== conversation.activeLeafMessageId ||
+        turn?.status === "pending" ||
+        turn?.status === "generating"
+      )
+        throw new ChatServiceError("conversation_busy", "会话已有新消息");
+      await r.messages.insert(message);
+      await r.conversations.setActiveLeaf(conversation.id, message.id);
+    });
+    return {
+      messageId: message.id,
+      text,
+      delivery: planChatDelivery(text, character.currentVersion.profile?.speech, "telegram"),
+    };
   }
 
   private async requireConversation(

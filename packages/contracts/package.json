@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "companion-core": "file:../../vendor/companion-core-0.2.0.tgz",
+    "companion-core": "file:../../vendor/companion-core-0.3.0.tgz",
     "zod": "4.6.7"
   }
 }

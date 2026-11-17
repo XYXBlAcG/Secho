@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { speechProfileSchema } from "./speech.ts";
 import {
   attributeDefinitionsSchema,
   attributePlanSchema,
@@ -7,11 +8,12 @@ import {
 
 export const characterVisibilitySchema = z.enum(["private", "public"]);
 
-const CHARACTER_PROFILE_TOTAL_CHARS = 30_000;
+export const CHARACTER_PROFILE_TOTAL_CHARS = 30_000;
 
 const characterProfileContentSchema = z.object({
   longDescription: z.string().trim().max(20_000).optional(),
   speechStyle: z.string().trim().max(4_000).optional(),
+  speech: speechProfileSchema.optional(),
   relationships: z.string().trim().max(4_000).optional(),
   worldSetting: z.string().trim().max(6_000).optional(),
   greetingVariants: z.array(z.string().trim().max(2_000)).max(5).default([]),
@@ -30,13 +32,14 @@ const characterProfileContentSchema = z.object({
 
 type CharacterProfileContent = z.output<typeof characterProfileContentSchema>;
 
-function countProfileChars(profile: CharacterProfileContent): number {
+export function countCharacterProfileChars(profile: CharacterProfileContent): number {
   let total = 0;
   const add = (value: unknown): void => {
     if (typeof value === "string") total += value.length;
   };
   add(profile.longDescription);
   add(profile.speechStyle);
+  for (const filler of profile.speech?.fillers ?? []) add(filler);
   add(profile.relationships);
   add(profile.worldSetting);
   for (const pack of profile.stickerPacks) add(pack);
@@ -51,7 +54,7 @@ function countProfileChars(profile: CharacterProfileContent): number {
 }
 
 export const characterProfileSchema = characterProfileContentSchema.refine(
-  (profile) => countProfileChars(profile) <= CHARACTER_PROFILE_TOTAL_CHARS,
+  (profile) => countCharacterProfileChars(profile) <= CHARACTER_PROFILE_TOTAL_CHARS,
   { message: `深度资料合计不能超过 ${CHARACTER_PROFILE_TOTAL_CHARS} 字符` },
 );
 export type CharacterProfile = z.infer<typeof characterProfileSchema>;

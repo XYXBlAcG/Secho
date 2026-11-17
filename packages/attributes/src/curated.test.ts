@@ -65,7 +65,7 @@ describe("curated attributes", () => {
     );
   });
 
-  it("never selects both sides of a hard conflict", () => {
+  it("allows frankness and denial as contextual tension", () => {
     const plan = compilePersona({
       weights: {
         denial: { weight: 90, locked: false },
@@ -75,8 +75,8 @@ describe("curated attributes", () => {
     });
     const selected = plan.selections.map((selection) => selection.attributeId);
     expect(selected).toContain("denial");
-    expect(selected).not.toContain("frank");
-    expect(plan.conflicts.some((conflict) => conflict.kind === "hard")).toBe(true);
+    expect(selected).toContain("frank");
+    expect(plan.conflicts.some((conflict) => conflict.kind === "soft")).toBe(true);
   });
 
   it("links every refined attribute to an existing same-category parent without cycles", () => {

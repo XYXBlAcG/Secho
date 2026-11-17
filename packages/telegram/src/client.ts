@@ -1,3 +1,4 @@
+import type { ReadableStream } from "node:stream/web";
 import { ProxyAgent } from "undici";
 
 const DEFAULT_BASE_URL = "https://api.telegram.org";
@@ -28,6 +29,15 @@ export interface TelegramMessage {
   chat: TelegramChat;
   from?: TelegramUser;
   text?: string;
+  caption?: string;
+  media_group_id?: string;
+  photo?: Array<{
+    file_id: string;
+    file_unique_id: string;
+    width: number;
+    height: number;
+    file_size?: number;
+  }>;
   reply_to_message?: { message_id: number };
 }
 
@@ -93,6 +103,7 @@ interface TelegramRequestOptions {
 
 export interface TelegramClient {
   getMe(): Promise<TelegramUser>;
+  downloadPhoto(fileId: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array>;
   getUpdates(input?: GetUpdatesInput): Promise<TelegramUpdate[]>;
   sendMessage(input: SendMessageInput): Promise<TelegramMessage>;
   getStickerSet(name: string): Promise<TelegramStickerSet>;
@@ -221,6 +232,49 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
 
   return {
     getMe: () => request<TelegramUser>("getMe"),
+    async downloadPhoto(fileId, maxBytes, signal) {
+      const file = await request<{ file_path?: string; file_size?: number }>("getFile", {
+        payload: { file_id: fileId },
+        ...(signal ? { signal } : {}),
+      });
+      if (
+        !file.file_path ||
+        !/^[a-zA-Z0-9_./-]+$/.test(file.file_path) ||
+        file.file_path.split("/").includes("..")
+      )
+        throw new TelegramApiError(0, "图片路径无效");
+      if ((file.file_size ?? 0) > maxBytes) throw new TelegramApiError(0, "图片超过大小限制");
+      const combined = signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs);
+      try {
+        const response = await fetchImpl(`${baseUrl}/file/bot${token}/${file.file_path}`, {
+          signal: combined,
+          redirect: "error",
+        });
+        if (!response.ok || !response.body)
+          throw new TelegramApiError(response.status, "图片下载失败");
+        const chunks: Uint8Array[] = [];
+        let length = 0;
+        const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            length += value.byteLength;
+            if (length > maxBytes) throw new TelegramApiError(0, "图片超过大小限制");
+            chunks.push(value);
+          }
+        } finally {
+          await reader.cancel().catch(() => {});
+          reader.releaseLock();
+        }
+        return new Uint8Array(Buffer.concat(chunks));
+      } catch (error) {
+        if (error instanceof TelegramApiError) throw error;
+        throw new TelegramApiError(0, combined.aborted ? "图片下载已取消或超时" : "图片下载失败");
+      }
+    },
     async getUpdates(input = {}) {
       return request<TelegramUpdate[]>("getUpdates", {
         payload: {

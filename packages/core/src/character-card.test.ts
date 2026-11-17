@@ -515,3 +515,21 @@ describe("characterCardTemplate", () => {
     expect(parsed.core.description.length).toBeGreaterThan(0);
   });
 });
+
+describe("dialogue example export", () => {
+  it.each(["v2", "v3"] as const)("exports the structured source to %s mes_example", (format) => {
+    const version = { ...character.currentVersion, profile: PROFILE };
+    const exported = exportCharacterCard({ character, version, format });
+    expect(exported.data.mes_example).toBe("用户：今天有点累。\n小满：那就坐一会儿吧，水在那边。");
+    const parsed = parseCharacterCard(exported);
+    expect(parsed.profile?.exampleDialogues).toEqual(PROFILE.exampleDialogues);
+    expect(parsed.core.exampleDialogue).toBe("");
+  });
+
+  it("falls back to core examples when the profile has no examples", () => {
+    const version = { ...character.currentVersion, profile: { ...PROFILE, exampleDialogues: [] } };
+    expect(exportCharacterCard({ character, version, format: "v3" }).data.mes_example).toBe(
+      core.exampleDialogue,
+    );
+  });
+});

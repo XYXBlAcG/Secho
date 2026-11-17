@@ -2,6 +2,8 @@ import type { AppConfig } from "@secho/config";
 import type { AttributeCatalogDto, LlmProvider } from "@secho/contracts";
 import type { LlmSettingsService, PromptComposer, Repositories, UnitOfWork } from "@secho/core";
 import {
+  AttachmentService,
+  SearchToolService,
   CharacterService,
   ChatService,
   ConversationService,
@@ -26,14 +28,10 @@ import {
   curatedAttributes,
   validateAttributeDefinitions,
 } from "@secho/attributes";
-import {
-  PostgresConversationTurnLock,
-  createDatabase,
-  createRepositories,
-  createUnitOfWork,
-} from "@secho/db";
+import { createDatabase, createRepositories, createUnitOfWork } from "@secho/db";
 import type { DatabaseHandle } from "@secho/db";
 import {
+  ExaSearchProvider,
   ChatPromptComposer,
   createEmbeddingProvider,
   createLlmProvider,
@@ -41,6 +39,7 @@ import {
   createLlmSettingsRuntime,
 } from "@secho/llm";
 import { createMemoryRetriever } from "@secho/memory";
+import { SharpImageProcessor } from "./image-processor.ts";
 import { createAuth } from "./auth.ts";
 import type { Auth } from "./auth.ts";
 
@@ -56,6 +55,8 @@ export interface AppContext {
     characters: CharacterService;
     conversations: ConversationService;
     chat: ChatService;
+    attachments: AttachmentService;
+    search: SearchToolService;
     preview: PersonaPreviewService;
     personaEdit: PersonaEditService;
     llmSettings: LlmSettingsService;
@@ -145,7 +146,6 @@ export function createAppContext(config: AppConfig): AppContext {
     clock,
   });
   const composer = new ChatPromptComposer();
-  const turnLock = new PostgresConversationTurnLock(database.db);
   const memoryRetriever = createMemoryRetriever({
     repository: repositories.memory,
     embeddingProvider,
@@ -163,7 +163,21 @@ export function createAppContext(config: AppConfig): AppContext {
     maxOutputTokens: config.llm.maxOutputTokens,
     temperature: config.llm.temperature,
   };
+  const search = new SearchToolService({
+    settings: repositories.searchSettings,
+    cipher,
+    clock,
+    provider: new ExaSearchProvider(),
+  });
+  const attachments = new AttachmentService({
+    repositories,
+    unitOfWork,
+    processor: new SharpImageProcessor(),
+    ids,
+    clock,
+  });
   const chat = new ChatService({
+    chatTools: search,
     repositories,
     unitOfWork,
     ids,
@@ -173,7 +187,6 @@ export function createAppContext(config: AppConfig): AppContext {
     model,
     attributeDefinitions: curatedAttributes,
     memoryRetriever,
-    turnLock,
     traitAdaptations,
   });
   const preview = new PersonaPreviewService({
@@ -210,6 +223,8 @@ export function createAppContext(config: AppConfig): AppContext {
         clock,
       }),
       chat,
+      attachments,
+      search,
       preview,
       personaEdit,
       llmSettings,

@@ -10,6 +10,7 @@ export default tseslint.config(
       "**/coverage/**",
       "**/drizzle/meta/**",
       ".tmp/**",
+      "docs/eval/**",
       "**/*.d.ts",
     ],
   },

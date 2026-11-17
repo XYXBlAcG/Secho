@@ -315,3 +315,30 @@ describe("createTelegramClient", () => {
     ).toThrow(/http\/https/);
   });
 });
+
+describe("Telegram photo download", () => {
+  it("uses getFile and downloads binary data through the configured transport", async () => {
+    const bytes = new Uint8Array([137, 80, 78, 71]);
+    const { fetchImpl, calls } = createFetchSpy((call) =>
+      call.url.endsWith("getFile")
+        ? jsonResponse({
+            ok: true,
+            result: { file_id: "photo", file_path: "photos/one.jpg", file_size: 4 },
+          })
+        : new Response(bytes),
+    );
+    const client = createTelegramClient({ token: TOKEN, fetch: fetchImpl });
+    expect(await client.downloadPhoto("photo", 100)).toEqual(bytes);
+    expect(bodyOf(calls[0]!)).toEqual({ file_id: "photo" });
+    expect(calls[1]?.url).toBe(`https://api.telegram.org/file/bot${TOKEN}/photos/one.jpg`);
+  });
+  it("rejects oversized streaming files and hides bot credentials on failure", async () => {
+    const { fetchImpl } = createFetchSpy((call) =>
+      call.url.endsWith("getFile")
+        ? jsonResponse({ ok: true, result: { file_path: "photos/a.jpg" } })
+        : new Response(new Uint8Array(20)),
+    );
+    const client = createTelegramClient({ token: TOKEN, fetch: fetchImpl });
+    await expect(client.downloadPhoto("photo", 10)).rejects.toThrow("图片超过大小限制");
+  });
+});

@@ -1,3 +1,5 @@
+export * from "./speech.ts";
+export * from "./chat-delivery.ts";
 export * from "./attributes.ts";
 export * from "./character-card.ts";
 export * from "./characters.ts";
@@ -16,8 +18,20 @@ export * from "./prompt.ts";
 export * from "./relationship.ts";
 export * from "./telegram.ts";
 
-export { LlmError, PromptBudgetError, compilePrompt, estimateTokens } from "companion-core";
+export {
+  OpenAICompatibleProvider,
+  LlmError,
+  PromptBudgetError,
+  compilePrompt,
+  estimateTokens,
+  llmMessageText,
+  estimateLlmInputTokens,
+  LLM_IMAGE_INPUT_TOKENS,
+} from "companion-core";
 export type {
+  LlmTool,
+  LlmToolCall,
+  LlmContentPart,
   LlmErrorCode,
   LlmMessage,
   LlmObjectResult,
@@ -30,3 +44,5 @@ export type {
   PromptPlan,
   PromptSection,
 } from "companion-core";
+export * from "./role-state.ts";
+export * from "./chat-capabilities.ts";

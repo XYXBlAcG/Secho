@@ -1,14 +1,28 @@
+import {
+  IMAGE_MAX_BYTES,
+  IMAGE_MAX_COUNT,
+  imageMediaTypeSchema,
+  type ImageAttachmentDto,
+} from "@secho/contracts";
+import { uploadChatImage } from "../lib/api.ts";
 import type { ChatStreamEvent, MessageDto, ProactiveFeedbackRating } from "@secho/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
-import { ApiError, regenerate, sendMessage, type StreamHandlers } from "../lib/api.ts";
+import {
+  ApiError,
+  regenerate,
+  sendMessage,
+  retryChatTurn,
+  type StreamHandlers,
+} from "../lib/api.ts";
 import { isUnauthorizedError } from "../lib/api-error.ts";
 import { authClient } from "../lib/auth-client.ts";
 import { adjacentBranchId, type BranchDirection } from "../lib/branches.ts";
 import { appendAssistantDelta, displayAssistantText } from "../lib/native.ts";
 import {
   queryKeys,
+  useChatTurn,
   useConversationOverview,
   useMessageBranches,
   useMessages,
@@ -34,7 +48,7 @@ const EMPTY_MESSAGES: MessageDto[] = [];
 export function ChatRoute() {
   const { conversationId } = useParams();
   if (!conversationId) return <Navigate to="/" replace />;
-  return <ChatPage conversationId={conversationId} />;
+  return <ChatPage key={conversationId} conversationId={conversationId} />;
 }
 
 export function ChatPage({ conversationId }: { conversationId: string }) {
@@ -43,7 +57,44 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
   const session = authClient.useSession();
   const overview = useConversationOverview(conversationId);
   const messagesQuery = useMessages(conversationId);
+  const turn = useChatTurn(conversationId);
   const [draft, setDraft] = useState("");
+  const [images, setImages] = useState<ImageAttachmentDto[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const reportError = (caught: unknown, fallback: string) => {
+    if (isUnauthorizedError(caught)) {
+      void navigate("/login");
+      return;
+    }
+    setError(caught instanceof Error ? caught.message : fallback);
+  };
+  const uploadImages = async (files: FileList | null) => {
+    if (!files || uploading) return;
+    const selected = Array.from(files);
+    if (images.length + selected.length > IMAGE_MAX_COUNT) {
+      setError(`每轮最多${IMAGE_MAX_COUNT}张图片`);
+      return;
+    }
+    if (
+      selected.some(
+        (file) => !imageMediaTypeSchema.safeParse(file.type).success || file.size > IMAGE_MAX_BYTES,
+      )
+    ) {
+      setError(`请选择${IMAGE_MAX_BYTES / (1024 * 1024)}MB以内的JPEG、PNG或WebP图片`);
+      return;
+    }
+    setUploading(true);
+    try {
+      const uploaded = await Promise.all(
+        selected.map((file) => uploadChatImage(conversationId, file)),
+      );
+      setImages((current) => [...current, ...uploaded]);
+    } catch (error) {
+      reportError(error, "图片上传失败");
+    } finally {
+      setUploading(false);
+    }
+  };
   const [streaming, setStreaming] = useState(false);
   const [typing, setTyping] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,14 +103,16 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
   const [feedbackStates, setFeedbackStates] = useState<Record<string, ProactiveFeedbackState>>({});
   const submitProactiveFeedback = useSubmitProactiveFeedback();
   const abortRef = useRef<AbortController | null>(null);
+  const sendTail = useRef<Promise<unknown>>(Promise.resolve());
   const scrollRef = useRef<HTMLDivElement>(null);
   const messagesKey = queryKeys.messages(conversationId);
   const messages = messagesQuery.data ?? EMPTY_MESSAGES;
   const lastMessage = messages.at(-1);
   const switchLeaf = useSwitchActiveLeaf(conversationId);
+  const waiting = turn.data?.status === "pending" || turn.data?.status === "generating";
   const branches = useMessageBranches(
     conversationId,
-    streaming || typing ? null : (lastMessage?.id ?? null),
+    streaming || typing || waiting ? null : (lastMessage?.id ?? null),
   );
   const characterId = overview.data?.character.id ?? "";
   const characterName = overview.data?.character.name;
@@ -93,7 +146,7 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
             placeholderId = event.messageId;
             setTyping(false);
             mutateMessages((current) => [
-              ...current,
+              ...current.filter((message) => message.id !== event.messageId),
               {
                 id: event.messageId,
                 conversationId,
@@ -150,7 +203,8 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
   const send = async () => {
     const content = draft.trim();
     const userId = session.data?.user.id;
-    if (content.length === 0 || userId === undefined || abortRef.current !== null) return;
+    if ((!content.length && !images.length) || uploading || userId === undefined) return;
+    const sentImages = images;
     const optimisticUser: MessageDto = {
       id: crypto.randomUUID(),
       conversationId,
@@ -158,16 +212,32 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
       senderType: "user",
       senderId: userId,
       content,
+      ...(sentImages.length ? { attachments: sentImages } : {}),
       promptSnapshotId: null,
       createdAt: new Date().toISOString(),
     };
     mutateMessages((current) => [...current, optimisticUser]);
     setDraft("");
-    await run(
-      (handlers) => sendMessage(conversationId, content, handlers),
-      optimisticUser.id,
-      characterId,
-    );
+    setImages([]);
+    try {
+      const accepted = sendTail.current.then(() =>
+        sendMessage(
+          conversationId,
+          content,
+          optimisticUser.id,
+          sentImages.map((image) => image.id),
+        ),
+      );
+      sendTail.current = accepted.catch(() => {});
+      await accepted;
+      await queryClient.invalidateQueries({ queryKey: messagesKey });
+      await queryClient.invalidateQueries({ queryKey: ["conversations", conversationId, "turn"] });
+    } catch (caught) {
+      mutateMessages((current) => current.filter((message) => message.id !== optimisticUser.id));
+      reportError(caught, "发送失败");
+      setDraft((current) => current || content);
+      setImages((current) => [...sentImages, ...current].slice(0, IMAGE_MAX_COUNT));
+    }
   };
 
   const regenerateLast = async () => {
@@ -222,6 +292,11 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
   };
 
   useEffect(() => {
+    if (turn.data?.activeLeafMessageId !== undefined)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.messages(conversationId) });
+  }, [turn.data?.activeLeafMessageId, conversationId, queryClient]);
+
+  useEffect(() => {
     const container = scrollRef.current;
     if (container === null) return;
     container.scrollTop = container.scrollHeight;
@@ -252,13 +327,18 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
     }
   };
 
-  if (isUnauthorizedError(overview.error) || isUnauthorizedError(messagesQuery.error)) {
+  if (
+    isUnauthorizedError(overview.error) ||
+    isUnauthorizedError(messagesQuery.error) ||
+    isUnauthorizedError(turn.error)
+  ) {
     return <Navigate to="/login" replace />;
   }
 
-  const conversationMissing =
-    messagesQuery.error instanceof ApiError && messagesQuery.error.code === "not_found";
-  const canRegenerate = !streaming && lastMessage?.senderType === "character";
+  const conversationMissing = [messagesQuery.error, turn.error].some(
+    (error) => error instanceof ApiError && error.code === "not_found",
+  );
+  const canRegenerate = !streaming && !waiting && lastMessage?.senderType === "character";
 
   return (
     <main className="flex h-dvh flex-col">
@@ -334,7 +414,7 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
                     )}
                 </Fragment>
               ))}
-              {typing && <TypingBubble />}
+              {(typing || waiting) && <TypingBubble />}
               {canRegenerate && (
                 <button
                   type="button"
@@ -371,6 +451,24 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
           </div>
         )}
 
+      {turn.data?.status === "failed" && (
+        <div className="mx-auto w-full max-w-2xl px-4 pb-2">
+          <ErrorBar
+            message={turn.data.error ?? "生成失败"}
+            action="重试"
+            onAction={() => {
+              void retryChatTurn(conversationId)
+                .then(() =>
+                  queryClient.invalidateQueries({
+                    queryKey: ["conversations", conversationId, "turn"],
+                  }),
+                )
+                .catch((caught) => reportError(caught, "重试失败"));
+            }}
+          />
+        </div>
+      )}
+
       {error !== null && (
         <div className="mx-auto w-full max-w-2xl px-4 pb-2">
           <ErrorBar message={error} onClose={() => setError(null)} />
@@ -379,7 +477,45 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
 
       {!conversationMissing && (
         <div className="mx-auto w-full max-w-2xl shrink-0 px-3 pt-1 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+          {images.length > 0 && (
+            <div className="mb-2 flex gap-2">
+              {images.map((image) => (
+                <div key={image.id} className="relative">
+                  <img
+                    src={`/api/images/${image.id}`}
+                    alt="待发送图片"
+                    className="size-20 rounded-xl object-cover"
+                  />
+                  <button
+                    type="button"
+                    aria-label="移除图片"
+                    onClick={() =>
+                      setImages((current) => current.filter((item) => item.id !== image.id))
+                    }
+                    className="absolute right-0 top-0 rounded-full bg-panel px-2 text-ink"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <form onSubmit={submit} className="flex items-end gap-2">
+            <label className="flex h-11 shrink-0 cursor-pointer items-center px-2 text-sm text-muted">
+              {uploading ? "上传中…" : "图片"}
+              <input
+                type="file"
+                aria-label="添加图片"
+                className="sr-only"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                disabled={uploading || images.length >= 4}
+                onChange={(event) => {
+                  void uploadImages(event.target.files);
+                  event.target.value = "";
+                }}
+              />
+            </label>
             <textarea
               aria-label="消息"
               value={draft}
@@ -391,7 +527,7 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
             />
             <button
               type="submit"
-              disabled={streaming || draft.trim().length === 0}
+              disabled={uploading || (!draft.trim().length && !images.length)}
               className="h-11 shrink-0 rounded-full bg-accent px-4 text-sm font-medium text-canvas transition-opacity hover:opacity-90 disabled:opacity-30"
             >
               发送
@@ -432,6 +568,16 @@ function MessageBubble({
   if (message.senderType === "user") {
     return (
       <div className="max-w-[85%] self-end whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-accent px-3.5 py-2 text-[15px] leading-relaxed text-canvas">
+        {message.attachments?.map((image) => (
+          <a key={image.id} href={`/api/images/${image.id}`} target="_blank" rel="noreferrer">
+            <img
+              loading="lazy"
+              src={`/api/images/${image.id}`}
+              alt="发送的图片"
+              className="mb-1 max-h-72 rounded-xl"
+            />
+          </a>
+        ))}
         {message.content}
       </div>
     );
@@ -445,6 +591,22 @@ function MessageBubble({
       <div className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-panel px-3.5 py-2 text-[15px] leading-relaxed text-ink">
         {message.content.length === 0 ? <LoadingDots className="py-1 text-muted" /> : text}
       </div>
+      {message.sources?.length ? (
+        <details className="px-1 text-xs text-muted">
+          <summary className="cursor-pointer">来源</summary>
+          {message.sources.map((source, index) => (
+            <a
+              key={`${source.url}-${index}`}
+              href={source.url}
+              target="_blank"
+              rel="noreferrer"
+              className="block py-1 underline"
+            >
+              {source.title}
+            </a>
+          ))}
+        </details>
+      ) : null}
       {message.proactiveTriggerId != null && (
         <ProactiveFeedback
           state={feedbackState}

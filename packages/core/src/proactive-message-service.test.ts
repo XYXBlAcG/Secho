@@ -62,7 +62,7 @@ async function seed(fixture: CoreFixture): Promise<Seed> {
     attributeDefinitions: fixture.attributeDefinitions,
     memoryRetriever: fixture.memoryRetriever,
     traitAdaptations: fixture.traitAdaptations,
-    turnLock: fixture.turnLock,
+    chatTools: fixture.chatTools,
   });
   const character = await characters.create(OWNER_ID, {
     name: "林晚",
@@ -99,6 +99,7 @@ function createService(
   } = {},
 ): ProactiveMessageService {
   return new ProactiveMessageService({
+    unitOfWork: fixture.repositories,
     repositories: fixture.repositories,
     composer: overrides.composer ?? new StubPromptComposer({ system: "BASE-SYSTEM" }),
     attributeDefinitions: fixture.attributeDefinitions,
@@ -166,7 +167,11 @@ describe("ProactiveMessageService.generate", () => {
       "现在是角色主动发起对话的时机（内部原因：记忆回访：用户提过周末要考试",
     );
     expect(request?.system).toContain("不得提到系统、自动、记忆或提醒");
-    expect(request?.messages).toEqual([{ role: "user", content: "（此刻没有新的用户消息。）" }]);
+    expect(request?.messages).toEqual([
+      { role: "user", content: SEED_USER_MESSAGE },
+      { role: "assistant", content: "你好" },
+      { role: "user", content: "（此刻没有新的用户消息。）" },
+    ]);
     expect(request?.temperature).toBe(0.95);
     expect(request?.maxOutputTokens).toBe(200);
   });
