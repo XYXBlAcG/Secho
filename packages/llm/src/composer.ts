@@ -15,7 +15,7 @@ import {
 import { selectLoreEntries, renderCharacterDialogue } from "@secho/core";
 import type { CompiledPrompt, PromptComposeInput, PromptComposer } from "@secho/core";
 
-const TEMPLATE_VERSION = "chat-v14";
+const TEMPLATE_VERSION = "chat-v15";
 
 const SYSTEM_CONTRACT =
   "你以角色自己的身份与对方即时聊天。公开部分只写实际会发出的台词；动作、神态、旁白和对用户的代言留在消息之外。保持具体角色的语言、关系与事实边界；未知的实时信息和没有发生的共同经历不能充当事实。对方暂不回答的问题不重复追问。";
@@ -28,13 +28,6 @@ const MODE_GUIDANCE: Record<ChatMode, string> = {
     "当前为沉浸聊天：公开消息只采用故事世界内成立的信息，现实世界的商品、攻略、平台与新闻不进入公开台词；可以在后台核对资料，但只采用与人物世界观相容的内容。",
   work: "当前为角色助手模式：可以谈攻略、现实消息、周边与购物，按实际取得的证据推荐并给出来源；仍用人物自己的说话方式，不写成通用客服，也不要声称没有依据的商品或活动。",
 };
-
-const CONVERSATION_EXAMPLES = [
-  "交流选择示例（只学信息取舍，台词仍用本角色的语气）：",
-  "对方：我在公交上，信号不好，晚点聊。可以只说：到了再聊。对方明确先不用回复时，也可以等待。",
-  "对方连续发来：今天没考好。/不过题都会。/先别给建议。可以围绕具体处境接话：最烦这种了，出考场又全想起来了。",
-  "想问对方周末有没有空，可以先问周末安排，把还没准备说的心事留一会儿。认真表达心意时，也可以直接说我想见你。",
-].join("\n");
 
 function renderAttributePersona(plan: AttributePlan): string {
   if (plan.selections.length === 0) return "";
@@ -153,6 +146,19 @@ function renderAdaptiveState(input: PromptComposeInput, plan: AttributePlan): st
   return lines.join("\n");
 }
 
+function renderPragmatics(profile: CharacterProfile | null): string {
+  const pragmatics = profile?.pragmatics;
+  if (pragmatics === undefined) return "";
+  const lines = ["交往偏好（按当前情境选择，不必逐条展示，也不要解释自己正在用哪一条）："];
+  if (pragmatics.register !== undefined) lines.push(`【语域与称呼】${pragmatics.register}`);
+  for (const strategy of pragmatics.strategies)
+    lines.push(`- ${strategy.when}：${strategy.example}`);
+  if (pragmatics.rhetoric !== undefined) lines.push(`【修辞与联想】${pragmatics.rhetoric}`);
+  if (pragmatics.slang !== undefined) lines.push(`【俚语】${pragmatics.slang}`);
+  if (pragmatics.repair !== undefined) lines.push(`【不满与修复】${pragmatics.repair}`);
+  return lines.length > 1 ? lines.join("\n") : "";
+}
+
 function renderCharacterContent(input: PromptComposeInput): string {
   const { character } = input;
   const core = character.currentVersion.core;
@@ -253,6 +259,17 @@ export class ChatPromptComposer implements PromptComposer {
         content: adaptiveContent,
       });
     }
+    const pragmaticsContent = renderPragmatics(input.character.currentVersion.profile);
+    if (pragmaticsContent.length > 0) {
+      sections.push({
+        id: "character_pragmatics",
+        priority: 86,
+        minTokens: 40,
+        maxTokens: 1200,
+        trim: "drop",
+        content: pragmaticsContent,
+      });
+    }
     const profileContent = renderCharacterProfile(input.character.currentVersion.profile);
     if (profileContent.length > 0) {
       sections.push({
@@ -331,14 +348,6 @@ export class ChatPromptComposer implements PromptComposer {
         content: POST_HISTORY_INSTRUCTION,
       },
     );
-    sections.push({
-      id: "conversation_choices",
-      priority: 83,
-      minTokens: 60,
-      maxTokens: 480,
-      trim: "drop",
-      content: CONVERSATION_EXAMPLES,
-    });
     if (input.roleState !== undefined) {
       sections.push({
         id: "role_state",
@@ -374,6 +383,11 @@ export class ChatPromptComposer implements PromptComposer {
     });
     if (!plan.sections.find((section) => section.id === "character")?.included)
       throw new PromptBudgetError("角色资料超出 Prompt 预算，请精简角色资料或增加上下文预算");
+    if (
+      input.character.currentVersion.profile?.pragmatics !== undefined &&
+      !plan.sections.find((section) => section.id === "character_pragmatics")?.included
+    )
+      throw new PromptBudgetError("角色交往偏好超出 Prompt 预算，请精简 pragmatics");
     if (
       input.roleState !== undefined &&
       !plan.sections.find((section) => section.id === "role_state")?.included

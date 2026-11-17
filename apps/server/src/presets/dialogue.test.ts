@@ -68,6 +68,22 @@ describe("built-in voice prompt and card round trip", () => {
       for (const example of preset.profile?.exampleDialogues ?? [])
         expect(prompt.system.split(example.assistant)).toHaveLength(2);
       expect(prompt.system).toContain(preset.defaultAddress);
+
+      const pragmatics = preset.profile?.pragmatics;
+      expect(pragmatics).toBeDefined();
+      expect(pragmatics?.strategies.length).toBeGreaterThanOrEqual(4);
+      expect(pragmatics?.register).toBeTruthy();
+      const pragmaticsSection = prompt.plan.sections.find(
+        (section) => section.id === "character_pragmatics",
+      );
+      expect(pragmaticsSection?.included).toBe(true);
+      for (const strategy of pragmatics?.strategies ?? [])
+        expect(prompt.system).toContain(strategy.example);
+
+      const counterpart = preset.profile?.counterpart;
+      expect(counterpart).toBeDefined();
+      expect(counterpart?.userVoice.length).toBeGreaterThan(0);
+      expect(prompt.system).not.toContain("conversation_choices");
       const exported = exportCharacterCard({
         character,
         version: character.currentVersion,

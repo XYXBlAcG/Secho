@@ -2,8 +2,10 @@ import {
   characterProfileSchema,
   countCharacterProfileChars,
   CHARACTER_PROFILE_TOTAL_CHARS,
-  type SpeechProfile,
+  type CharacterPragmatics,
   type CharacterProfile,
+  type DialogueCounterpart,
+  type SpeechProfile,
 } from "@secho/contracts";
 
 export const PROFILE_TOTAL_MAX_CHARS = CHARACTER_PROFILE_TOTAL_CHARS;
@@ -42,6 +44,8 @@ export interface ProfileDialogueForm {
 
 export interface ProfileForm {
   speech?: SpeechProfile;
+  pragmatics?: CharacterPragmatics;
+  counterpart?: DialogueCounterpart;
   longDescription: string;
   speechStyle: string;
   relationships: string;
@@ -91,6 +95,12 @@ export function profileToForm(profile: CharacterProfile | null): ProfileForm {
     ...(profile.speech
       ? { speech: { ...profile.speech, fillers: [...profile.speech.fillers] } }
       : {}),
+    ...(profile.pragmatics === undefined
+      ? {}
+      : { pragmatics: structuredClone(profile.pragmatics) }),
+    ...(profile.counterpart === undefined
+      ? {}
+      : { counterpart: structuredClone(profile.counterpart) }),
     longDescription: profile.longDescription ?? "",
     speechStyle: profile.speechStyle ?? "",
     relationships: profile.relationships ?? "",
@@ -116,6 +126,8 @@ export function profileFormToContent(form: ProfileForm): ProfileContent {
     ...(form.speech
       ? { speech: { ...form.speech, fillers: normalizeTexts(form.speech.fillers) } }
       : {}),
+    ...(form.pragmatics === undefined ? {} : { pragmatics: structuredClone(form.pragmatics) }),
+    ...(form.counterpart === undefined ? {} : { counterpart: structuredClone(form.counterpart) }),
     greetingVariants: normalizeTexts(form.greetingVariants),
     quirks: normalizeTexts(form.quirks),
     exampleDialogues: form.exampleDialogues
@@ -146,7 +158,9 @@ function isProfileContentEmpty(content: ProfileContent): boolean {
     content.greetingVariants.length === 0 &&
     content.quirks.length === 0 &&
     content.exampleDialogues.length === 0 &&
-    content.stickerPacks.length === 0
+    content.stickerPacks.length === 0 &&
+    content.pragmatics === undefined &&
+    content.counterpart === undefined
   );
 }
 

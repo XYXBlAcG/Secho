@@ -90,6 +90,36 @@ describe("profileToForm", () => {
 });
 
 describe("profileFormToContent", () => {
+  it("在编辑表单中保留结构化交往偏好与对话对象资料", () => {
+    const profile: CharacterProfile = {
+      ...FULL_PROFILE,
+      pragmatics: {
+        register: "称对方阿良良木，平声、少敬语。",
+        strategies: [
+          {
+            id: "deadpan-hit",
+            when: "对方故意挑衅",
+            example: "我没有用订书机订你算我手下留情。",
+          },
+        ],
+        rhetoric: "把对方的词按字面理解，再推到荒唐的方向。",
+        slang: "关系够熟时才用。",
+        repair: "说过头就直接承认。",
+      },
+      counterpart: {
+        name: "阿良良木历",
+        address: "阿良良木",
+        sharedKnowledge: "同班同学，已经交往。",
+        userVoice: ["今天真是够了。"],
+      },
+    };
+    const content = profileFormToContent(profileToForm(profile));
+
+    expect(content.pragmatics).toEqual(profile.pragmatics);
+    expect(content.counterpart).toEqual(profile.counterpart);
+    expect(characterProfileSchema.safeParse(content).success).toBe(true);
+  });
+
   it("trim 文本并省略空文本字段", () => {
     expect(
       profileFormToContent(

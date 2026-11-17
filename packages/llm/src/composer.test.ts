@@ -104,8 +104,8 @@ describe("ChatPromptComposer", () => {
     const composer = new ChatPromptComposer();
     const result = composer.compose(createInput());
 
-    expect(composer.templateVersion).toBe("chat-v14");
-    expect(result.templateVersion).toBe("chat-v14");
+    expect(composer.templateVersion).toBe("chat-v15");
+    expect(result.templateVersion).toBe("chat-v15");
     expect(result.plan).toMatchObject({
       model: "test-model",
       contextWindow: 32768,
@@ -120,7 +120,6 @@ describe("ChatPromptComposer", () => {
         "character",
         "communication_style",
         "post_history",
-        "conversation_choices",
         "current_facts",
       ]),
     );
@@ -180,6 +179,36 @@ describe("ChatPromptComposer", () => {
     expect(section?.content).not.toContain("这句是当前消息");
   });
 
+  it("renders character pragmatics without exposing them as labels", () => {
+    const character = createCharacter({
+      profile: {
+        greetingVariants: [],
+        quirks: [],
+        exampleDialogues: [],
+        stickerPacks: [],
+        pragmatics: {
+          register: "称对方阿良良木，平静而有玩心的语域。",
+          strategies: [
+            {
+              id: "deadpan-deflect",
+              when: "对方故意挑衅",
+              example: "我没有用订书机订你算我手下留情。",
+            },
+          ],
+          rhetoric: "把对方的词按字面理解，再推到荒唐的方向。",
+          slang: "关系足够熟时才用。",
+          repair: "说得过头时直接承认，不辩解。",
+        },
+      },
+    });
+    const result = new ChatPromptComposer().compose(createInput({ character }));
+    const section = result.plan.sections.find((item) => item.id === "character_pragmatics");
+    expect(section?.included).toBe(true);
+    expect(section?.content).toContain("我没有用订书机订你算我手下留情。");
+    expect(section?.content).toContain("修辞与联想");
+    expect(result.system).not.toContain("conversation_choices");
+  });
+
   it("explains the knowledge boundary of each chat mode", () => {
     const composer = new ChatPromptComposer();
     const companion = composer.compose(createInput({ mode: "companion" }));
@@ -205,7 +234,6 @@ describe("ChatPromptComposer", () => {
       "history",
       "communication_style",
       "post_history",
-      "conversation_choices",
       "current_facts",
     ]);
     expect(result.system).toBe(
@@ -347,7 +375,6 @@ describe("ChatPromptComposer", () => {
       "history",
       "communication_style",
       "post_history",
-      "conversation_choices",
       "current_facts",
     ]);
     const section = result.plan.sections.find((item) => item.id === "attribute_persona");
@@ -669,6 +696,26 @@ describe("character voice integrity", () => {
 
   it("rejects a character exceeding its section instead of silently dropping it", () => {
     const input = createInput({ character: createCharacter({ description: "人物".repeat(2200) }) });
+    expect(() => new ChatPromptComposer().compose(input)).toThrow(PromptBudgetError);
+  });
+
+  it("rejects pragmatics that cannot fit instead of silently dropping the preferences", () => {
+    const strategies = Array.from({ length: 10 }, (_, index) => ({
+      id: `strategy-${index}`,
+      when: "情境".repeat(100),
+      example: "台词".repeat(120),
+    }));
+    const input = createInput({
+      character: createCharacter({
+        profile: {
+          greetingVariants: [],
+          quirks: [],
+          exampleDialogues: [],
+          stickerPacks: [],
+          pragmatics: { strategies },
+        },
+      }),
+    });
     expect(() => new ChatPromptComposer().compose(input)).toThrow(PromptBudgetError);
   });
 });

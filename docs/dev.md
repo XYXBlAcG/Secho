@@ -141,6 +141,7 @@ docker compose up -d
 
 ## 固定人格与聊天模式
 
+- 消息公开内容：回合提交时用 [publicReplyText](../packages/contracts/src/chat-native.ts) 归一化（去除分段/贴纸/延迟标记与括号动作），入库与记忆抽取、后续上下文都使用公开文本；模型原始输出保留在 [提示词快照](../packages/contracts/src/prompt.ts) 的 `trace` 中，Telegram 分段与贴纸仍从原始输出派生。
 - 固定人格：角色级 `characters.persona_frozen`。开启后 [PersonaEvolutionService](../packages/core/src/persona-evolution-service.ts) 的自动信号与每日衰减直接返回空；当前偏移保留，历史账本不变，显式回滚与手动编辑（新角色版本）仍可用。预设默认见 [presets](../apps/server/src/presets/index.ts)；接口 `PATCH /api/characters/:id/persona-freeze`，入口见 [人格页](../apps/web/src/pages/persona-page.tsx)。
 - 聊天模式：会话创建时确定 `mode`（`companion` 沉浸聊天、`work` 角色助手；`stage` 保留未开放）。提示词按模式注入 [composer.ts](../packages/llm/src/composer.ts) 的 `conversation_mode` 段；Web 新建会话选择模式，聊天页可在同角色另一模式间切换（没有会话时自动新建）。
 - 记忆模式隔离：`memories.realm`（`companion`/`work`/`shared`，默认跟随来源会话）。检索只取当前模式与 `shared`；用户可在记忆页把现实事实标为共享；`work` 会话抽取不产出人格信号，主动消息只选择沉浸会话。实现见 [retriever.ts](../packages/memory/src/retriever.ts)、[extraction.ts](../packages/memory/src/extraction.ts)。
@@ -202,7 +203,9 @@ docker compose up -d
 
 ### 深度角色资料（secho.profile）
 
-结构与上限的唯一来源是 [characterProfileSchema](../packages/contracts/src/characters.ts)：`longDescription` ≤20000、`speechStyle` ≤4000、`relationships` ≤4000、`worldSetting` ≤6000、`greetingVariants` ≤5×2000、`quirks` 每条 ≤200、`exampleDialogues` ≤10 组（user ≤2000 / assistant ≤4000）、`stickerPacks` ≤3 个且每个 ≤120；所有字符串合计 ≤30000，超限时创建/更新接口返回 400，导入时忽略该扩展并写入 warning。
+结构与上限的唯一来源是 [characterProfileSchema](../packages/contracts/src/characters.ts)：`longDescription` ≤20000、`speechStyle` ≤4000、`relationships` ≤4000、`worldSetting` ≤6000、`pragmatics`（交往偏好：语域、策略与原创台词、修辞、俚语、修复）、`counterpart`（对话对象资料，仅用于示例编写与测试模拟）、`greetingVariants` ≤5×2000、`quirks` 每条 ≤200、`exampleDialogues` ≤10 组（user ≤2000 / assistant ≤4000）、`stickerPacks` ≤3 个且每个 ≤120；所有字符串合计 ≤30000，超限时创建/更新接口返回 400，导入时忽略该扩展并写入 warning。
+
+- 分工：`speechStyle` 只写语言实现（称呼、句法、语气、修辞）；`pragmatics` 写交往偏好与角色内策略（策略 id 供 Dialogue Policy 使用）；`counterpart` 不进入提示词。Studio 编辑器暂时只读保留 `pragmatics` 与 `counterpart`，通过预设或角色卡导入维护。
 
 - 存储：`character_versions.profile`（jsonb，迁移 0015），属于版本快照——新建版本默认继承当前版本 profile，显式传 `profile` 覆盖、传 `null` 清空；旧版本与未导入 profile 的角色为 `null`。
 - 导入导出：导入从 `data.extensions.secho.profile`（也兼容 `data.secho.profile`）读取；导出 V2/V3 时写回 `data.extensions.secho.profile`（无 profile 不写，`extensions` 其他键、`character_book` 等原有字段保持），空资料归一化为 `null`。

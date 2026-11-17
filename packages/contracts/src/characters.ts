@@ -10,9 +10,35 @@ export const characterVisibilitySchema = z.enum(["private", "public"]);
 
 export const CHARACTER_PROFILE_TOTAL_CHARS = 30_000;
 
+export const pragmaticsStrategySchema = z.object({
+  id: z.string().trim().min(1).max(40),
+  when: z.string().trim().min(1).max(300),
+  example: z.string().trim().min(1).max(600),
+});
+export type PragmaticsStrategy = z.infer<typeof pragmaticsStrategySchema>;
+
+export const characterPragmaticsSchema = z.object({
+  register: z.string().trim().max(1_200).optional(),
+  strategies: z.array(pragmaticsStrategySchema).max(10).default([]),
+  rhetoric: z.string().trim().max(1_200).optional(),
+  slang: z.string().trim().max(600).optional(),
+  repair: z.string().trim().max(800).optional(),
+});
+export type CharacterPragmatics = z.infer<typeof characterPragmaticsSchema>;
+
+export const dialogueCounterpartSchema = z.object({
+  name: z.string().trim().min(1).max(64),
+  address: z.string().trim().max(64).optional(),
+  sharedKnowledge: z.string().trim().max(1_000).optional(),
+  userVoice: z.array(z.string().trim().min(1).max(300)).max(5).default([]),
+});
+export type DialogueCounterpart = z.infer<typeof dialogueCounterpartSchema>;
+
 const characterProfileContentSchema = z.object({
   longDescription: z.string().trim().max(20_000).optional(),
   speechStyle: z.string().trim().max(4_000).optional(),
+  pragmatics: characterPragmaticsSchema.optional(),
+  counterpart: dialogueCounterpartSchema.optional(),
   speech: speechProfileSchema.optional(),
   relationships: z.string().trim().max(4_000).optional(),
   worldSetting: z.string().trim().max(6_000).optional(),
@@ -39,6 +65,18 @@ export function countCharacterProfileChars(profile: CharacterProfileContent): nu
   };
   add(profile.longDescription);
   add(profile.speechStyle);
+  add(profile.pragmatics?.register);
+  for (const strategy of profile.pragmatics?.strategies ?? []) {
+    add(strategy.when);
+    add(strategy.example);
+  }
+  add(profile.pragmatics?.rhetoric);
+  add(profile.pragmatics?.slang);
+  add(profile.pragmatics?.repair);
+  add(profile.counterpart?.name);
+  add(profile.counterpart?.address);
+  add(profile.counterpart?.sharedKnowledge);
+  for (const line of profile.counterpart?.userVoice ?? []) add(line);
   for (const filler of profile.speech?.fillers ?? []) add(filler);
   add(profile.relationships);
   add(profile.worldSetting);
