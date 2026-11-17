@@ -20,6 +20,7 @@ export function registerCharacterPresetRoutes(app: FastifyInstance, context: App
       description: Array.from(preset.core.description).slice(0, 80).join(""),
       tags: preset.tags,
       defaultAddress: preset.defaultAddress,
+      personaFrozenByDefault: preset.personaFrozenByDefault,
     }));
     return presets;
   });

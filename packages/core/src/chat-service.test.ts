@@ -11,6 +11,7 @@ import { ConversationService } from "./conversation-service.ts";
 import { ChatServiceError } from "./errors.ts";
 import { StubLlmProvider, createCoreFixture } from "./testing/in-memory.ts";
 import type { CoreFixture, StubPromptComposer } from "./testing/in-memory.ts";
+import type { Memory } from "./entities.ts";
 
 const OWNER_ID = "owner-1";
 interface Seed {
@@ -60,7 +61,10 @@ async function seed(fixture: CoreFixture): Promise<Seed> {
       exampleDialogue: "",
     },
   });
-  const conversation = await conversations.create(OWNER_ID, { characterId: character.id });
+  const conversation = await conversations.create(OWNER_ID, {
+    characterId: character.id,
+    mode: "companion",
+  });
   return {
     chat,
     characters,
@@ -320,11 +324,12 @@ describe("ChatService.regenerate", () => {
 describe("ChatService memory retrieval", () => {
   it("passes retrieved memories to the composer and records their ids in the snapshot", async () => {
     const fixture = createCoreFixture();
-    const memory = {
+    const memory: Memory = {
       id: "memory-1",
       userId: OWNER_ID,
       characterId: "",
       conversationId: null,
+      realm: "companion",
       scope: "character_user" as const,
       kind: "preference" as const,
       content: "对方喜欢热牛奶。",

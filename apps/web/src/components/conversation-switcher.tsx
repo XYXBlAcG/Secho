@@ -1,3 +1,4 @@
+import type { ChatMode } from "@secho/contracts";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { conversationsForCharacter } from "../lib/conversations.ts";
@@ -9,9 +10,14 @@ import { LoadingDots } from "./loading-dots.tsx";
 interface ConversationSwitcherProps {
   characterId: string;
   conversationId: string;
+  mode: ChatMode;
 }
 
-export function ConversationSwitcher({ characterId, conversationId }: ConversationSwitcherProps) {
+export function ConversationSwitcher({
+  characterId,
+  conversationId,
+  mode,
+}: ConversationSwitcherProps) {
   const navigate = useNavigate();
   const conversations = useConversations();
   const characters = useCharacters();
@@ -38,7 +44,7 @@ export function ConversationSwitcher({ characterId, conversationId }: Conversati
 
   const startConversation = () => {
     createConversation.mutate(
-      { characterId },
+      { characterId, mode },
       {
         onSuccess: (conversation) => {
           setOpen(false);

@@ -1,4 +1,19 @@
-import type { CharacterDto, ConversationDto } from "@secho/contracts";
+import type { ChatMode, CharacterDto, ConversationDto, ConversationMode } from "@secho/contracts";
+
+export const CHAT_MODE_LABELS: Record<ChatMode, string> = {
+  companion: "沉浸聊天",
+  work: "角色助手",
+};
+
+export function chatModeLabel(mode: ChatMode): string {
+  return CHAT_MODE_LABELS[mode];
+}
+
+export const CONVERSATION_MODE_LABELS: Record<ConversationMode, string> = {
+  companion: "沉浸",
+  stage: "舞台",
+  work: "助手",
+};
 
 export type CharacterLookup = ReadonlyMap<string, CharacterDto>;
 
@@ -26,6 +41,16 @@ export function latestConversationByCharacter(
     }
   }
   return latest;
+}
+
+export function latestConversationByCharacterAndMode(
+  conversations: readonly ConversationDto[],
+  characterId: string,
+  mode: ChatMode,
+): ConversationDto | undefined {
+  return sortConversationsByActivity(conversations).find(
+    (conversation) => conversation.characterId === characterId && conversation.mode === mode,
+  );
 }
 
 export function conversationsForCharacter(

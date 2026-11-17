@@ -8,7 +8,10 @@ import type {
   AttributeDefinition,
   AttributePlan,
   ChatChannel,
+  ChatMode,
+  ConversationMode,
   LlmProvider,
+  MemoryRealm,
   ProactiveTriggerStatus,
   PromptPlan,
 } from "@secho/contracts";
@@ -21,7 +24,6 @@ import type {
   CharacterVersion,
   CharacterVersionSnapshot,
   Conversation,
-  ConversationMode,
   ConversationWithLastMessage,
   RecentlyActiveConversation,
   LlmProviderConfig,
@@ -55,6 +57,7 @@ export interface CreateCharacterRecord extends CharacterVersionSnapshot {
   ownerId: string;
   name: string;
   nickname: string | null;
+  personaFrozen: boolean;
   versionId: string;
   createdAt: Date;
 }
@@ -75,6 +78,11 @@ export interface CharacterRepository {
   findVersion(versionId: string): Promise<CharacterVersion | null>;
   listVersions(characterId: string): Promise<CharacterVersion[]>;
   listByOwner(ownerId: string): Promise<CharacterRecord[]>;
+  setPersonaFrozen(
+    ownerId: string,
+    characterId: string,
+    frozen: boolean,
+  ): Promise<CharacterRecord | null>;
 }
 
 export interface CreateConversationRecord {
@@ -92,7 +100,7 @@ export interface ConversationRepository {
   create(input: CreateConversationRecord): Promise<Conversation>;
   findById(id: string): Promise<Conversation | null>;
   listByOwnerWithPreview(ownerId: string): Promise<ConversationWithLastMessage[]>;
-  listRecentlyActive(limit: number): Promise<RecentlyActiveConversation[]>;
+  listRecentlyActive(limit: number, mode?: ChatMode): Promise<RecentlyActiveConversation[]>;
   setActiveLeaf(conversationId: string, messageId: string): Promise<void>;
   setMemoryCursor(conversationId: string, messageId: string | null): Promise<void>;
 }
@@ -129,6 +137,7 @@ export interface LoreEntryRepository {
 export interface MemoryQuery {
   userId: string;
   characterId: string;
+  realms?: ReadonlyArray<MemoryRealm>;
   statuses?: ReadonlyArray<Memory["status"]>;
   kinds?: ReadonlyArray<Memory["kind"]>;
   visibleInConversationId?: string;
@@ -176,6 +185,7 @@ export interface MemoryUpdatePatch {
   content?: string;
   importance?: number;
   status?: Memory["status"];
+  realm?: MemoryRealm;
   dedupeKey?: string;
   embedding?: number[] | null;
 }
@@ -191,7 +201,12 @@ export interface MemoryExtractionRunRepository {
 export interface MemoryRepository {
   insert(memory: MemoryDraft): Promise<Memory>;
   findById(memoryId: string): Promise<Memory | null>;
-  findByDedupeKey(userId: string, characterId: string, dedupeKey: string): Promise<Memory | null>;
+  findByDedupeKey(
+    userId: string,
+    characterId: string,
+    realm: MemoryRealm,
+    dedupeKey: string,
+  ): Promise<Memory | null>;
   list(query: MemoryQuery): Promise<Memory[]>;
   update(memoryId: string, patch: MemoryUpdatePatch, updatedAt: Date): Promise<Memory>;
   touchAccessed(memoryIds: string[], at: Date): Promise<void>;
@@ -217,6 +232,7 @@ export interface MemoryRetrievalInput {
   userId: string;
   characterId: string;
   conversationId: string;
+  realm: MemoryRealm;
   query: string;
   limit?: number;
   relationshipFit?: number;
@@ -389,6 +405,7 @@ export interface PromptComposeInput {
   currentMessage: Message;
   roleState?: RoleState;
   channel: ChatChannel;
+  mode: ChatMode;
   model: string;
   contextWindow: number;
   reservedOutput: number;

@@ -1,5 +1,6 @@
 import type { AttributeWeights, CharacterCore, CharacterProfile } from "@secho/contracts";
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -23,6 +24,7 @@ export const characters = pgTable(
     visibility: text("visibility", { enum: ["private", "public"] })
       .default("private")
       .notNull(),
+    personaFrozen: boolean("persona_frozen").default(false).notNull(),
     currentVersionId: uuid("current_version_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },

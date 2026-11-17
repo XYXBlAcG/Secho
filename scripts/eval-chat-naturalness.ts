@@ -367,6 +367,7 @@ export async function runDialogueEval(): Promise<void> {
                 history,
                 currentMessage: message,
                 channel: "web",
+                mode: "companion",
                 model: EVAL_MODEL,
                 contextWindow: config.llm.contextWindow - estimateTokens(content),
                 reservedOutput: config.llm.reservedOutput,
@@ -429,6 +430,7 @@ function characterRecord(preset: CharacterPreset): CharacterRecord {
     name: preset.name,
     nickname: preset.nickname,
     visibility: "private",
+    personaFrozen: false,
     currentVersionId: "eval-version",
     createdAt: AT,
     currentVersion: {
@@ -613,7 +615,10 @@ async function verifyChatService(
     for (const preset of characterPresets) {
       const character = await characters.createFromPreset(userId, preset);
       for (const channel of ["web", "telegram"] as const) {
-        const conversation = await conversations.create(userId, { characterId: character.id });
+        const conversation = await conversations.create(userId, {
+          characterId: character.id,
+          mode: "companion",
+        });
         const session: Session = {
           stage: "service",
           character: preset.id,

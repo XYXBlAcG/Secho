@@ -5,6 +5,7 @@ import type {
   MemoryRepository,
   MemoryUpdatePatch,
 } from "@secho/core";
+import type { MemoryRealm } from "@secho/contracts";
 import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
 import { memories } from "./schema/index.ts";
@@ -17,6 +18,7 @@ function toMemory(row: MemoryRow): Memory {
     userId: row.userId,
     characterId: row.characterId,
     conversationId: row.conversationId,
+    realm: row.realm,
     scope: row.scope,
     kind: row.kind,
     content: row.content,
@@ -49,6 +51,7 @@ export class PostgresMemoryRepository implements MemoryRepository {
         userId: memory.userId,
         characterId: memory.characterId,
         conversationId: memory.conversationId,
+        realm: memory.realm,
         scope: memory.scope,
         kind: memory.kind,
         content: memory.content,
@@ -77,6 +80,7 @@ export class PostgresMemoryRepository implements MemoryRepository {
   async findByDedupeKey(
     userId: string,
     characterId: string,
+    realm: MemoryRealm,
     dedupeKey: string,
   ): Promise<Memory | null> {
     const rows = await this.db
@@ -86,6 +90,7 @@ export class PostgresMemoryRepository implements MemoryRepository {
         and(
           eq(memories.userId, userId),
           eq(memories.characterId, characterId),
+          eq(memories.realm, realm),
           eq(memories.dedupeKey, dedupeKey),
           eq(memories.status, "active"),
         ),
@@ -102,6 +107,7 @@ export class PostgresMemoryRepository implements MemoryRepository {
       inArray(memories.status, query.statuses ?? ["active"]),
     ];
     if (query.kinds !== undefined) conditions.push(inArray(memories.kind, query.kinds));
+    if (query.realms !== undefined) conditions.push(inArray(memories.realm, query.realms));
     const visibleInConversation =
       query.visibleInConversationId === undefined
         ? undefined
@@ -126,6 +132,7 @@ export class PostgresMemoryRepository implements MemoryRepository {
         ...(patch.content === undefined ? {} : { content: patch.content }),
         ...(patch.importance === undefined ? {} : { importance: patch.importance }),
         ...(patch.status === undefined ? {} : { status: patch.status }),
+        ...(patch.realm === undefined ? {} : { realm: patch.realm }),
         ...(patch.dedupeKey === undefined ? {} : { dedupeKey: patch.dedupeKey }),
         ...(patch.embedding === undefined ? {} : { embedding: patch.embedding }),
         updatedAt,

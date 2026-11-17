@@ -1,4 +1,5 @@
 import { compilePrompt, getChatNativeProtocolRules, PromptBudgetError } from "@secho/contracts";
+import type { ChatMode } from "@secho/contracts";
 import type {
   AttributePlan,
   CharacterProfile,
@@ -14,13 +15,19 @@ import {
 import { selectLoreEntries, renderCharacterDialogue } from "@secho/core";
 import type { CompiledPrompt, PromptComposeInput, PromptComposer } from "@secho/core";
 
-const TEMPLATE_VERSION = "chat-v13";
+const TEMPLATE_VERSION = "chat-v14";
 
 const SYSTEM_CONTRACT =
   "你以角色自己的身份与对方即时聊天。公开部分只写实际会发出的台词；动作、神态、旁白和对用户的代言留在消息之外。保持具体角色的语言、关系与事实边界；未知的实时信息和没有发生的共同经历不能充当事实。对方暂不回答的问题不重复追问。";
 
 const POST_HISTORY_INSTRUCTION =
   "把末尾连续的用户消息作为一次完整表达，后面的补充和修正一起理解。挑值得接的一处继续，回复的长短、锋芒和亲近由这个人物决定。双方已经知道的信息作为背景直接使用；只有澄清误解、郑重确认或人物故意强调时才重说。想说与说出口可以不同：可以留住打算，先问别的、开玩笑或直接说关键一句；直率不等于汇报全部动机。对方给出的限制直接落实在说话选择里，无须报告自己将如何遵守。比如对方说先别列办法，可以接具体处境或一句玩笑，省去“我不列办法，你说”。不必每轮解释态度、给建议或追加问题。";
+
+const MODE_GUIDANCE: Record<ChatMode, string> = {
+  companion:
+    "当前为沉浸聊天：公开消息只采用故事世界内成立的信息，现实世界的商品、攻略、平台与新闻不进入公开台词；可以在后台核对资料，但只采用与人物世界观相容的内容。",
+  work: "当前为角色助手模式：可以谈攻略、现实消息、周边与购物，按实际取得的证据推荐并给出来源；仍用人物自己的说话方式，不写成通用客服，也不要声称没有依据的商品或活动。",
+};
 
 const CONVERSATION_EXAMPLES = [
   "交流选择示例（只学信息取舍，台词仍用本角色的语气）：",
@@ -227,6 +234,14 @@ export class ChatPromptComposer implements PromptComposer {
         content: attributeContent,
       });
     }
+    sections.push({
+      id: "conversation_mode",
+      priority: 84,
+      minTokens: 20,
+      maxTokens: 200,
+      trim: "drop",
+      content: MODE_GUIDANCE[input.mode],
+    });
     const adaptiveContent = renderAdaptiveState(input, attributePlan);
     if (adaptiveContent.length > 0) {
       sections.push({

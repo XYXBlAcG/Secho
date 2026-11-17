@@ -4,8 +4,9 @@ import { ConversationList } from "../components/conversation-list.tsx";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
 import { ThemeToggle } from "../components/theme-toggle.tsx";
+import type { ChatMode } from "@secho/contracts";
 import { isUnauthorizedError } from "../lib/api-error.ts";
-import { sortConversationsByActivity } from "../lib/conversations.ts";
+import { CHAT_MODE_LABELS, sortConversationsByActivity } from "../lib/conversations.ts";
 import { useCharacters, useConversations, useCreateConversation } from "../lib/queries.ts";
 
 export function ConversationsPage() {
@@ -14,6 +15,7 @@ export function ConversationsPage() {
   const characters = useCharacters();
   const createConversation = useCreateConversation();
   const [picking, setPicking] = useState(false);
+  const [mode, setMode] = useState<ChatMode>("companion");
 
   if (isUnauthorizedError(conversations.error) || isUnauthorizedError(characters.error)) {
     return <Navigate to="/login" replace />;
@@ -28,13 +30,28 @@ export function ConversationsPage() {
 
   const startConversation = (characterId: string) => {
     createConversation.mutate(
-      { characterId },
+      { characterId, mode },
       { onSuccess: (conversation) => void navigate(`/chat/${conversation.id}`) },
     );
   };
 
   const renderPicker = () => (
     <div className="mt-2 rounded-2xl bg-panel/70 p-3">
+      <div className="flex gap-1.5 px-1 pb-2">
+        {(Object.keys(CHAT_MODE_LABELS) as ChatMode[]).map((option) => (
+          <button
+            key={option}
+            type="button"
+            onClick={() => setMode(option)}
+            aria-pressed={mode === option}
+            className={`rounded-full px-3 py-1 text-xs transition-colors ${
+              mode === option ? "bg-accent/15 text-accent" : "text-muted hover:text-ink"
+            }`}
+          >
+            {CHAT_MODE_LABELS[option]}
+          </button>
+        ))}
+      </div>
       <p className="px-1 pb-2 text-xs text-muted">选择角色</p>
       {characterList.length === 0 ? (
         <Link

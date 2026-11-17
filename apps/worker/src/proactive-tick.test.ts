@@ -102,6 +102,7 @@ async function createPair(
     ownerId,
     name: "林晚",
     nickname: null,
+    personaFrozen: false,
     versionId: ids.next(),
     core,
     profile: null,
@@ -150,6 +151,7 @@ async function createPair(
       userId: ownerId,
       characterId: character.id,
       conversationId: null,
+      realm: "companion",
       scope: "character_user",
       kind: "episode",
       content: "用户提到最近在准备一场重要考试，压力有点大。",
@@ -617,5 +619,41 @@ describe("runProactiveTick", () => {
     expect(summary.pairs).toBe(1);
     expect(summary.sent + summary.skipped + summary.failed).toBe(1);
     expect(generator.calls).toHaveLength(1);
+  });
+
+  it("only inspects companion conversations when the character also has work chats", async () => {
+    const repositories = new InMemoryRepositories();
+    const ids = createSequentialIds();
+    const generator = new StubProactiveMessages(repositories);
+    const pair = await createPair(repositories, ids);
+    const character = repositories.characters.characters.find(
+      (item) => item.id === pair.characterId,
+    );
+    if (character === undefined) throw new Error("缺少角色");
+    const workConversation = await repositories.conversations.create({
+      id: ids.next(),
+      ownerId: pair.ownerId,
+      characterId: pair.characterId,
+      characterVersionId: character.currentVersionId,
+      mode: "work",
+      title: "助手",
+      createdAt: hoursAgo(1),
+    });
+    await repositories.messages.insert({
+      id: ids.next(),
+      conversationId: workConversation.id,
+      parentId: null,
+      senderType: "user",
+      senderId: pair.ownerId,
+      content: "帮我查一下限定周边。",
+      promptSnapshotId: null,
+      proactiveTriggerId: null,
+      createdAt: hoursAgo(1),
+    });
+
+    const summary = await runProactiveTick(createDependencies(repositories, generator));
+
+    expect(summary.pairs).toBe(1);
+    expect(generator.calls[0]?.conversationId).toBe(pair.conversationId);
   });
 });

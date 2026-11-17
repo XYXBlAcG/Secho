@@ -57,7 +57,7 @@ export function CharacterPresets() {
 
   const startChat = (characterId: string) => {
     createConversation.mutate(
-      { characterId },
+      { characterId, mode: "companion" },
       { onSuccess: (conversation) => void navigate(`/chat/${conversation.id}`) },
     );
   };

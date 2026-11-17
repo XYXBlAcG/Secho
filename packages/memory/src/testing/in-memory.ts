@@ -1,4 +1,11 @@
-import type { LlmProvider, LlmRequest, LlmTextResult, LlmUsage } from "@secho/contracts";
+import type {
+  ChatMode,
+  LlmProvider,
+  LlmRequest,
+  LlmTextResult,
+  LlmUsage,
+  MemoryRealm,
+} from "@secho/contracts";
 import type {
   CharacterRecord,
   CharacterRepository,
@@ -65,9 +72,10 @@ export class InMemoryConversationRepository implements ConversationRepository {
       .map((conversation) => ({ ...conversation, lastMessage: null }));
   }
 
-  async listRecentlyActive(limit: number): Promise<RecentlyActiveConversation[]> {
+  async listRecentlyActive(limit: number, mode?: ChatMode): Promise<RecentlyActiveConversation[]> {
     const latest = new Map<string, Conversation>();
     for (const conversation of this.items) {
+      if (mode !== undefined && conversation.mode !== mode) continue;
       const key = `${conversation.ownerId}:${conversation.characterId}`;
       const existing = latest.get(key);
       if (existing === undefined || conversation.createdAt > existing.createdAt)
@@ -160,6 +168,7 @@ export class InMemoryMemoryRepository implements MemoryRepository {
   async findByDedupeKey(
     userId: string,
     characterId: string,
+    realm: MemoryRealm,
     dedupeKey: string,
   ): Promise<Memory | null> {
     return (
@@ -167,6 +176,7 @@ export class InMemoryMemoryRepository implements MemoryRepository {
         (item) =>
           item.userId === userId &&
           item.characterId === characterId &&
+          item.realm === realm &&
           item.dedupeKey === dedupeKey &&
           item.status === "active",
       ) ?? null
@@ -181,6 +191,7 @@ export class InMemoryMemoryRepository implements MemoryRepository {
           item.userId === query.userId &&
           item.characterId === query.characterId &&
           statuses.includes(item.status) &&
+          (query.realms === undefined || query.realms.includes(item.realm)) &&
           (query.kinds === undefined || query.kinds.includes(item.kind)) &&
           (query.visibleInConversationId === undefined ||
             item.scope !== "conversation" ||
@@ -198,6 +209,7 @@ export class InMemoryMemoryRepository implements MemoryRepository {
       ...(patch.content === undefined ? {} : { content: patch.content }),
       ...(patch.importance === undefined ? {} : { importance: patch.importance }),
       ...(patch.status === undefined ? {} : { status: patch.status }),
+      ...(patch.realm === undefined ? {} : { realm: patch.realm }),
       ...(patch.dedupeKey === undefined ? {} : { dedupeKey: patch.dedupeKey }),
       ...(patch.embedding === undefined ? {} : { embedding: patch.embedding }),
       updatedAt,
@@ -274,6 +286,7 @@ export function createCharacterRecord(
     name,
     nickname: null,
     visibility: "private",
+    personaFrozen: false,
     currentVersionId: currentVersion.id,
     currentVersion,
     createdAt,

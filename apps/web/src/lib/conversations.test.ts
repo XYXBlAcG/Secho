@@ -33,6 +33,7 @@ function character(id: string, name: string): CharacterDto {
     name,
     nickname: null,
     visibility: "private",
+    personaFrozen: false,
     currentVersion: {
       id: "00000000-0000-4000-8000-000000000010",
       version: 1,

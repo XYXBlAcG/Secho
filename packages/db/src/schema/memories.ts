@@ -1,10 +1,12 @@
 import type {
   MemoryExtractionRunStatus,
   MemoryKind,
+  MemoryRealm,
   MemorySensitivity,
   MemoryScope,
   MemoryStatus,
 } from "@secho/contracts";
+import { sql } from "drizzle-orm";
 import {
   index,
   jsonb,
@@ -36,6 +38,10 @@ export const memories = pgTable(
     conversationId: uuid("conversation_id").references(() => conversations.id, {
       onDelete: "set null",
     }),
+    realm: text("realm", { enum: ["companion", "work", "shared"] })
+      .$type<MemoryRealm>()
+      .default("companion")
+      .notNull(),
     scope: text("scope", { enum: ["user_global", "character_user", "conversation"] })
       .$type<MemoryScope>()
       .notNull(),
@@ -72,6 +78,9 @@ export const memories = pgTable(
   },
   (table) => [
     index("idx_memories_user_character_status").on(table.userId, table.characterId, table.status),
+    uniqueIndex("uq_memories_active_dedupe")
+      .on(table.userId, table.characterId, table.realm, table.dedupeKey)
+      .where(sql`${table.status} = 'active'`),
   ],
 );
 

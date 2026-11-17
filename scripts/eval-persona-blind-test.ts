@@ -143,6 +143,7 @@ function createCharacterRecord(profile: Profile): CharacterRecord {
     name: "林晚",
     nickname: null,
     visibility: "private",
+    personaFrozen: false,
     currentVersionId: version.id,
     currentVersion: version,
     createdAt: version.createdAt,
@@ -240,10 +241,11 @@ async function main(): Promise<void> {
           promptSnapshotId: null,
           createdAt: clock.now(),
         },
+        channel: "web",
+        mode: "companion",
         model: runtime.model,
         contextWindow: config.llm.contextWindow,
         reservedOutput: config.llm.reservedOutput,
-        channel: "web",
       });
       for (const scenario of SCENARIOS) {
         const result = await runtime.provider.generateText({

@@ -491,7 +491,10 @@ try {
           ownerId,
           scenario.preset ?? amiyaPreset,
         );
-        const conversation = await conversations.create(ownerId, { characterId: character.id });
+        const conversation = await conversations.create(ownerId, {
+          characterId: character.id,
+          mode: "companion",
+        });
         const session: Session = {
           label: `${version}/${scenario.name}`,
           inputs: scenario.turns,

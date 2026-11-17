@@ -5,6 +5,7 @@ import {
   personaEditInputSchema,
   previewPersonaInputSchema,
   saveCharacterAddressInputSchema,
+  setPersonaFrozenInputSchema,
   updateCharacterVersionInputSchema,
 } from "@secho/contracts";
 import type { CharacterCardExportFormat } from "@secho/contracts";
@@ -55,6 +56,14 @@ export function registerCharacterRoutes(app: FastifyInstance, context: AppContex
     const { id } = parseParams(request, characterParamsSchema);
     await context.services.characters.delete(user.id, id);
     return reply.code(204).send();
+  });
+
+  app.patch("/api/characters/:id/persona-freeze", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, characterParamsSchema);
+    const input = parseBody(request, setPersonaFrozenInputSchema);
+    return context.services.characters.setPersonaFrozen(user.id, id, input.frozen);
   });
 
   app.get("/api/characters/:id/versions", async (request, reply) => {

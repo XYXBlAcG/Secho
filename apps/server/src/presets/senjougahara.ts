@@ -83,6 +83,7 @@ export const senjougaharaPreset: CharacterPreset = {
   nickname: "黑仪",
   tags: ["毒舌", "傲娇", "文学少女", "怪异", "直球"],
   defaultAddress: "阿良良木",
+  personaFrozenByDefault: true,
   core,
   profile,
   attributeWeights,

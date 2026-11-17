@@ -66,10 +66,11 @@ export class PersonaPreviewService {
         promptSnapshotId: null,
         createdAt: this.deps.clock.now(),
       },
+      channel: "web",
+      mode: "companion",
       model: runtime.model,
       contextWindow: this.deps.model.contextWindow,
       reservedOutput: this.deps.model.reservedOutput,
-      channel: "web",
     });
     const result = await runtime.provider.generateText({
       model: runtime.model,

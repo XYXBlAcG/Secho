@@ -1,3 +1,4 @@
+import { memoryRealmForMode } from "@secho/contracts";
 import type { LlmRequest } from "@secho/contracts";
 import type {
   Clock,
@@ -114,6 +115,7 @@ export class ConversationSummaryService {
       userId: input.userId,
       characterId: input.characterId,
       conversationId: conversation.id,
+      realm: memoryRealmForMode(conversation.mode),
       scope: "conversation",
       kind: "summary",
       content,

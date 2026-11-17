@@ -167,6 +167,7 @@ async function processPair(
   const memories = await repositories.memory.list({
     userId: pair.ownerId,
     characterId: pair.characterId,
+    realms: ["companion", "shared"],
     statuses: ["active"],
     kinds: ["episode", "promise"],
     limit: 50,
@@ -277,8 +278,10 @@ export async function runProactiveTick(
   deps: ProactiveTickDependencies,
 ): Promise<ProactiveTickSummary> {
   const now = deps.clock.now();
-  const discovered =
-    await deps.repositories.conversations.listRecentlyActive(RECENTLY_ACTIVE_LIMIT);
+  const discovered = await deps.repositories.conversations.listRecentlyActive(
+    RECENTLY_ACTIVE_LIMIT,
+    "companion",
+  );
   const pairs = discovered.slice(0, deps.maxPairs ?? PROACTIVE_TICK_MAX_PAIRS);
   const summary: ProactiveTickSummary = {
     pairs: pairs.length,

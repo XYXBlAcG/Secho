@@ -329,6 +329,7 @@ const character: CharacterRecord = {
   name: "沈见微",
   nickname: "小满",
   visibility: "private",
+  personaFrozen: false,
   currentVersionId: "version-2",
   currentVersion: {
     id: "version-2",

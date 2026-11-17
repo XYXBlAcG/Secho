@@ -1,4 +1,12 @@
 import { z } from "zod";
+import type { ConversationMode } from "./conversations.ts";
+
+export const memoryRealmSchema = z.enum(["companion", "work", "shared"]);
+export type MemoryRealm = z.infer<typeof memoryRealmSchema>;
+
+export function memoryRealmForMode(mode: ConversationMode): MemoryRealm {
+  return mode === "work" ? "work" : "companion";
+}
 
 export const memoryKindSchema = z.enum([
   "fact",
@@ -23,6 +31,7 @@ export type MemoryStatus = z.infer<typeof memoryStatusSchema>;
 export const memorySchema = z.object({
   id: z.uuid(),
   characterId: z.uuid(),
+  realm: memoryRealmSchema,
   kind: memoryKindSchema,
   scope: memoryScopeSchema,
   content: z.string(),
@@ -43,6 +52,7 @@ export const updateMemoryInputSchema = z.object({
   content: z.string().trim().min(1).max(500).optional(),
   importance: z.number().int().min(1).max(10).optional(),
   status: z.enum(["active", "deleted"]).optional(),
+  realm: z.literal("shared").optional(),
 });
 export type UpdateMemoryInput = z.infer<typeof updateMemoryInputSchema>;
 

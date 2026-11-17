@@ -1,6 +1,11 @@
 import { curatedAttributes } from "@secho/attributes";
-import { memoryKindSchema, memorySensitivitySchema, traitSignalKindSchema } from "@secho/contracts";
-import type { LlmRequest } from "@secho/contracts";
+import {
+  memoryKindSchema,
+  memoryRealmForMode,
+  memorySensitivitySchema,
+  traitSignalKindSchema,
+} from "@secho/contracts";
+import type { LlmRequest, MemoryRealm } from "@secho/contracts";
 import { z } from "zod";
 import type {
   Clock,
@@ -280,9 +285,11 @@ export class MemoryExtractionService {
     while (batches < MAX_BATCHES_PER_RUN && path.length - nextIndex >= MIN_NEW_MESSAGES) {
       const window = path.slice(nextIndex, nextIndex + WINDOW_SIZE);
       const context = path.slice(Math.max(0, nextIndex - CONTEXT_SIZE), nextIndex);
+      const realm = memoryRealmForMode(conversation.mode);
       const existing = await repositories.memory.list({
         userId: input.userId,
         characterId: input.characterId,
+        realms: [realm, "shared"],
         statuses: ["active"],
         limit: MAX_EXISTING_FOR_DEDUPE,
       });
@@ -304,6 +311,7 @@ export class MemoryExtractionService {
         const stored = await repositories.memory.findByDedupeKey(
           input.userId,
           input.characterId,
+          realm,
           dedupeKey,
         );
         if (stored) {
@@ -325,7 +333,7 @@ export class MemoryExtractionService {
       const memoryIds: string[] = [];
       for (const [index, item] of accepted.entries()) {
         const stored = await repositories.memory.insert(
-          this.toDraft(input, conversation.id, window, item, embeddings[index] ?? null, now),
+          this.toDraft(input, conversation.id, realm, window, item, embeddings[index] ?? null, now),
         );
         memoryIds.push(stored.id);
       }
@@ -377,6 +385,7 @@ export class MemoryExtractionService {
   private toDraft(
     input: MemoryExtractionInput,
     conversationId: string,
+    realm: MemoryRealm,
     window: Message[],
     item: AcceptedMemory,
     embedding: number[] | null,
@@ -387,6 +396,7 @@ export class MemoryExtractionService {
       userId: input.userId,
       characterId: input.characterId,
       conversationId,
+      realm,
       scope: "character_user",
       kind: item.memory.kind,
       content: item.memory.content,
@@ -425,7 +435,8 @@ export async function applyExtractionRun(
       input.run.characterId,
       payload.relationshipSignals,
     );
-  if (payload.traitSignals.length > 0)
+  const conversation = await input.repositories.conversations.findById(input.run.conversationId);
+  if (payload.traitSignals.length > 0 && conversation?.mode !== "work")
     await input.personaEvolution.applySignals(
       input.run.userId,
       input.run.characterId,

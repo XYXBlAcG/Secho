@@ -15,6 +15,7 @@ function memory(id: string, kind: MemoryKind, overrides: Partial<MemoryDto> = {}
   return {
     id,
     characterId: CHARACTER_ID,
+    realm: "companion",
     kind,
     scope: "character_user",
     content: `${id} 的内容`,

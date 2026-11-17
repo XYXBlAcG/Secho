@@ -105,11 +105,19 @@ async function createCharacter(
   return characterSchema.parse(await response.json());
 }
 
-async function createConversation(cookie: string, characterId: string): Promise<{ id: string }> {
+async function createConversation(cookie: string, characterId: string) {
+  return createConversationWithMode(cookie, characterId, "companion");
+}
+
+async function createConversationWithMode(
+  cookie: string,
+  characterId: string,
+  mode: "companion" | "work",
+) {
   const response = await fetch(`${baseUrl}/api/conversations`, {
     method: "POST",
     headers: { "content-type": "application/json", cookie },
-    body: JSON.stringify({ characterId }),
+    body: JSON.stringify({ characterId, mode }),
   });
   expect(response.status).toBe(201);
   return conversationSchema.parse(await response.json());
@@ -535,7 +543,7 @@ describe("attribute persona", () => {
     expect(snapshot.attributePlan?.selections.map((selection) => selection.attributeId)).toEqual(
       expect.arrayContaining(["tsundere", "silver_hair"]),
     );
-    expect(snapshot.templateVersion).toBe("chat-v13");
+    expect(snapshot.templateVersion).toBe("chat-v14");
     expect(snapshot.tokenCounts.prompt).toBeGreaterThan(0);
     expect(snapshot.hash).toHaveLength(16);
   });
@@ -835,6 +843,7 @@ describe("web managed model credentials", () => {
       userId,
       characterId: character.id,
       conversationId: null,
+      realm: "companion",
       scope: "character_user",
       kind: "preference",
       content: "对方喜欢在晚上喝热牛奶。",
@@ -853,6 +862,7 @@ describe("web managed model credentials", () => {
       userId,
       characterId: character.id,
       conversationId: null,
+      realm: "companion",
       scope: "character_user",
       kind: "boundary",
       content: "不要主动提起对方的家庭。",
@@ -1385,6 +1395,7 @@ describe("memories", () => {
       userId: input.userId,
       characterId: input.characterId,
       conversationId: null,
+      realm: "companion",
       scope: "character_user",
       kind: input.kind,
       content: input.content,
@@ -1472,5 +1483,69 @@ describe("memories", () => {
       body: JSON.stringify({ importance: 2 }),
     });
     expect(patchResponse.status).toBe(404);
+  });
+
+  it("promotes a memory to the shared realm on explicit request", async () => {
+    const email = "memory-shared@example.com";
+    const cookie = await signUp(email);
+    const userId = await userIdOf(email);
+    const character = await createCharacter(cookie);
+    const memory = await insertMemory({
+      userId,
+      characterId: character.id,
+      kind: "fact",
+      content: "用户住在杭州。",
+    });
+
+    const response = await fetch(`${baseUrl}/api/memories/${memory.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ realm: "shared" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(memorySchema.parse(await response.json()).realm).toBe("shared");
+  });
+});
+
+describe("chat modes and fixed persona", () => {
+  it("creates conversations with a mode and freezes the persona for its owner", async () => {
+    const cookie = await signUp("mode-freeze@example.com");
+    const character = await createCharacter(cookie);
+
+    const work = await createConversationWithMode(cookie, character.id, "work");
+    expect(work.mode).toBe("work");
+    const companion = await createConversation(cookie, character.id);
+    expect(companion.mode).toBe("companion");
+
+    const freezeResponse = await fetch(`${baseUrl}/api/characters/${character.id}/persona-freeze`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ frozen: true }),
+    });
+    expect(freezeResponse.status).toBe(200);
+    expect(characterSchema.parse(await freezeResponse.json()).personaFrozen).toBe(true);
+
+    const unfreezeResponse = await fetch(
+      `${baseUrl}/api/characters/${character.id}/persona-freeze`,
+      {
+        method: "PATCH",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({ frozen: false }),
+      },
+    );
+    expect(characterSchema.parse(await unfreezeResponse.json()).personaFrozen).toBe(false);
+  });
+
+  it("rejects changing another user's persona freeze", async () => {
+    const owner = await signUp("freeze-owner@example.com");
+    const character = await createCharacter(owner);
+    const stranger = await signUp("freeze-stranger@example.com");
+    const response = await fetch(`${baseUrl}/api/characters/${character.id}/persona-freeze`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: stranger },
+      body: JSON.stringify({ frozen: true }),
+    });
+    expect(response.status).toBe(404);
   });
 });

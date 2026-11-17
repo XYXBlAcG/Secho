@@ -167,7 +167,10 @@ async function fixture(text = "第一句，<secho:split>第二句？") {
       stickerPacks: ["test_pack"],
     },
   });
-  const conversation = await conversations.create(ownerId, { characterId: character.id });
+  const conversation = await conversations.create(ownerId, {
+    characterId: character.id,
+    mode: "companion",
+  });
   r.telegram.links.push({
     id: randomUUID(),
     userId: ownerId,
@@ -296,7 +299,10 @@ describe("Telegram gateway with core turns", () => {
 
   it("keeps commands outside the conversation and handles active conversation changes", async () => {
     const t = await fixture();
-    const second = await t.conversations.create(t.ownerId, { characterId: t.character.id });
+    const second = await t.conversations.create(t.ownerId, {
+      characterId: t.character.id,
+      mode: "companion",
+    });
     await t.intake([
       update(1, "/chat 2"),
       update(2, "你好"),
@@ -377,7 +383,10 @@ describe("Telegram gateway with core turns", () => {
   });
   it("cancels an unpublished Telegram turn when explicitly changing conversations", async () => {
     const t = await fixture();
-    const second = await t.conversations.create(t.ownerId, { characterId: t.character.id });
+    const second = await t.conversations.create(t.ownerId, {
+      characterId: t.character.id,
+      mode: "companion",
+    });
     await t.intake([update(1, "旧会话的输入"), update(2, "/chat 2"), update(3, "新会话的输入")]);
     await t.generate();
     expect(t.provider.requests).toHaveLength(1);

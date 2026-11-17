@@ -17,6 +17,7 @@ interface MemoryInput {
   importance?: number;
   kind?: MemoryKind;
   sensitivity?: MemorySensitivity;
+  realm?: Memory["realm"];
   scope?: MemoryScope;
   conversationId?: string | null;
   userId?: string;
@@ -35,6 +36,7 @@ async function seedMemory(
     userId: input.userId ?? USER_ID,
     characterId: input.characterId ?? CHARACTER_ID,
     conversationId: input.conversationId ?? null,
+    realm: input.realm ?? "companion",
     scope: input.scope ?? "character_user",
     kind: input.kind ?? "fact",
     content: input.content,
@@ -77,6 +79,7 @@ describe("createMemoryRetriever", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "咖啡",
     });
 
@@ -96,6 +99,7 @@ describe("createMemoryRetriever", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "咖啡 密码",
     });
 
@@ -135,6 +139,7 @@ describe("createMemoryRetriever", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "咖啡",
     });
 
@@ -173,6 +178,7 @@ describe("createMemoryRetriever", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "推荐话题",
     });
 
@@ -188,6 +194,7 @@ describe("createMemoryRetriever", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "咖啡",
     });
 
@@ -207,6 +214,7 @@ describe("createMemoryRetriever", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "咖啡",
     });
 
@@ -221,6 +229,7 @@ describe("createMemoryRetriever", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "咖啡",
     });
 
@@ -239,6 +248,7 @@ describe("createMemoryRetriever", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "咖啡",
     });
 
@@ -265,6 +275,7 @@ describe("createMemoryRetriever conversation scope", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "用户",
     });
 
@@ -310,6 +321,7 @@ describe("createMemoryRetriever conversation scope", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "咖啡考试",
     });
 
@@ -342,6 +354,7 @@ describe("createMemoryRetriever conversation scope", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "咖啡考试",
     });
 
@@ -373,9 +386,43 @@ describe("createMemoryRetriever conversation scope", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "咖啡",
     });
 
     expect(memories.map((memory) => memory.id)).toEqual(["own"]);
+  });
+
+  it("only recalls memories from the active mode and explicitly shared ones", async () => {
+    const repository = new InMemoryMemoryRepository();
+    await seedMemory(repository, { id: "story", content: "用户和角色一起看过星星" });
+    await seedMemory(repository, {
+      id: "work-task",
+      content: "用户托角色查限定周边",
+      realm: "work",
+    });
+    await seedMemory(repository, {
+      id: "shared-fact",
+      content: "用户住在杭州",
+      realm: "shared",
+    });
+
+    const companion = await createRetriever(repository).retrieve({
+      userId: USER_ID,
+      characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
+      realm: "companion",
+      query: "星星 周边 杭州",
+    });
+    const work = await createRetriever(repository).retrieve({
+      userId: USER_ID,
+      characterId: CHARACTER_ID,
+      conversationId: CONVERSATION_ID,
+      realm: "work",
+      query: "星星 周边 杭州",
+    });
+
+    expect(companion.map((memory) => memory.id).sort()).toEqual(["shared-fact", "story"]);
+    expect(work.map((memory) => memory.id).sort()).toEqual(["shared-fact", "work-task"]);
   });
 });

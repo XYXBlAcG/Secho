@@ -6,7 +6,9 @@ import type {
   LlmUsage,
 } from "@secho/contracts";
 import {
+  chatModeForConversation,
   extractStickerIntents,
+  memoryRealmForMode,
   parseRoleReply,
   LlmError,
   PromptBudgetError,
@@ -221,6 +223,7 @@ export class ChatService {
       userId: input.ownerId,
       characterId: conversation.characterId,
       conversationId: conversation.id,
+      realm: memoryRealmForMode(conversation.mode),
       query: [currentMessage.content, ...history.slice(-4).map((message) => message.content)].join(
         "\n",
       ),
@@ -244,6 +247,7 @@ export class ChatService {
         history,
         currentMessage,
         channel,
+        mode: chatModeForConversation(conversation.mode),
         model: runtime.model,
         contextWindow: model.contextWindow - inputTokens,
         reservedOutput: model.reservedOutput,

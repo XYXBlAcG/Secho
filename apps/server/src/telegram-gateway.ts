@@ -522,6 +522,7 @@ export class TelegramGateway {
     }
     const conversation = await this.conversationService.create(link.userId, {
       characterId: target.id,
+      mode: "companion",
     });
     if (link.activeConversationId)
       await this.chat.cancelPending(link.userId, link.activeConversationId, chatId);

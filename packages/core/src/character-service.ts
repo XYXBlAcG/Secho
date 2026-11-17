@@ -49,6 +49,7 @@ export class CharacterService {
       attributeWeights: AttributeWeights;
       sourceCard: Record<string, unknown>;
       loreEntries: ParsedLoreEntry[];
+      personaFrozen: boolean;
     },
   ): Promise<CharacterDto> {
     const record = await this.deps.characters.createWithVersion({
@@ -62,6 +63,7 @@ export class CharacterService {
       attributeWeights: input.attributeWeights,
       sourceCard: input.sourceCard,
       loreEntries: input.loreEntries.map((entry) => ({ ...entry, id: this.deps.ids.next() })),
+      personaFrozen: input.personaFrozen,
       createdAt: this.deps.clock.now(),
     });
     return toCharacterDto(record);
@@ -76,6 +78,7 @@ export class CharacterService {
       attributeWeights: input.attributeWeights ?? {},
       sourceCard: {},
       loreEntries: [],
+      personaFrozen: false,
     });
   }
 
@@ -88,6 +91,7 @@ export class CharacterService {
       attributeWeights: preset.attributeWeights,
       sourceCard: { preset: preset.id },
       loreEntries: [],
+      personaFrozen: preset.personaFrozenByDefault,
     });
     if (preset.defaultAddress !== null)
       await this.deps.addresses.upsert({
@@ -97,6 +101,16 @@ export class CharacterService {
         updatedAt: this.deps.clock.now(),
       });
     return character;
+  }
+
+  async setPersonaFrozen(
+    ownerId: string,
+    characterId: string,
+    frozen: boolean,
+  ): Promise<CharacterDto> {
+    const updated = await this.deps.characters.setPersonaFrozen(ownerId, characterId, frozen);
+    if (!updated) throw new ChatServiceError("character_not_found", "角色不存在");
+    return toCharacterDto(updated);
   }
 
   async createVersion(
@@ -175,6 +189,7 @@ export class CharacterService {
       attributeWeights: {},
       sourceCard: card.sourceCard,
       loreEntries: card.loreEntries,
+      personaFrozen: false,
     });
   }
 

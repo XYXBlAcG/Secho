@@ -137,7 +137,10 @@ export async function evaluateConversationRevision(
     ]);
     for (const preset of presets) {
       const character = await characters.createFromPreset(ownerId, preset);
-      const conversation = await conversations.create(ownerId, { characterId: character.id });
+      const conversation = await conversations.create(ownerId, {
+        characterId: character.id,
+        mode: "companion",
+      });
       const session: Session = {
         stage,
         character: preset.id,

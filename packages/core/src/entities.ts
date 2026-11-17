@@ -12,7 +12,9 @@ import type {
   AttributeWeights,
   CharacterCore,
   CharacterProfile,
+  ConversationMode,
   MemoryKind,
+  MemoryRealm,
   MemoryScope,
   MemorySensitivity,
   MemoryStatus,
@@ -26,7 +28,6 @@ import type {
 
 export type CharacterVisibility = "private" | "public";
 export type LlmProviderName = "fake" | "openai-compatible" | "opencode-go" | "ollama";
-export type ConversationMode = "companion" | "stage" | "work";
 export type MessageSenderType = "user" | "character" | "system";
 
 export interface CharacterVersionSnapshot {
@@ -54,6 +55,7 @@ export interface CharacterRecord {
   name: string;
   nickname: string | null;
   visibility: CharacterVisibility;
+  personaFrozen: boolean;
   currentVersionId: string;
   currentVersion: CharacterVersion;
   createdAt: Date;
@@ -93,6 +95,7 @@ export interface CharacterPreset {
   nickname: string | null;
   tags: string[];
   defaultAddress: string | null;
+  personaFrozenByDefault: boolean;
   core: CharacterCore;
   profile?: CharacterProfile | null;
   attributeWeights: AttributeWeights;
@@ -206,6 +209,7 @@ export interface Memory {
   userId: string;
   characterId: string;
   conversationId: string | null;
+  realm: MemoryRealm;
   scope: MemoryScope;
   kind: MemoryKind;
   content: string;
@@ -227,6 +231,7 @@ export interface MemoryDraft {
   userId: string;
   characterId: string;
   conversationId: string | null;
+  realm: MemoryRealm;
   scope: MemoryScope;
   kind: MemoryKind;
   content: string;

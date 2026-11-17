@@ -89,6 +89,7 @@ export const banamiPreset: CharacterPreset = {
   nickname: "杏菜",
   tags: ["元气", "大胃王", "败犬", "文艺部", "青梅竹马", "嘴硬心软"],
   defaultAddress: "温水",
+  personaFrozenByDefault: true,
   core,
   profile,
   attributeWeights,

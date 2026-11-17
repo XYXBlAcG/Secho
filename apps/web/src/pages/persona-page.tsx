@@ -12,6 +12,7 @@ import {
   usePersonaState,
   useRelationship,
   useRollbackPersona,
+  useSetPersonaFrozen,
   useUpdateRelationshipIntent,
 } from "../lib/queries.ts";
 
@@ -27,6 +28,7 @@ function PersonaPage({ characterId }: { characterId: string }) {
   const personaState = usePersonaState(characterId);
   const updateIntent = useUpdateRelationshipIntent(characterId);
   const rollback = useRollbackPersona(characterId);
+  const setFrozen = useSetPersonaFrozen(characterId);
 
   if (
     isUnauthorizedError(character.error) ||
@@ -70,6 +72,38 @@ function PersonaPage({ characterId }: { characterId: string }) {
       </header>
 
       <section className="mx-auto w-full max-w-2xl px-3 lg:max-w-5xl">
+        {character.data !== undefined && (
+          <div className="pt-3">
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-panel/70 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-sm text-ink">固定人格</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                  {character.data.personaFrozen
+                    ? "已停止自动调整与长期衰减，手动修改仍走角色版本。"
+                    : "对话会缓慢调整性格倾向，可以在这里固定。"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFrozen.mutate(!character.data.personaFrozen)}
+                disabled={setFrozen.isPending}
+                aria-pressed={character.data.personaFrozen}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-xs transition-colors disabled:opacity-40 ${
+                  character.data.personaFrozen
+                    ? "bg-accent/15 text-accent"
+                    : "bg-canvas/60 text-muted hover:text-ink"
+                }`}
+              >
+                {setFrozen.isPending ? "保存中" : character.data.personaFrozen ? "已固定" : "固定"}
+              </button>
+            </div>
+            {setFrozen.error !== null && (
+              <div className="mt-2">
+                <ErrorBar message={setFrozen.error.message} />
+              </div>
+            )}
+          </div>
+        )}
         {character.error !== null && (
           <div className="pt-3">
             <ErrorBar

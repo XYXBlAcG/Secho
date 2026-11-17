@@ -61,7 +61,10 @@ async function setup() {
       exampleDialogue: "",
     },
   });
-  const conversation = await conversations.create(ownerId, { characterId: character.id });
+  const conversation = await conversations.create(ownerId, {
+    characterId: character.id,
+    mode: "companion",
+  });
   const chat = new ChatService(deps);
   return {
     f,
@@ -192,6 +195,7 @@ describe("persistent conversation turns and deletion", () => {
       userId: t.ownerId,
       characterId: t.character.id,
       conversationId: t.conversation.id,
+      realm: "companion" as const,
       scope: "character_user" as const,
       kind: "fact" as const,
       content: "测试记忆",

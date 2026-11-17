@@ -76,6 +76,7 @@ describe("CharacterService", () => {
       nickname: "小例",
       tags: ["元气"],
       defaultAddress: "小温",
+      personaFrozenByDefault: false,
       core: {
         description: "预设描述",
         personality: "预设性格",
@@ -116,7 +117,10 @@ describe("ConversationService", () => {
       },
     });
 
-    const conversation = await conversations.create(OWNER_ID, { characterId: character.id });
+    const conversation = await conversations.create(OWNER_ID, {
+      characterId: character.id,
+      mode: "companion",
+    });
 
     expect(conversation.characterVersionId).toBe(character.currentVersion.id);
     expect(conversation.title).toBe("小满");
@@ -138,8 +142,14 @@ describe("ConversationService", () => {
         exampleDialogue: "",
       },
     });
-    const empty = await conversations.create(OWNER_ID, { characterId: character.id });
-    const active = await conversations.create(OWNER_ID, { characterId: character.id });
+    const empty = await conversations.create(OWNER_ID, {
+      characterId: character.id,
+      mode: "companion",
+    });
+    const active = await conversations.create(OWNER_ID, {
+      characterId: character.id,
+      mode: "companion",
+    });
     fixture.repositories.messages.items.push(
       {
         id: "m1",
@@ -186,7 +196,10 @@ describe("ConversationService", () => {
         exampleDialogue: "",
       },
     });
-    const conversation = await conversations.create(OWNER_ID, { characterId: character.id });
+    const conversation = await conversations.create(OWNER_ID, {
+      characterId: character.id,
+      mode: "companion",
+    });
     fixture.repositories.messages.items.push(
       {
         id: "m1",
@@ -230,7 +243,10 @@ describe("Conversation branches", () => {
         exampleDialogue: "",
       },
     });
-    const conversation = await conversations.create(OWNER_ID, { characterId: character.id });
+    const conversation = await conversations.create(OWNER_ID, {
+      characterId: character.id,
+      mode: "companion",
+    });
     const userMessage = {
       id: "message-user",
       conversationId: conversation.id,
@@ -301,5 +317,32 @@ describe("Conversation branches", () => {
     await expect(
       conversations.switchActiveLeaf(OWNER_ID, conversation.id, { messageId: "missing" }),
     ).rejects.toMatchObject({ code: "branch_not_found" });
+  });
+
+  it("records the chat mode chosen when the conversation is created", async () => {
+    const fixture = createCoreFixture();
+    const { characters, conversations } = build(fixture);
+    const character = await characters.create(OWNER_ID, {
+      name: "小满",
+      core: {
+        description: "设定",
+        personality: "",
+        scenario: "",
+        firstMessage: "",
+        exampleDialogue: "",
+      },
+    });
+
+    const work = await conversations.create(OWNER_ID, {
+      characterId: character.id,
+      mode: "work",
+    });
+    const companion = await conversations.create(OWNER_ID, {
+      characterId: character.id,
+      mode: "companion",
+    });
+
+    expect(work.mode).toBe("work");
+    expect(companion.mode).toBe("companion");
   });
 });

@@ -38,7 +38,10 @@ async function setup() {
     ids: f.ids,
     clock: f.clock,
   });
-  const conversation = await conversations.create("owner", { characterId: c.id });
+  const conversation = await conversations.create("owner", {
+    characterId: c.id,
+    mode: "companion",
+  });
   const attachments = new AttachmentService({
     repositories: f.repositories,
     unitOfWork: f.repositories,

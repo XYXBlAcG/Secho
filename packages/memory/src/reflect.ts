@@ -56,6 +56,7 @@ export class DailyReflectionService {
     const memories = await this.deps.memory.list({
       userId: input.userId,
       characterId: input.characterId,
+      realms: ["companion", "shared"],
       statuses: ["active"],
       kinds: REFLECTION_KINDS,
       limit: MEMORY_SCAN_LIMIT,
@@ -69,6 +70,7 @@ export class DailyReflectionService {
     const previous = await this.deps.memory.findByDedupeKey(
       input.userId,
       input.characterId,
+      "companion",
       dedupeKey,
     );
     if (previous && now.getTime() - previous.updatedAt.getTime() < REFLECTION_INTERVAL_MS)
@@ -99,6 +101,7 @@ export class DailyReflectionService {
       userId: input.userId,
       characterId: input.characterId,
       conversationId: null,
+      realm: "companion",
       scope: "character_user",
       kind: "summary",
       content,

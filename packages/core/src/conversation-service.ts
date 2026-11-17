@@ -42,7 +42,7 @@ export class ConversationService {
       ownerId,
       characterId: character.id,
       characterVersionId: character.currentVersionId,
-      mode: "companion",
+      mode: input.mode,
       title: input.title ?? character.name,
       createdAt: this.deps.clock.now(),
     });

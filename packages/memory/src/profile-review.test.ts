@@ -53,6 +53,7 @@ async function seedMemory(
     userId: USER_ID,
     characterId: CHARACTER_ID,
     conversationId: null,
+    realm: "companion",
     scope: "character_user",
     kind: input.kind ?? "fact",
     content: input.content,

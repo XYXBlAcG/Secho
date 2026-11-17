@@ -127,6 +127,7 @@ async function seedMemory(fixture: Fixture, content: string): Promise<Memory> {
     userId: USER_ID,
     characterId: CHARACTER_ID,
     conversationId: null,
+    realm: "companion",
     scope: "character_user",
     kind: "fact",
     content,

@@ -137,6 +137,7 @@ async function seedMemory(fixture: Fixture, input: MemorySeed): Promise<Memory> 
     userId: USER_ID,
     characterId: CHARACTER_ID,
     conversationId: input.conversationId ?? null,
+    realm: "companion",
     scope: input.scope ?? "character_user",
     kind: input.kind ?? "fact",
     content: input.content ?? `记忆 ${input.id}`,
@@ -231,6 +232,7 @@ describe("conversation summary sensitivity propagation", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "第1条消息",
     });
     expect(retrieved.map((memory) => memory.id)).not.toContain("summary-1");
@@ -265,6 +267,7 @@ describe("conversation summary sensitivity propagation", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "第1条消息",
     });
     expect(retrieved.map((memory) => memory.id)).toContain("summary-1");
@@ -336,6 +339,7 @@ describe("reflection sensitivity propagation", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "记忆 secret-fact",
     });
     expect(retrieved.map((memory) => memory.id)).not.toContain("reflection-1");
@@ -359,6 +363,7 @@ describe("reflection sensitivity propagation", () => {
       userId: USER_ID,
       characterId: CHARACTER_ID,
       conversationId: CONVERSATION_ID,
+      realm: "companion",
       query: "记忆 fact",
     });
     expect(retrieved.map((memory) => memory.id)).toContain("reflection-1");

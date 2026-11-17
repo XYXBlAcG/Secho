@@ -250,4 +250,26 @@ describe("CharacterService deep profile", () => {
     const exported = await service.exportCard(OWNER_ID, created.id, "v2");
     expect(exported.data.extensions).toEqual({});
   });
+
+  it("applies the fixed-persona default of a preset and lets the owner toggle it", async () => {
+    const fixture = createCoreFixture();
+    const service = build(fixture);
+    const created = await service.createFromPreset(OWNER_ID, {
+      id: "preset-fixed",
+      name: "林晚",
+      nickname: null,
+      tags: [],
+      defaultAddress: null,
+      personaFrozenByDefault: true,
+      core,
+      attributeWeights: {},
+    });
+    expect(created.personaFrozen).toBe(true);
+
+    const loosened = await service.setPersonaFrozen(OWNER_ID, created.id, false);
+    expect(loosened.personaFrozen).toBe(false);
+
+    const custom = await service.create(OWNER_ID, { name: "小满", core });
+    expect(custom.personaFrozen).toBe(false);
+  });
 });

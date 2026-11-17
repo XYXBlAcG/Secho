@@ -1,5 +1,9 @@
 import type { CharacterDto, ConversationDto } from "@secho/contracts";
-import { conversationPreview, conversationTitle } from "../lib/conversations.ts";
+import {
+  CONVERSATION_MODE_LABELS,
+  conversationPreview,
+  conversationTitle,
+} from "../lib/conversations.ts";
 import { formatConversationTime } from "../lib/time.ts";
 
 interface ConversationListProps {
@@ -40,6 +44,9 @@ export function ConversationList({
                 )}
                 <span className="min-w-0 flex-1 truncate text-xs font-normal text-muted">
                   {conversationPreview(conversation)}
+                </span>
+                <span className="shrink-0 rounded-full bg-canvas/60 px-1.5 py-0.5 text-[10px] text-muted">
+                  {CONVERSATION_MODE_LABELS[conversation.mode]}
                 </span>
                 <span className="shrink-0 text-[11px] tabular-nums text-muted/70">
                   {formatConversationTime(lastActivityAt)}

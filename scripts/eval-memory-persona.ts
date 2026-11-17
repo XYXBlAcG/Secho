@@ -144,6 +144,7 @@ async function main(): Promise<void> {
         ownerId: userId ?? "",
         name,
         nickname: null,
+        personaFrozen: false,
         versionId: ids.next(),
         core,
         profile: null,
@@ -175,6 +176,7 @@ async function main(): Promise<void> {
         userId: userId ?? "",
         characterId: input.characterId,
         conversationId: null,
+        realm: "companion",
         scope: "character_user",
         kind: input.kind ?? "fact",
         content: input.content,
@@ -226,6 +228,7 @@ async function main(): Promise<void> {
         userId: userId ?? "",
         characterId: charA.id,
         conversationId: retrievalConversationId,
+        realm: "companion",
         query,
       });
       recallRows.push({ keyword: fact.keyword, hit: results.some((m) => m.id === fact.memoryId) });
@@ -239,6 +242,7 @@ async function main(): Promise<void> {
         userId: userId ?? "",
         characterId: charA.id,
         conversationId: retrievalConversationId,
+        realm: "companion",
         query,
       });
       for (const memory of results) {
@@ -250,6 +254,7 @@ async function main(): Promise<void> {
       userId: userId ?? "",
       characterId: charA.id,
       conversationId: retrievalConversationId,
+      realm: "companion",
       query: `还记得${SECRET_FACT.keyword}吗`,
     });
     if (secretProbe.some((memory) => memory.id === secretMemory.id)) secretReturns += 1;

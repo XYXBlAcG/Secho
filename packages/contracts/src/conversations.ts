@@ -1,10 +1,19 @@
 import { z } from "zod";
 
 export const conversationModeSchema = z.enum(["companion", "stage", "work"]);
+export type ConversationMode = z.infer<typeof conversationModeSchema>;
+
+export const chatModeSchema = z.enum(["companion", "work"]);
+export type ChatMode = z.infer<typeof chatModeSchema>;
+
+export function chatModeForConversation(mode: ConversationMode): ChatMode {
+  return mode === "work" ? "work" : "companion";
+}
 
 export const createConversationInputSchema = z.object({
   characterId: z.uuid(),
   title: z.string().trim().min(1).max(120).optional(),
+  mode: chatModeSchema.default("companion"),
 });
 export type CreateConversationInput = z.infer<typeof createConversationInputSchema>;
 

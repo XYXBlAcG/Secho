@@ -45,7 +45,7 @@ function MemoryPage({ characterId }: { characterId: string }) {
 
   const startChat = () => {
     createConversation.mutate(
-      { characterId },
+      { characterId, mode: "companion" },
       {
         onSuccess: (conversation) => {
           void navigate(`/chat/${conversation.id}`);

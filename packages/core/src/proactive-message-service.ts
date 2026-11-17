@@ -95,6 +95,7 @@ export class ProactiveMessageService {
       userId: input.ownerId,
       characterId: conversation.characterId,
       conversationId: conversation.id,
+      realm: "companion",
       query: this.buildMemoryQuery(history, input.trigger),
       relationshipFit: relationshipFit(relationship),
     });
@@ -120,6 +121,7 @@ export class ProactiveMessageService {
       history,
       currentMessage: syntheticMessage,
       channel: PROACTIVE_CHANNEL,
+      mode: "companion",
       model: runtime.model,
       contextWindow:
         this.deps.model.contextWindow -

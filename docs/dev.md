@@ -139,6 +139,13 @@ docker compose up -d
 
 角色预设用于新建角色；已有实例和会话继续使用各自绑定的版本。语言编排及通用属性调整对现有会话生效，预设中的示范与资料由所绑定的角色版本决定。真实对话样本及版本比较见[评测说明](./eval/character-dialogue/review.md)。
 
+## 固定人格与聊天模式
+
+- 固定人格：角色级 `characters.persona_frozen`。开启后 [PersonaEvolutionService](../packages/core/src/persona-evolution-service.ts) 的自动信号与每日衰减直接返回空；当前偏移保留，历史账本不变，显式回滚与手动编辑（新角色版本）仍可用。预设默认见 [presets](../apps/server/src/presets/index.ts)；接口 `PATCH /api/characters/:id/persona-freeze`，入口见 [人格页](../apps/web/src/pages/persona-page.tsx)。
+- 聊天模式：会话创建时确定 `mode`（`companion` 沉浸聊天、`work` 角色助手；`stage` 保留未开放）。提示词按模式注入 [composer.ts](../packages/llm/src/composer.ts) 的 `conversation_mode` 段；Web 新建会话选择模式，聊天页可在同角色另一模式间切换（没有会话时自动新建）。
+- 记忆模式隔离：`memories.realm`（`companion`/`work`/`shared`，默认跟随来源会话）。检索只取当前模式与 `shared`；用户可在记忆页把现实事实标为共享；`work` 会话抽取不产出人格信号，主动消息只选择沉浸会话。实现见 [retriever.ts](../packages/memory/src/retriever.ts)、[extraction.ts](../packages/memory/src/extraction.ts)。
+- 迁移 0025 新增 `characters.persona_frozen`、`memories.realm`，并重建带 realm 的去重唯一索引。
+
 ## 敏感信息（密钥/Token）约定
 
 - LLM API Key、OpenCode Go Key、Telegram BotFather Token 等敏感凭据一律由**用户本人在 Web 设置页填写/更换/清除**，服务端加密存储（AES-256-GCM，仅回显末四位）。

@@ -72,6 +72,15 @@ export function MemoryItem({ memory, saving, deleting, onSave, onDelete }: Memor
     }
   };
 
+  const share = async () => {
+    setError(null);
+    try {
+      await onSave({ realm: "shared" });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "共享失败");
+    }
+  };
+
   if (editing) {
     return (
       <li className="flex flex-col gap-2 px-3 py-2.5">
@@ -151,6 +160,9 @@ export function MemoryItem({ memory, saving, deleting, onSave, onDelete }: Memor
             />
           ))}
         </span>
+        <span className="shrink-0 text-[11px] text-muted/70">
+          {memory.realm === "shared" ? "两种模式共享" : memory.realm === "work" ? "助手" : "沉浸"}
+        </span>
         {isSensitiveMemory(memory.sensitivity) && (
           <span
             className={`shrink-0 text-[11px] ${
@@ -186,16 +198,28 @@ export function MemoryItem({ memory, saving, deleting, onSave, onDelete }: Memor
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setConfirmingDelete(true);
-              }}
-              className="text-muted/60 transition-colors hover:text-danger"
-            >
-              删除
-            </button>
+            <>
+              {memory.realm !== "shared" && (
+                <button
+                  type="button"
+                  onClick={() => void share()}
+                  disabled={saving}
+                  className="text-muted/70 transition-colors hover:text-accent disabled:opacity-40"
+                >
+                  共享到两种模式
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setConfirmingDelete(true);
+                }}
+                className="text-muted/60 transition-colors hover:text-danger"
+              >
+                删除
+              </button>
+            </>
           )}
         </div>
       </div>

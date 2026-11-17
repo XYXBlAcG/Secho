@@ -44,6 +44,7 @@ async function createCharacter(ownerId: string): Promise<string> {
     ownerId,
     name: "小满",
     nickname: null,
+    personaFrozen: false,
     versionId: randomUUID(),
     core,
     profile: null,

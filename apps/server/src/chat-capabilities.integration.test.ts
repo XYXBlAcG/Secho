@@ -49,6 +49,7 @@ async function setup() {
   });
   const conversation = await context.services.conversations.create(ownerId, {
     characterId: character.id,
+    mode: "companion",
   });
   return { cookie, ownerId, character, conversation };
 }

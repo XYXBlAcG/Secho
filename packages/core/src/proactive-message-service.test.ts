@@ -74,7 +74,10 @@ async function seed(fixture: CoreFixture): Promise<Seed> {
       exampleDialogue: "",
     },
   });
-  const conversation = await conversations.create(OWNER_ID, { characterId: character.id });
+  const conversation = await conversations.create(OWNER_ID, {
+    characterId: character.id,
+    mode: "companion",
+  });
   for await (const event of chat.send({
     ownerId: OWNER_ID,
     conversationId: conversation.id,

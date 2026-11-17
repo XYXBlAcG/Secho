@@ -142,6 +142,14 @@ export function fetchCharacter(characterId: string): Promise<CharacterDto> {
   return requestJson(`/api/characters/${encodeURIComponent(characterId)}`, characterSchema);
 }
 
+export function setPersonaFrozen(characterId: string, frozen: boolean): Promise<CharacterDto> {
+  return requestJson(
+    `/api/characters/${encodeURIComponent(characterId)}/persona-freeze`,
+    characterSchema,
+    { method: "PATCH", body: { frozen } },
+  );
+}
+
 export function createCharacter(input: CreateCharacterInput): Promise<CharacterDto> {
   return requestJson("/api/characters", characterSchema, { method: "POST", body: input });
 }

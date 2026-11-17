@@ -29,7 +29,10 @@ async function setup() {
       exampleDialogue: "",
     },
   });
-  const conversation = await conversations.create("owner", { characterId: character.id });
+  const conversation = await conversations.create("owner", {
+    characterId: character.id,
+    mode: "companion",
+  });
   const chat = new ChatService({ ...f, unitOfWork: f.repositories });
   return { f, chat, characters, conversationId: conversation.id, characterId: character.id };
 }

@@ -21,6 +21,7 @@ describe("built-in voice prompt and card round trip", () => {
         name: preset.name,
         nickname: preset.nickname,
         visibility: "private",
+        personaFrozen: false,
         currentVersionId: "version",
         createdAt: at,
         currentVersion: {
@@ -54,6 +55,7 @@ describe("built-in voice prompt and card round trip", () => {
           createdAt: at,
         },
         channel: "web" as const,
+        mode: "companion" as const,
         model: "test",
         contextWindow: 8000,
         reservedOutput: 1024,

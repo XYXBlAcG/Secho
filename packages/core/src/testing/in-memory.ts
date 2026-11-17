@@ -5,7 +5,7 @@ import type {
   SearchSettings,
   ChatTools,
 } from "../index.ts";
-import type { ImageAttachmentDto } from "@secho/contracts";
+import type { ChatMode, ImageAttachmentDto, MemoryRealm } from "@secho/contracts";
 import type { ChatTurn, ChatTurnRepository } from "../index.ts";
 import type {
   AttributeDefinition,
@@ -151,6 +151,7 @@ export class InMemoryCharacterRepository implements CharacterRepository {
       name: input.name,
       nickname: input.nickname,
       visibility: "private",
+      personaFrozen: input.personaFrozen,
       currentVersionId: version.id,
       currentVersion: version,
       createdAt: input.createdAt,
@@ -196,6 +197,19 @@ export class InMemoryCharacterRepository implements CharacterRepository {
     if (!version) throw new Error(`version ${versionId} 不存在`);
     character.currentVersionId = version.id;
     character.currentVersion = version;
+    return character;
+  }
+
+  async setPersonaFrozen(
+    ownerId: string,
+    characterId: string,
+    frozen: boolean,
+  ): Promise<CharacterRecord | null> {
+    const character = this.characters.find(
+      (item) => item.id === characterId && item.ownerId === ownerId,
+    );
+    if (!character) return null;
+    character.personaFrozen = frozen;
     return character;
   }
 
@@ -285,13 +299,14 @@ export class InMemoryConversationRepository implements ConversationRepository {
     if (conversation) conversation.memoryCursorMessageId = messageId;
   }
 
-  async listRecentlyActive(limit: number): Promise<RecentlyActiveConversation[]> {
+  async listRecentlyActive(limit: number, mode?: ChatMode): Promise<RecentlyActiveConversation[]> {
     const messages = this.messages?.items ?? [];
     const latestActivity = new Map<
       string,
       { entry: RecentlyActiveConversation; activityAt: number }
     >();
     for (const conversation of this.items) {
+      if (mode !== undefined && conversation.mode !== mode) continue;
       const latest = messages
         .filter((message) => message.conversationId === conversation.id)
         .reduce<Message | null>(
@@ -507,6 +522,7 @@ export class InMemoryMemoryRepository implements MemoryRepository {
   async findByDedupeKey(
     userId: string,
     characterId: string,
+    realm: MemoryRealm,
     dedupeKey: string,
   ): Promise<Memory | null> {
     return (
@@ -514,6 +530,7 @@ export class InMemoryMemoryRepository implements MemoryRepository {
         (item) =>
           item.userId === userId &&
           item.characterId === characterId &&
+          item.realm === realm &&
           item.dedupeKey === dedupeKey &&
           item.status === "active",
       ) ?? null
@@ -528,6 +545,7 @@ export class InMemoryMemoryRepository implements MemoryRepository {
           item.userId === query.userId &&
           item.characterId === query.characterId &&
           statuses.includes(item.status) &&
+          (query.realms === undefined || query.realms.includes(item.realm)) &&
           (query.kinds === undefined || query.kinds.includes(item.kind)) &&
           (query.visibleInConversationId === undefined ||
             item.scope !== "conversation" ||
@@ -546,6 +564,7 @@ export class InMemoryMemoryRepository implements MemoryRepository {
       ...(patch.content === undefined ? {} : { content: patch.content }),
       ...(patch.importance === undefined ? {} : { importance: patch.importance }),
       ...(patch.status === undefined ? {} : { status: patch.status }),
+      ...(patch.realm === undefined ? {} : { realm: patch.realm }),
       ...(patch.dedupeKey === undefined ? {} : { dedupeKey: patch.dedupeKey }),
       ...(patch.embedding === undefined ? {} : { embedding: patch.embedding }),
       updatedAt,

@@ -37,6 +37,7 @@ export function createMemoryRetriever(deps: MemoryRetrieverDependencies): Memory
       const memories = await deps.repository.list({
         userId: input.userId,
         characterId: input.characterId,
+        realms: [input.realm, "shared"],
         statuses: ["active"],
         visibleInConversationId: input.conversationId,
         limit: CANDIDATE_LIMIT,

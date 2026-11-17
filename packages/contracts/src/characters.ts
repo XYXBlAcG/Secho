@@ -92,10 +92,14 @@ export const characterSchema = z.object({
   name: z.string(),
   nickname: z.string().nullable(),
   visibility: characterVisibilitySchema,
+  personaFrozen: z.boolean(),
   currentVersion: characterVersionSchema,
   createdAt: z.iso.datetime(),
 });
 export type CharacterDto = z.infer<typeof characterSchema>;
+
+export const setPersonaFrozenInputSchema = z.object({ frozen: z.boolean() });
+export type SetPersonaFrozenInput = z.infer<typeof setPersonaFrozenInputSchema>;
 
 export const characterVersionListSchema = z.array(characterVersionSchema);
 export type CharacterVersionListDto = z.infer<typeof characterVersionListSchema>;
@@ -144,6 +148,7 @@ export const characterPresetSchema = z.object({
   description: z.string(),
   tags: z.array(z.string()),
   defaultAddress: z.string().max(24).nullable().optional(),
+  personaFrozenByDefault: z.boolean().default(false),
 });
 export type CharacterPresetDto = z.infer<typeof characterPresetSchema>;
 

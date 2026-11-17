@@ -129,6 +129,39 @@ async function build(attributeWeights: AttributeWeights = {}) {
 }
 
 describe("PersonaEvolutionService", () => {
+  it("stops automatic updates and decay for a fixed persona but keeps explicit rollback", async () => {
+    const { service, characters, characterId } = await build({
+      gentle: { weight: 50, locked: false },
+    });
+    const signal: TraitSignal = {
+      attributeId: "gentle",
+      direction: 1,
+      strength: 5,
+      kind: "explicit_preference",
+      confidence: 1,
+      note: "用户表示喜欢温和的回应",
+    };
+    await service.applySignals(OWNER, characterId, [signal], ["message-1"]);
+    const adapted = (await service.getState(OWNER, characterId)).adaptations.find(
+      (item) => item.attributeId === "gentle",
+    );
+    expect(adapted?.offset).toBeGreaterThan(0);
+
+    await characters.setPersonaFrozen(OWNER, characterId, true);
+    const applied = await service.applySignals(OWNER, characterId, [signal], ["message-2"]);
+    expect(applied.updates).toHaveLength(0);
+    await expect(service.decay(OWNER, characterId)).resolves.toEqual([]);
+    const frozen = (await service.getState(OWNER, characterId)).adaptations.find(
+      (item) => item.attributeId === "gentle",
+    );
+    expect(frozen?.offset).toBe(adapted?.offset);
+
+    const rolledBack = await service.rollback(OWNER, characterId, {});
+    expect(
+      rolledBack.adaptations.find((item) => item.attributeId === "gentle" && item.offset !== 0),
+    ).toBeUndefined();
+  });
+
   it("projects offsets from the update ledger with a ±25 clamp", async () => {
     const { service, characterId } = await build({ curious: { weight: 50, locked: false } });
     await service.applySignals(

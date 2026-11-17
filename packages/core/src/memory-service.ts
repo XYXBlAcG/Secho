@@ -49,6 +49,7 @@ export class MemoryService {
     const patch: MemoryUpdatePatch = {
       ...(input.importance === undefined ? {} : { importance: input.importance }),
       ...(input.status === undefined ? {} : { status: input.status }),
+      ...(input.realm === undefined ? {} : { realm: input.realm }),
     };
     if (contentChanged && input.content !== undefined) {
       patch.content = input.content;

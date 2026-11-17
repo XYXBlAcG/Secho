@@ -172,6 +172,18 @@ export class PersonaEvolutionService implements TraitAdaptationProjector {
     sourceMessageIds: string[],
   ): Promise<TraitSignalApplyResult> {
     const character = await this.requireCharacter(ownerId, characterId);
+    if (character.personaFrozen)
+      return {
+        updates: [],
+        rejected: [],
+        rejectedCounts: {
+          attribute_not_found: 0,
+          locked: 0,
+          attribute_disabled: 0,
+          hard_conflict: 0,
+          no_effect: 0,
+        },
+      };
     const baseWeights = character.currentVersion.attributeWeights;
     const definitions = this.deps.attributeDefinitions;
     const definitionsById = new Map(definitions.map((definition) => [definition.id, definition]));
@@ -330,6 +342,7 @@ export class PersonaEvolutionService implements TraitAdaptationProjector {
 
   async decay(ownerId: string, characterId: string): Promise<TraitUpdate[]> {
     const character = await this.requireCharacter(ownerId, characterId);
+    if (character.personaFrozen) return [];
     const weights = character.currentVersion.attributeWeights;
     const offsets = await this.projectOffsets(character);
     const now = this.deps.clock.now();

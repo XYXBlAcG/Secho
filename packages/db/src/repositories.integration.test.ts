@@ -94,6 +94,7 @@ async function createCharacter(
     ownerId,
     name: "小满",
     nickname: null,
+    personaFrozen: false,
     versionId: newId(),
     core,
     profile,
@@ -165,6 +166,7 @@ function buildMemoryDraft(input: {
     userId: input.userId,
     characterId: input.characterId,
     conversationId: input.conversationId ?? null,
+    realm: "companion",
     scope: input.scope ?? "character_user",
     kind: input.kind ?? "fact",
     content: input.content ?? "用户住在杭州",
@@ -191,6 +193,7 @@ describe("character repository", () => {
       ownerId,
       name: "小满",
       nickname: "满满",
+      personaFrozen: false,
       versionId,
       core,
       profile: null,
@@ -205,6 +208,7 @@ describe("character repository", () => {
       name: "小满",
       nickname: "满满",
       visibility: "private",
+      personaFrozen: false,
       currentVersionId: versionId,
       currentVersion: {
         id: versionId,
@@ -285,6 +289,7 @@ describe("character repository", () => {
       ownerId,
       name: "冲突角色",
       nickname: null,
+      personaFrozen: false,
       versionId: existing.currentVersionId,
       core,
       profile: null,
@@ -778,6 +783,7 @@ describe("lore repository", () => {
       ownerId,
       name: "有世界书的角色",
       nickname: null,
+      personaFrozen: false,
       versionId,
       core,
       profile: null,
@@ -950,17 +956,17 @@ describe("memory repository", () => {
       buildMemoryDraft({ userId: ownerId, characterId: character.id, dedupeKey: "fact:city" }),
     );
     await expect(
-      repositories.memory.findByDedupeKey(ownerId, character.id, "fact:city"),
+      repositories.memory.findByDedupeKey(ownerId, character.id, "companion", "fact:city"),
     ).resolves.toEqual(first);
     await expect(
-      repositories.memory.findByDedupeKey(ownerId, character.id, "fact:unknown"),
+      repositories.memory.findByDedupeKey(ownerId, character.id, "companion", "fact:unknown"),
     ).resolves.toBeNull();
 
     const deletedAt = new Date(baseTime.getTime() + 60_000);
     const deleted = await repositories.memory.update(first.id, { status: "deleted" }, deletedAt);
     expect(deleted.status).toBe("deleted");
     await expect(
-      repositories.memory.findByDedupeKey(ownerId, character.id, "fact:city"),
+      repositories.memory.findByDedupeKey(ownerId, character.id, "companion", "fact:city"),
     ).resolves.toBeNull();
 
     const reinserted = await repositories.memory.insert(
@@ -974,7 +980,7 @@ describe("memory repository", () => {
       }),
     );
     await expect(
-      repositories.memory.findByDedupeKey(ownerId, character.id, "fact:city"),
+      repositories.memory.findByDedupeKey(ownerId, character.id, "companion", "fact:city"),
     ).resolves.toEqual(reinserted);
   });
 
@@ -1159,7 +1165,12 @@ describe("memory repository", () => {
       repositories.memory.list({ userId: otherOwnerId, characterId: firstCharacter.id }),
     ).resolves.toEqual([]);
     await expect(
-      repositories.memory.findByDedupeKey(otherOwnerId, otherCharacter.id, "fact:city"),
+      repositories.memory.findByDedupeKey(
+        otherOwnerId,
+        otherCharacter.id,
+        "companion",
+        "fact:city",
+      ),
     ).resolves.toEqual(third);
   });
 
@@ -1698,6 +1709,7 @@ describe("character version snapshot", () => {
       ownerId,
       name: parsed.name,
       nickname: parsed.nickname,
+      personaFrozen: false,
       versionId: firstVersionId,
       core: parsed.core,
       profile: parsed.profile,

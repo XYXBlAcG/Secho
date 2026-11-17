@@ -43,6 +43,7 @@ export function toCharacterDto(record: CharacterRecord): CharacterDto {
     name: record.name,
     nickname: record.nickname,
     visibility: record.visibility,
+    personaFrozen: record.personaFrozen,
     currentVersion: toCharacterVersionDto(record.currentVersion),
     createdAt: record.createdAt.toISOString(),
   };
@@ -100,6 +101,7 @@ export function toMemoryDto(memory: Memory): MemoryDto {
   return {
     id: memory.id,
     characterId: memory.characterId,
+    realm: memory.realm,
     kind: memory.kind,
     scope: memory.scope,
     content: memory.content,

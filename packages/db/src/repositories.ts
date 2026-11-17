@@ -23,6 +23,7 @@ import type {
   UsageRepository,
 } from "@secho/core";
 import { LlmProviderConfigSettingsAdapter } from "@secho/core";
+import type { ChatMode } from "@secho/contracts";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
 import { PostgresUserCharacterAddressRepository } from "./address-repository.ts";
@@ -133,6 +134,7 @@ function toCharacterRecord(character: CharacterRow, version: CharacterVersionRow
     name: character.name,
     nickname: character.nickname,
     visibility: character.visibility,
+    personaFrozen: character.personaFrozen,
     currentVersionId: character.currentVersionId,
     currentVersion: toCharacterVersion(version),
     createdAt: character.createdAt,
@@ -255,6 +257,7 @@ class PostgresCharacterRepository implements CharacterRepository {
         name: input.name,
         nickname: input.nickname,
         visibility: "private",
+        personaFrozen: input.personaFrozen,
         currentVersionId: input.versionId,
         createdAt: input.createdAt,
       });
@@ -281,6 +284,7 @@ class PostgresCharacterRepository implements CharacterRepository {
       name: input.name,
       nickname: input.nickname,
       visibility: "private",
+      personaFrozen: input.personaFrozen,
       currentVersionId: currentVersion.id,
       currentVersion,
       createdAt: input.createdAt,
@@ -345,6 +349,20 @@ class PostgresCharacterRepository implements CharacterRepository {
       if (!character) throw new Error(`character ${characterId} 不存在`);
       return toCharacterRecord(character, version);
     });
+  }
+
+  async setPersonaFrozen(
+    ownerId: string,
+    characterId: string,
+    frozen: boolean,
+  ): Promise<CharacterRecord | null> {
+    const rows = await this.db
+      .update(characters)
+      .set({ personaFrozen: frozen })
+      .where(and(eq(characters.id, characterId), eq(characters.ownerId, ownerId)))
+      .returning({ id: characters.id });
+    if (!rows[0]) return null;
+    return this.findById(characterId);
   }
 
   async findById(id: string): Promise<CharacterRecord | null> {
@@ -472,7 +490,8 @@ class PostgresConversationRepository implements ConversationRepository {
     }));
   }
 
-  async listRecentlyActive(limit: number): Promise<RecentlyActiveConversation[]> {
+  async listRecentlyActive(limit: number, mode?: ChatMode): Promise<RecentlyActiveConversation[]> {
+    const modeFilter = mode === undefined ? sql`true` : sql`c.mode = ${mode}`;
     const result = await this.db.execute<RecentlyActiveConversationRow>(sql`
       select "ownerId", "characterId", "conversationId", "lastMessageAtMs"
       from (
@@ -497,6 +516,7 @@ class PostgresConversationRepository implements ConversationRepository {
           order by created_at desc, id desc
           limit 1
         ) latest on true
+        where ${modeFilter}
       ) ranked
       where ranked.rank = 1
       order by ranked."activityAtMs" desc, ranked."conversationId"

@@ -1,7 +1,9 @@
 import {
+  chatModeForConversation,
   IMAGE_MAX_BYTES,
   IMAGE_MAX_COUNT,
   imageMediaTypeSchema,
+  type ChatMode,
   type ImageAttachmentDto,
 } from "@secho/contracts";
 import { uploadChatImage } from "../lib/api.ts";
@@ -19,11 +21,14 @@ import {
 import { isUnauthorizedError } from "../lib/api-error.ts";
 import { authClient } from "../lib/auth-client.ts";
 import { adjacentBranchId, type BranchDirection } from "../lib/branches.ts";
+import { chatModeLabel, latestConversationByCharacterAndMode } from "../lib/conversations.ts";
 import { appendAssistantDelta, displayAssistantText } from "../lib/native.ts";
 import {
   queryKeys,
   useChatTurn,
   useConversationOverview,
+  useConversations,
+  useCreateConversation,
   useMessageBranches,
   useMessages,
   useSubmitProactiveFeedback,
@@ -56,6 +61,8 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
   const queryClient = useQueryClient();
   const session = authClient.useSession();
   const overview = useConversationOverview(conversationId);
+  const conversationsQuery = useConversations();
+  const createConversation = useCreateConversation();
   const messagesQuery = useMessages(conversationId);
   const turn = useChatTurn(conversationId);
   const [draft, setDraft] = useState("");
@@ -339,6 +346,27 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
     (error) => error instanceof ApiError && error.code === "not_found",
   );
   const canRegenerate = !streaming && !waiting && lastMessage?.senderType === "character";
+  const currentMode = overview.data
+    ? chatModeForConversation(overview.data.conversation.mode)
+    : null;
+  const otherMode: ChatMode | null =
+    currentMode === null ? null : currentMode === "work" ? "companion" : "work";
+  const openOtherMode = () => {
+    if (characterId.length === 0 || otherMode === null) return;
+    const existing = latestConversationByCharacterAndMode(
+      conversationsQuery.data ?? [],
+      characterId,
+      otherMode,
+    );
+    if (existing !== undefined) {
+      void navigate(`/chat/${existing.id}`);
+      return;
+    }
+    createConversation.mutate(
+      { characterId, mode: otherMode },
+      { onSuccess: (conversation) => void navigate(`/chat/${conversation.id}`) },
+    );
+  };
 
   return (
     <main className="flex h-dvh flex-col">
@@ -351,8 +379,23 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
           ←
         </Link>
         <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink/90">{characterName}</p>
-        {characterId.length > 0 && (
-          <ConversationSwitcher characterId={characterId} conversationId={conversationId} />
+        {currentMode !== null && otherMode !== null && (
+          <button
+            type="button"
+            onClick={openOtherMode}
+            disabled={createConversation.isPending}
+            title={`切换到${chatModeLabel(otherMode)}`}
+            className="shrink-0 rounded-full px-2.5 py-1.5 text-xs text-muted transition-colors hover:bg-panel hover:text-ink disabled:opacity-40"
+          >
+            {chatModeLabel(currentMode)}
+          </button>
+        )}
+        {characterId.length > 0 && currentMode !== null && (
+          <ConversationSwitcher
+            characterId={characterId}
+            conversationId={conversationId}
+            mode={currentMode}
+          />
         )}
         {characterId.length > 0 && (
           <button

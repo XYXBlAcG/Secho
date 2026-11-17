@@ -176,6 +176,13 @@
       "when": 1794848740893,
       "tag": "0024_high_loners",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1794897137917,
+      "tag": "0025_curly_carlie_cooper",
+      "breakpoints": true
     }
   ]
 }

@@ -31,6 +31,7 @@ import {
   fetchAttributeCatalog,
   fetchCharacter,
   fetchCharacterAddress,
+  setPersonaFrozen,
   fetchCharacterCardExport,
   fetchCharacterCardTemplate,
   fetchCharacterPresets,
@@ -126,6 +127,17 @@ export function useCharacter(characterId: string) {
   return useQuery({
     queryKey: queryKeys.character(characterId),
     queryFn: () => fetchCharacter(characterId),
+  });
+}
+
+export function useSetPersonaFrozen(characterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (frozen: boolean) => setPersonaFrozen(characterId, frozen),
+    onSuccess: (character) => {
+      queryClient.setQueryData(queryKeys.character(characterId), character);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.characters });
+    },
   });
 }
 

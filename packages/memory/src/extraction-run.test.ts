@@ -27,6 +27,7 @@ const character: CharacterRecord = {
   name: "测试角色",
   nickname: null,
   visibility: "private",
+  personaFrozen: false,
   currentVersionId: "version-1",
   currentVersion: {
     id: "version-1",
@@ -50,7 +51,7 @@ const character: CharacterRecord = {
   createdAt: NOW,
 };
 
-function createRepositories(): {
+function createRepositories(mode: "companion" | "work" = "companion"): {
   repositories: Parameters<typeof applyExtractionRun>[0]["repositories"];
   runs: InMemoryMemoryExtractionRunRepository;
   cursor: { value: string | null };
@@ -99,6 +100,17 @@ function createRepositories(): {
     listPairs: async () => [],
   };
   const conversations = {
+    findById: async (id: string) => ({
+      id,
+      ownerId: USER_ID,
+      characterId: CHARACTER_ID,
+      characterVersionId: "version-1",
+      mode,
+      title: null,
+      activeLeafMessageId: null,
+      memoryCursorMessageId: null,
+      createdAt: NOW,
+    }),
     setMemoryCursor: async (_conversationId: string, messageId: string | null) => {
       cursor.value = messageId;
     },
@@ -188,6 +200,22 @@ describe("applyExtractionRun", () => {
     expect(fixture.updates).toHaveLength(1);
     expect(fixture.updates[0]).toMatchObject({ attributeId: "tsundere", beforeWeight: 40 });
     expect(fixture.evidence[0]?.sourceMessageIds).toEqual(["message-1", "message-6"]);
+  });
+
+  it("skips persona signals for assistant-mode conversations", async () => {
+    const fixture = createRepositories("work");
+    const services = createServices(fixture.repositories);
+    const run = await fixture.runs.insert(createRun());
+
+    await applyExtractionRun({
+      repositories: fixture.repositories,
+      run,
+      ...services,
+      clock: fixedClock,
+    });
+
+    expect(fixture.updates).toHaveLength(0);
+    expect(fixture.evidence).toHaveLength(0);
   });
 
   it("is idempotent when the run was already applied", async () => {

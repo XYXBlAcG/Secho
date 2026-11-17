@@ -47,6 +47,7 @@ function createCharacter(overrides: CharacterOverrides = {}): CharacterRecord {
     name: overrides.name ?? "沈见微",
     nickname: overrides.nickname === undefined ? "小满" : overrides.nickname,
     visibility: "private",
+    personaFrozen: false,
     currentVersionId: version.id,
     currentVersion: version,
     createdAt: CREATED_AT,
@@ -78,6 +79,7 @@ function createInput(overrides: Partial<PromptComposeInput> = {}): PromptCompose
     history: overrides.history ?? [],
     currentMessage: overrides.currentMessage ?? createMessage("user", "今天有点累。"),
     channel: overrides.channel ?? "web",
+    mode: overrides.mode ?? "companion",
     model: overrides.model ?? "test-model",
     contextWindow: overrides.contextWindow ?? 32768,
     reservedOutput: overrides.reservedOutput ?? 4096,
@@ -102,8 +104,8 @@ describe("ChatPromptComposer", () => {
     const composer = new ChatPromptComposer();
     const result = composer.compose(createInput());
 
-    expect(composer.templateVersion).toBe("chat-v13");
-    expect(result.templateVersion).toBe("chat-v13");
+    expect(composer.templateVersion).toBe("chat-v14");
+    expect(result.templateVersion).toBe("chat-v14");
     expect(result.plan).toMatchObject({
       model: "test-model",
       contextWindow: 32768,
@@ -178,6 +180,17 @@ describe("ChatPromptComposer", () => {
     expect(section?.content).not.toContain("这句是当前消息");
   });
 
+  it("explains the knowledge boundary of each chat mode", () => {
+    const composer = new ChatPromptComposer();
+    const companion = composer.compose(createInput({ mode: "companion" }));
+    const work = composer.compose(createInput({ mode: "work" }));
+    expect(companion.system).toContain("沉浸聊天");
+    expect(companion.system).toContain("故事世界内成立的信息");
+    expect(work.system).toContain("角色助手模式");
+    expect(work.system).toContain("按实际取得的证据推荐");
+    expect(work.system).not.toContain("故事世界内成立的信息");
+  });
+
   it("joins included sections into the system prompt in section order", () => {
     const input = createInput({ history: [createMessage("user", "你好")] });
     const result = new ChatPromptComposer().compose(input);
@@ -188,6 +201,7 @@ describe("ChatPromptComposer", () => {
     expect(included.map((section) => section.id)).toEqual([
       "system",
       "character",
+      "conversation_mode",
       "history",
       "communication_style",
       "post_history",
@@ -329,6 +343,7 @@ describe("ChatPromptComposer", () => {
       "system",
       "character",
       "attribute_persona",
+      "conversation_mode",
       "history",
       "communication_style",
       "post_history",
@@ -518,6 +533,7 @@ describe("ChatPromptComposer", () => {
       userId: "owner-1",
       characterId: "character-1",
       conversationId: null,
+      realm: "companion" as const,
       scope: "character_user" as const,
       kind: "preference" as const,
       content: "对方喜欢在晚上喝热牛奶。",
@@ -600,6 +616,7 @@ describe("ChatPromptComposer", () => {
       userId: "owner-1",
       characterId: "character-1",
       conversationId: null,
+      realm: "companion" as const,
       scope: "character_user" as const,
       importance: 7,
       confidence: 0.8,
