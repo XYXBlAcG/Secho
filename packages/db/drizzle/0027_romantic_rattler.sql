@@ -1,0 +1,1 @@
+ALTER TABLE "messages" ADD COLUMN "sticker_intents" jsonb DEFAULT '[]'::jsonb NOT NULL;

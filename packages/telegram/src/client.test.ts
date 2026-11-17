@@ -124,13 +124,61 @@ describe("createTelegramClient", () => {
     const client = createTelegramClient({ token: TOKEN, fetch: fetchImpl });
     await expect(client.getStickerSet("secho_emotions")).resolves.toEqual({
       name: "secho_emotions",
-      stickers: [{ file_id: "file-1", emoji: "😄" }, { file_id: "file-2" }],
+      stickers: [
+        { file_id: "file-1", emoji: "😄", format: "static" },
+        { file_id: "file-2", format: "static" },
+      ],
     });
     expect(calls[0]?.url).toBe(
       `https://api.telegram.org/bot${TOKEN}/getStickerSet?name=secho_emotions`,
     );
     expect(calls[0]?.init.method).toBe("GET");
     expect(calls[0]?.init.body).toBeUndefined();
+  });
+
+  it("keeps sticker format and thumbnails for web previews", async () => {
+    const { fetchImpl } = createFetchSpy(() =>
+      jsonResponse({
+        ok: true,
+        result: {
+          name: "secho_emotions",
+          stickers: [
+            {
+              file_id: "static-file",
+              emoji: "😄",
+              thumbnail: { file_id: "thumb-1", width: 128, height: 128 },
+            },
+            { file_id: "animated-file", emoji: "🥺", is_animated: true },
+            {
+              file_id: "video-file",
+              emoji: "😑",
+              is_video: true,
+              thumbnail: { file_id: "thumb-2" },
+            },
+          ],
+        },
+      }),
+    );
+    const client = createTelegramClient({ token: TOKEN, fetch: fetchImpl });
+
+    await expect(client.getStickerSet("secho_emotions")).resolves.toEqual({
+      name: "secho_emotions",
+      stickers: [
+        {
+          file_id: "static-file",
+          emoji: "😄",
+          format: "static",
+          thumbnail: { file_id: "thumb-1", width: 128, height: 128 },
+        },
+        { file_id: "animated-file", emoji: "🥺", format: "animated" },
+        {
+          file_id: "video-file",
+          emoji: "😑",
+          format: "video",
+          thumbnail: { file_id: "thumb-2" },
+        },
+      ],
+    });
   });
 
   it("tolerates malformed sticker set payloads", async () => {
@@ -328,7 +376,7 @@ describe("Telegram photo download", () => {
         : new Response(bytes),
     );
     const client = createTelegramClient({ token: TOKEN, fetch: fetchImpl });
-    expect(await client.downloadPhoto("photo", 100)).toEqual(bytes);
+    expect(await client.downloadFile("photo", 100)).toEqual(bytes);
     expect(bodyOf(calls[0]!)).toEqual({ file_id: "photo" });
     expect(calls[1]?.url).toBe(`https://api.telegram.org/file/bot${TOKEN}/photos/one.jpg`);
   });
@@ -339,6 +387,6 @@ describe("Telegram photo download", () => {
         : new Response(new Uint8Array(20)),
     );
     const client = createTelegramClient({ token: TOKEN, fetch: fetchImpl });
-    await expect(client.downloadPhoto("photo", 10)).rejects.toThrow("图片超过大小限制");
+    await expect(client.downloadFile("photo", 10)).rejects.toThrow("文件超过大小限制");
   });
 });

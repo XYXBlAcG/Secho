@@ -73,6 +73,7 @@ type MessageColumns = Pick<
   | "content"
   | "inputKey"
   | "roleState"
+  | "stickerIntents"
   | "sources"
   | "promptSnapshotId"
   | "proactiveTriggerId"
@@ -183,6 +184,7 @@ function toMessage(row: MessageColumns): Message {
     content: row.content,
     inputKey: row.inputKey,
     roleState: row.roleState,
+    ...(row.stickerIntents.length ? { stickerIntents: row.stickerIntents } : {}),
     ...(row.sources.length ? { sources: row.sources } : {}),
     promptSnapshotId: row.promptSnapshotId,
     proactiveTriggerId: row.proactiveTriggerId,
@@ -584,6 +586,7 @@ class PostgresMessageRepository implements MessageRepository {
       content: message.content,
       inputKey: message.inputKey ?? null,
       roleState: message.roleState ?? null,
+      stickerIntents: message.stickerIntents ?? [],
       sources: message.sources ?? [],
       promptSnapshotId: message.promptSnapshotId,
       proactiveTriggerId: message.proactiveTriggerId ?? null,
@@ -614,15 +617,15 @@ class PostgresMessageRepository implements MessageRepository {
     if (messageId === null) return [];
     const result = await this.db.execute<MessagePathRow>(sql`
       with recursive ancestors as (
-        select id, conversation_id, parent_id, sender_type, sender_id, content, prompt_snapshot_id, proactive_trigger_id, input_key, role_state, sources, created_at, 0 as depth
+        select id, conversation_id, parent_id, sender_type, sender_id, content, prompt_snapshot_id, proactive_trigger_id, input_key, role_state, sticker_intents, sources, created_at, 0 as depth
         from messages
         where id = ${messageId}
         union all
-        select m.id, m.conversation_id, m.parent_id, m.sender_type, m.sender_id, m.content, m.prompt_snapshot_id, m.proactive_trigger_id, m.input_key, m.role_state, m.sources, m.created_at, a.depth + 1
+        select m.id, m.conversation_id, m.parent_id, m.sender_type, m.sender_id, m.content, m.prompt_snapshot_id, m.proactive_trigger_id, m.input_key, m.role_state, m.sticker_intents, m.sources, m.created_at, a.depth + 1
         from messages m
         join ancestors a on m.id = a.parent_id
       )
-      select id, conversation_id as "conversationId", parent_id as "parentId", sender_type as "senderType", sender_id as "senderId", content, prompt_snapshot_id as "promptSnapshotId", proactive_trigger_id as "proactiveTriggerId", input_key as "inputKey", role_state as "roleState", sources, round(extract(epoch from created_at) * 1000)::double precision as "createdAtMs"
+      select id, conversation_id as "conversationId", parent_id as "parentId", sender_type as "senderType", sender_id as "senderId", content, prompt_snapshot_id as "promptSnapshotId", proactive_trigger_id as "proactiveTriggerId", input_key as "inputKey", role_state as "roleState", sticker_intents as "stickerIntents", sources, round(extract(epoch from created_at) * 1000)::double precision as "createdAtMs"
       from ancestors
       order by depth desc
     `);

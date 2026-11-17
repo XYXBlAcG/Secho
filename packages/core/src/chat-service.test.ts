@@ -168,6 +168,7 @@ describe("ChatService.send", () => {
       "第一句",
       "第二句？",
     ]);
+    expect(fixture.repositories.messages.items.at(-1)?.stickerIntents).toEqual(["开心"]);
     expect((fixture.composer as StubPromptComposer).inputs[0]?.channel).toBe("telegram");
   });
 

@@ -74,6 +74,7 @@ export function toMessageDto(record: Message): MessageDto {
     senderType: record.senderType,
     senderId: record.senderId,
     content: record.content,
+    ...(record.stickerIntents?.length ? { stickers: record.stickerIntents } : {}),
     ...(record.attachments?.length ? { attachments: record.attachments } : {}),
     ...(record.sources?.length ? { sources: record.sources } : {}),
     promptSnapshotId: record.promptSnapshotId,

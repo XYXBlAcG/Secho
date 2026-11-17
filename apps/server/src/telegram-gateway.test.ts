@@ -26,7 +26,7 @@ import type {
 import { TelegramGateway } from "./telegram-gateway.ts";
 
 class ScriptedTelegramClient {
-  async downloadPhoto(): Promise<Uint8Array> {
+  async downloadFile(): Promise<Uint8Array> {
     return new Uint8Array([1]);
   }
   readonly script: Array<TelegramUpdate[] | TelegramApiError> = [];
@@ -350,7 +350,7 @@ describe("Telegram gateway with core turns", () => {
     const t = await fixture("你好<secho:sticker:开心>");
     t.client.stickerSets.set("test_pack", {
       name: "test_pack",
-      stickers: [{ file_id: "happy", emoji: "😄" }],
+      stickers: [{ file_id: "happy", emoji: "😄", format: "static" }],
     });
     await t.intake([update(1, "hello")]);
     await t.generate();

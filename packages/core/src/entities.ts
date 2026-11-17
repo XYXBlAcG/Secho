@@ -113,6 +113,7 @@ export interface Message {
   proactiveTriggerId?: string | null;
   inputKey?: string | null;
   roleState?: RoleState | null;
+  stickerIntents?: string[];
   attachments?: ImageAttachmentDto[];
   sources?: WebSource[];
   createdAt: Date;

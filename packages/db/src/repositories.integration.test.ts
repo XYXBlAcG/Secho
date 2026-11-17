@@ -573,6 +573,27 @@ describe("message repository", () => {
     await expect(repositories.messages.findById(right.id)).resolves.toEqual(right);
   });
 
+  it("round trips sticker intents attached to a message", async () => {
+    const ownerId = await createUser("owner");
+    const character = await createCharacter(ownerId);
+    const conversation = await createConversation(ownerId, character);
+    const message = {
+      ...buildMessage({
+        conversationId: conversation.id,
+        parentId: null,
+        senderType: "character",
+        senderId: character.id,
+        content: "好呀。",
+        createdAt: new Date("2026-11-02T00:03:00.000Z"),
+      }),
+      stickerIntents: ["开心", "吃饭"],
+    };
+
+    await repositories.messages.insert(message);
+
+    await expect(repositories.messages.findById(message.id)).resolves.toEqual(message);
+  });
+
   it("rejects messages whose conversation does not exist", async () => {
     const ownerId = await createUser("owner");
     const message = buildMessage({

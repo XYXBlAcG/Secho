@@ -34,18 +34,23 @@ const PACK_B = "secho_books";
 const PACK_A_SET: TelegramStickerSet = {
   name: PACK_A,
   stickers: [
-    { file_id: "happy-a", emoji: "😄" },
-    { file_id: "happy-a-second", emoji: "😄" },
-    { file_id: "sad-a", emoji: "🥺" },
-    { file_id: "no-emoji" },
+    {
+      file_id: "happy-a",
+      emoji: "😄",
+      format: "static",
+      thumbnail: { file_id: "happy-a-thumb", width: 128, height: 128 },
+    },
+    { file_id: "happy-a-second", emoji: "😄", format: "static" },
+    { file_id: "sad-a", emoji: "🥺", format: "static" },
+    { file_id: "no-emoji", format: "static" },
   ],
 };
 
 const PACK_B_SET: TelegramStickerSet = {
   name: PACK_B,
   stickers: [
-    { file_id: "happy-b", emoji: "😄" },
-    { file_id: "proud-b", emoji: "😏" },
+    { file_id: "happy-b", emoji: "😄", format: "static" },
+    { file_id: "proud-b", emoji: "😏", format: "static" },
   ],
 };
 
@@ -135,5 +140,28 @@ describe("TelegramStickerCatalog", () => {
     await expect(first).resolves.toBe("happy-a");
     await expect(second).resolves.toBe("sad-a");
     expect(client.calls).toEqual([PACK_A]);
+  });
+
+  it("resolves the concrete sticker asset with pack order, format and preview", async () => {
+    const { catalog } = createCatalog();
+
+    await expect(catalog.resolveAsset("开心", [PACK_B, PACK_A])).resolves.toEqual({
+      pack: PACK_B,
+      emoji: "😄",
+      intent: "开心",
+      fileId: "happy-b",
+      format: "static",
+      previewFileId: null,
+    });
+    await expect(catalog.resolveAsset("开心", [PACK_A, PACK_B])).resolves.toEqual({
+      pack: PACK_A,
+      emoji: "😄",
+      intent: "开心",
+      fileId: "happy-a",
+      format: "static",
+      previewFileId: "happy-a-thumb",
+    });
+    await expect(catalog.resolveAsset("未知意图", [PACK_A])).resolves.toBeNull();
+    await expect(catalog.resolveAsset("开心", [])).resolves.toBeNull();
   });
 });

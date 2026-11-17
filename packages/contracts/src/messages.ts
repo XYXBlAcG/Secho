@@ -10,6 +10,7 @@ export const messageSchema = z.object({
   senderType: messageSenderTypeSchema,
   senderId: z.uuid(),
   content: z.string(),
+  stickers: z.array(z.string()).optional(),
   attachments: z.array(imageAttachmentSchema).optional(),
   sources: z.array(webSourceSchema).optional(),
   promptSnapshotId: z.uuid().nullable(),

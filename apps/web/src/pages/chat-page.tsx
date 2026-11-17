@@ -44,6 +44,7 @@ import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
 import { ConversationSwitcher } from "../components/conversation-switcher.tsx";
 import { MessageBranchNav } from "../components/message-branch-nav.tsx";
+import { ChatSticker } from "../components/chat-sticker.tsx";
 import { MessageSnapshotDrawer } from "../components/message-snapshot-drawer.tsx";
 import { ProactiveFeedback } from "../components/proactive-feedback.tsx";
 import { ProactivePanel } from "../components/proactive-panel.tsx";
@@ -634,6 +635,17 @@ function MessageBubble({
       <div className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-panel px-3.5 py-2 text-[15px] leading-relaxed text-ink">
         {message.content.length === 0 ? <LoadingDots className="py-1 text-muted" /> : text}
       </div>
+      {message.stickers?.length ? (
+        <div className="flex flex-wrap gap-1 px-1">
+          {message.stickers.map((intent, index) => (
+            <ChatSticker
+              key={`${intent}-${index}`}
+              conversationId={message.conversationId}
+              intent={intent}
+            />
+          ))}
+        </div>
+      ) : null}
       {message.sources?.length ? (
         <details className="px-1 text-xs text-muted">
           <summary className="cursor-pointer">来源</summary>

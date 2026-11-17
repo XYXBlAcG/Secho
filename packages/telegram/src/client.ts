@@ -59,9 +59,19 @@ export interface SendMessageInput {
   parseMode?: TelegramParseMode;
 }
 
+export type TelegramStickerFormat = "static" | "animated" | "video";
+
+export interface TelegramStickerThumbnail {
+  file_id: string;
+  width?: number;
+  height?: number;
+}
+
 export interface TelegramSticker {
   file_id: string;
   emoji?: string;
+  format: TelegramStickerFormat;
+  thumbnail?: TelegramStickerThumbnail;
 }
 
 export interface TelegramStickerSet {
@@ -103,7 +113,7 @@ interface TelegramRequestOptions {
 
 export interface TelegramClient {
   getMe(): Promise<TelegramUser>;
-  downloadPhoto(fileId: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array>;
+  downloadFile(fileId: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array>;
   getUpdates(input?: GetUpdatesInput): Promise<TelegramUpdate[]>;
   sendMessage(input: SendMessageInput): Promise<TelegramMessage>;
   getStickerSet(name: string): Promise<TelegramStickerSet>;
@@ -232,7 +242,7 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
 
   return {
     getMe: () => request<TelegramUser>("getMe"),
-    async downloadPhoto(fileId, maxBytes, signal) {
+    async downloadFile(fileId, maxBytes, signal) {
       const file = await request<{ file_path?: string; file_size?: number }>("getFile", {
         payload: { file_id: fileId },
         ...(signal ? { signal } : {}),
@@ -242,8 +252,8 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
         !/^[a-zA-Z0-9_./-]+$/.test(file.file_path) ||
         file.file_path.split("/").includes("..")
       )
-        throw new TelegramApiError(0, "图片路径无效");
-      if ((file.file_size ?? 0) > maxBytes) throw new TelegramApiError(0, "图片超过大小限制");
+        throw new TelegramApiError(0, "文件路径无效");
+      if ((file.file_size ?? 0) > maxBytes) throw new TelegramApiError(0, "文件超过大小限制");
       const combined = signal
         ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
         : AbortSignal.timeout(timeoutMs);
@@ -253,7 +263,7 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
           redirect: "error",
         });
         if (!response.ok || !response.body)
-          throw new TelegramApiError(response.status, "图片下载失败");
+          throw new TelegramApiError(response.status, "文件下载失败");
         const chunks: Uint8Array[] = [];
         let length = 0;
         const reader = (response.body as ReadableStream<Uint8Array>).getReader();
@@ -262,7 +272,7 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
             const { value, done } = await reader.read();
             if (done) break;
             length += value.byteLength;
-            if (length > maxBytes) throw new TelegramApiError(0, "图片超过大小限制");
+            if (length > maxBytes) throw new TelegramApiError(0, "文件超过大小限制");
             chunks.push(value);
           }
         } finally {
@@ -272,7 +282,7 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
         return new Uint8Array(Buffer.concat(chunks));
       } catch (error) {
         if (error instanceof TelegramApiError) throw error;
-        throw new TelegramApiError(0, combined.aborted ? "图片下载已取消或超时" : "图片下载失败");
+        throw new TelegramApiError(0, combined.aborted ? "文件下载已取消或超时" : "文件下载失败");
       }
     },
     async getUpdates(input = {}) {
@@ -311,11 +321,35 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
           const sticker = entry as Record<string, unknown>;
           const fileId = sticker.file_id;
           if (typeof fileId !== "string" || fileId.length === 0) continue;
-          stickers.push(
-            typeof sticker.emoji === "string"
-              ? { file_id: fileId, emoji: sticker.emoji }
-              : { file_id: fileId },
-          );
+          const format: TelegramStickerFormat =
+            sticker.is_video === true
+              ? "video"
+              : sticker.is_animated === true
+                ? "animated"
+                : "static";
+          const thumbnail = sticker.thumbnail;
+          const thumbnailFileId =
+            typeof thumbnail === "object" && thumbnail !== null
+              ? (thumbnail as Record<string, unknown>).file_id
+              : undefined;
+          stickers.push({
+            file_id: fileId,
+            format,
+            ...(typeof sticker.emoji === "string" ? { emoji: sticker.emoji } : {}),
+            ...(typeof thumbnailFileId === "string"
+              ? {
+                  thumbnail: {
+                    file_id: thumbnailFileId,
+                    ...(typeof (thumbnail as Record<string, unknown>).width === "number"
+                      ? { width: (thumbnail as Record<string, unknown>).width as number }
+                      : {}),
+                    ...(typeof (thumbnail as Record<string, unknown>).height === "number"
+                      ? { height: (thumbnail as Record<string, unknown>).height as number }
+                      : {}),
+                  },
+                }
+              : {}),
+          });
         }
       }
       return {

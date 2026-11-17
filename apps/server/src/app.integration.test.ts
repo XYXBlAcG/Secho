@@ -1549,3 +1549,18 @@ describe("chat modes and fixed persona", () => {
     expect(response.status).toBe(404);
   });
 });
+
+describe("sticker previews", () => {
+  it("hides stickers when no bot token or pack is configured", async () => {
+    const cookie = await signUp("sticker-preview@example.com");
+    const character = await createCharacter(cookie);
+    const conversation = await createConversation(cookie, character.id);
+
+    const response = await fetch(
+      `${baseUrl}/api/conversations/${conversation.id}/stickers/${encodeURIComponent("开心")}/preview`,
+      { headers: { cookie } },
+    );
+
+    expect(response.status).toBe(404);
+  });
+});

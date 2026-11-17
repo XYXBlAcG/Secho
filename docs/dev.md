@@ -147,6 +147,12 @@ docker compose up -d
 - 记忆模式隔离：`memories.realm`（`companion`/`work`/`shared`，默认跟随来源会话）。检索只取当前模式与 `shared`；用户可在记忆页把现实事实标为共享；`work` 会话抽取不产出人格信号，主动消息只选择沉浸会话。实现见 [retriever.ts](../packages/memory/src/retriever.ts)、[extraction.ts](../packages/memory/src/extraction.ts)。
 - 迁移 0025 新增 `characters.persona_frozen`、`memories.realm`，并重建带 realm 的去重唯一索引。
 
+## 贴纸素材与 Web 预览
+
+- 消息公开文本不再保留贴纸标记，发送过的贴纸意图以 `messages.sticker_intents` 保存（迁移 0027，最多 2 个），通过 `MessageDto.stickers` 返回。
+- Web 用 `GET /api/conversations/:id/stickers/:intent/preview` 预览同一来源的贴纸：按会话绑定角色版本的 `stickerPacks` 与全局 `TELEGRAM_STICKER_PACK` 解析 emoji，优先使用缩略图文件，服务端缓存 30 分钟；没有 Bot Token、贴纸包或对应 emoji 时返回 404，前端不显示任何占位图（不把 emoji 称为真实贴纸）。
+- Telegram 仍发送已配置包的真实贴纸；`getStickerSet` 现在保留静态/动态/视频格式与缩略图，素材解析见 [telegram-sticker-catalog.ts](../apps/server/src/telegram-sticker-catalog.ts)、[sticker-preview-service.ts](../apps/server/src/sticker-preview-service.ts)。
+
 ## 对话策略（Dialogue Policy）
 
 - 三种生成方式由 [dialogue-policy.ts](../packages/contracts/src/dialogue-policy.ts) 的 `DialoguePolicyMode` 定义：`direct` 直接生成（默认）、`inline` 单次生成附带隐藏策略摘要、`planned` 独立规划调用后再生成。生产默认 `direct`，实验由评测运行器的依赖注入切换；未验证前不默认增加模型调用。

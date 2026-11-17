@@ -18,6 +18,7 @@ import { registerProactiveRoutes } from "./routes/proactive.ts";
 import { registerProfileReviewRoutes } from "./routes/profile-reviews.ts";
 import { registerRelationshipRoutes } from "./routes/relationships.ts";
 import { registerSettingsRoutes } from "./routes/settings.ts";
+import { registerStickerRoutes } from "./routes/stickers.ts";
 import { registerTelegramRoutes } from "./routes/telegram.ts";
 
 export interface BuildAppOptions {
@@ -70,6 +71,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerConversationRoutes(app, context);
   registerChatRoutes(app, context);
   registerChatCapabilityRoutes(app, context);
+  registerStickerRoutes(app, context);
   registerSettingsRoutes(app, context);
   registerTelegramRoutes(app, context);
   registerMemoryRoutes(app, context);

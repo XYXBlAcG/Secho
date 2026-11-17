@@ -67,6 +67,7 @@ export const messages = pgTable(
     content: text("content").notNull(),
     inputKey: text("input_key").unique(),
     roleState: jsonb("role_state").$type<RoleState>(),
+    stickerIntents: jsonb("sticker_intents").$type<string[]>().default([]).notNull(),
     sources: jsonb("sources").$type<WebSource[]>().default([]).notNull(),
     visibility: text("visibility", { enum: ["public", "private"] })
       .default("public")

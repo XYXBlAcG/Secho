@@ -18,6 +18,8 @@ export const CHAT_STICKER_INTENTS = [
 ] as const;
 export type ChatStickerIntent = (typeof CHAT_STICKER_INTENTS)[number];
 
+export const chatStickerIntentSchema = z.enum(CHAT_STICKER_INTENTS);
+
 export const CHAT_STICKER_EMOJI: Record<ChatStickerIntent, string> = {
   开心: "😄",
   委屈: "🥺",

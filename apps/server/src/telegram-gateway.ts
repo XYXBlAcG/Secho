@@ -313,7 +313,7 @@ export class TelegramGateway {
       const imageIds: string[] = [];
       if (photo) {
         try {
-          const bytes = await client.downloadPhoto(
+          const bytes = await client.downloadFile(
             photo.file_id,
             IMAGE_MAX_BYTES,
             this.pollSignal ?? undefined,

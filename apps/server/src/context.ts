@@ -30,6 +30,8 @@ import {
 } from "@secho/attributes";
 import { createDatabase, createRepositories, createUnitOfWork } from "@secho/db";
 import type { DatabaseHandle } from "@secho/db";
+import { createTelegramClient } from "@secho/telegram";
+import { StickerPreviewService } from "./sticker-preview-service.ts";
 import {
   ExaSearchProvider,
   ChatPromptComposer,
@@ -62,6 +64,7 @@ export interface AppContext {
     llmSettings: LlmSettingsService;
     llmProviderConfigs: LlmProviderConfigService;
     telegramSettings: TelegramSettingsService;
+    stickerPreviews: StickerPreviewService;
     telegramLinks: TelegramLinkService;
     memory: MemoryService;
     relationship: RelationshipService;
@@ -110,6 +113,16 @@ export function createAppContext(config: AppConfig): AppContext {
     ids,
     clock,
   });
+  const stickerPreviews = new StickerPreviewService({
+    conversations: repositories.conversations,
+    characters: repositories.characters,
+    getToken: () => telegramSettings.getToken(),
+    clientFactory: (token) => createTelegramClient({ token, proxyUrl: config.telegramProxyUrl }),
+    globalPack: config.telegramStickerPack,
+    logger: { warn: (context, message) => console.warn(message, context) },
+    now: () => Date.now(),
+  });
+
   const embeddingProvider =
     config.embedding === null
       ? null
@@ -231,6 +244,7 @@ export function createAppContext(config: AppConfig): AppContext {
       llmSettings,
       llmProviderConfigs,
       telegramSettings,
+      stickerPreviews,
       telegramLinks,
       memory,
       relationship,

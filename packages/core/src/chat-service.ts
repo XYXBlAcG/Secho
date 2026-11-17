@@ -431,6 +431,7 @@ export class ChatService {
       return;
     }
     const createdAt = this.deps.clock.now();
+    const stickerIntents = extractStickerIntents(rawReply).slice(0, 2);
     const assistantMessage: Message = {
       id: assistantMessageId,
       conversationId: conversation.id,
@@ -439,6 +440,7 @@ export class ChatService {
       senderId: conversation.characterId,
       content,
       ...(sources.length ? { sources } : {}),
+      ...(stickerIntents.length ? { stickerIntents } : {}),
       roleState: groundRoleState(parsed.state ?? inheritedRoleState([...history, currentMessage]), [
         ...history,
         currentMessage,
@@ -520,7 +522,7 @@ export class ChatService {
           createdAt.getTime(),
           ...outbound.map((message) => message.nextAttemptAt.getTime()),
         );
-        for (const intent of extractStickerIntents(rawReply).slice(0, 2)) {
+        for (const intent of stickerIntents) {
           stickerAt += 400;
           await repositories.telegramGateway.enqueueOutbound({
             id: this.deps.ids.next(),
