@@ -141,6 +141,31 @@ describe("ChatService.send", () => {
     expect(composer.inputs[0]?.channel).toBe("telegram");
   });
 
+  it("stores cleaned public text while keeping protocol markers out of history", async () => {
+    const fixture = createCoreFixture({
+      llm: new StubLlmProvider({
+        text: "第一句（歪头），<secho:split>第二句？<secho:sticker:开心>",
+      }),
+    });
+    const { chat, conversationId } = await seed(fixture);
+
+    const events = await collect(
+      chat.send({ ownerId: OWNER_ID, conversationId, channel: "telegram", content: "你好" }),
+    );
+
+    const done = events.at(-1);
+    const stored = fixture.repositories.messages.items.at(-1)?.content;
+    expect(stored).toBe("第一句，\n第二句？");
+    expect(stored).not.toContain("<secho:");
+    expect(stored).not.toContain("（歪头）");
+    expect(done?.type === "message.done" ? done.message.content : null).toBe(stored);
+    expect(done?.type === "message.done" ? done.delivery?.map((item) => item.text) : []).toEqual([
+      "第一句",
+      "第二句？",
+    ]);
+    expect((fixture.composer as StubPromptComposer).inputs[0]?.channel).toBe("telegram");
+  });
+
   it("falls back to generateText when the provider cannot stream", async () => {
     const fixture = createCoreFixture({
       llm: new StubLlmProvider({ text: "整段回复" }),

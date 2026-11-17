@@ -149,6 +149,10 @@ export function parseReplyFragments(raw: string): ReplyFragment[] {
   return fragments;
 }
 
+export function publicReplyText(raw: string): string {
+  return stripActionText(stripChatMarkers(raw));
+}
+
 export function splitChatReply(text: string, options: { allowMultiple: boolean }): string[] {
   if (options.allowMultiple) return parseReplyFragments(text).map((fragment) => fragment.text);
   const cleaned = stripActionText(stripChatMarkers(text));

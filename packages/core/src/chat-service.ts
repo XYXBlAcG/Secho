@@ -10,6 +10,7 @@ import {
   extractStickerIntents,
   memoryRealmForMode,
   parseRoleReply,
+  publicReplyText,
   LlmError,
   PromptBudgetError,
   estimateTokens,
@@ -369,7 +370,8 @@ export class ChatService {
       yield { type: "error", code: "llm_failed", message: "角色回复格式无效，请重试" };
       return;
     }
-    const content = parsed.text;
+    const rawReply = parsed.text;
+    const content = publicReplyText(rawReply);
     if (content.length === 0 && !parsed.wait) {
       yield { type: "error", code: "llm_failed", message: "模型返回了空回复" };
       return;
@@ -390,7 +392,7 @@ export class ChatService {
       promptSnapshotId: snapshot.id,
       createdAt,
     };
-    const delivery = planChatDelivery(content, character.currentVersion.profile?.speech, channel);
+    const delivery = planChatDelivery(rawReply, character.currentVersion.profile?.speech, channel);
     const committed = await this.deps.unitOfWork.run(async (repositories) => {
       const active = await repositories.conversations.lock(conversation.id);
       if (!active) return false;
@@ -463,7 +465,7 @@ export class ChatService {
           createdAt.getTime(),
           ...outbound.map((message) => message.nextAttemptAt.getTime()),
         );
-        for (const intent of extractStickerIntents(content).slice(0, 2)) {
+        for (const intent of extractStickerIntents(rawReply).slice(0, 2)) {
           stickerAt += 400;
           await repositories.telegramGateway.enqueueOutbound({
             id: this.deps.ids.next(),
