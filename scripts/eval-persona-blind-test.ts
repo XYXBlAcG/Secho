@@ -243,6 +243,7 @@ async function main(): Promise<void> {
         },
         channel: "web",
         mode: "companion",
+        dialoguePolicyMode: "direct",
         model: runtime.model,
         contextWindow: config.llm.contextWindow,
         reservedOutput: config.llm.reservedOutput,

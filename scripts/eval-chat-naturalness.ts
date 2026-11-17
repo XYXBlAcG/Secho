@@ -368,6 +368,7 @@ export async function runDialogueEval(): Promise<void> {
                 currentMessage: message,
                 channel: "web",
                 mode: "companion",
+                dialoguePolicyMode: "direct",
                 model: EVAL_MODEL,
                 contextWindow: config.llm.contextWindow - estimateTokens(content),
                 reservedOutput: config.llm.reservedOutput,
@@ -579,6 +580,7 @@ async function verifyChatService(
   });
   const composer = new ChatPromptComposer();
   const chat = new ChatService({
+    dialoguePolicyMode: "direct",
     chatTools: {
       definitions: async () => [],
       execute: async () => ({ text: "disabled", sources: [], isError: true }),

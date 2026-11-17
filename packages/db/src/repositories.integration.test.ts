@@ -670,6 +670,55 @@ describe("prompt snapshot repository", () => {
 
     await expect(repositories.snapshots.findById(snapshot.id)).resolves.toEqual(snapshot);
   });
+
+  it("round trips the dialogue policy through the snapshot", async () => {
+    const ownerId = await createUser("owner");
+    const character = await createCharacter(ownerId);
+    const conversation = await createConversation(ownerId, character);
+    const plan: PromptPlan = compilePrompt(
+      [
+        {
+          id: "system",
+          priority: 100,
+          minTokens: 8,
+          maxTokens: 64,
+          trim: "drop",
+          content: "你是小满",
+        },
+      ],
+      { model: "fake-model", contextWindow: 8192, reservedOutput: 512 },
+    );
+    const policy = {
+      speechActs: ["tease" as const],
+      evidenceMessageIds: [],
+      strategyId: null,
+      register: "平声",
+      sayIntention: false,
+      factRefs: [],
+    };
+    const snapshot: PromptSnapshot = {
+      id: newId(),
+      conversationId: conversation.id,
+      messageId: null,
+      model: "fake-model",
+      templateVersion: "chat-v16",
+      plan,
+      attributePlan: null,
+      policy,
+      memoryIds: [],
+      tokenCounts: { prompt: plan.totalTokens, contextWindow: 8192, reservedOutput: 512 },
+      hash: plan.hash,
+      createdAt: new Date("2026-11-02T00:05:00.000Z"),
+    };
+
+    await repositories.snapshots.insert(snapshot);
+    await expect(repositories.snapshots.findById(snapshot.id)).resolves.toEqual(snapshot);
+
+    await repositories.snapshots.setPolicy(snapshot.id, { ...policy, register: "近" });
+    await expect(repositories.snapshots.findById(snapshot.id)).resolves.toMatchObject({
+      policy: { ...policy, register: "近" },
+    });
+  });
 });
 
 describe("usage repository", () => {

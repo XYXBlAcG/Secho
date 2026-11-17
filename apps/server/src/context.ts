@@ -188,6 +188,7 @@ export function createAppContext(config: AppConfig): AppContext {
     attributeDefinitions: curatedAttributes,
     memoryRetriever,
     traitAdaptations,
+    dialoguePolicyMode: "direct",
   });
   const preview = new PersonaPreviewService({
     characters: repositories.characters,

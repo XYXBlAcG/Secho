@@ -3,6 +3,7 @@ import type {
   GenerationTrace,
   RoleState,
   AttributePlan,
+  DialoguePolicy,
   PromptPlan,
 } from "@secho/contracts";
 import type { PromptTokenCounts } from "@secho/core";
@@ -120,6 +121,7 @@ export const promptSnapshots = pgTable(
     templateVersion: text("template_version").notNull(),
     plan: jsonb("plan").$type<PromptPlan>().notNull(),
     attributePlan: jsonb("attribute_plan").$type<AttributePlan>(),
+    policy: jsonb("policy").$type<DialoguePolicy>(),
     memoryIds: jsonb("memory_ids").$type<string[]>().default([]).notNull(),
     tokenCounts: jsonb("token_counts").$type<PromptTokenCounts>().notNull(),
     hash: text("hash").notNull(),

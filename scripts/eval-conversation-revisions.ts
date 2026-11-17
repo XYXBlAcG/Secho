@@ -104,6 +104,7 @@ export async function evaluateConversationRevision(
     },
   };
   const chat = new ChatService({
+    dialoguePolicyMode: "direct",
     chatTools: {
       definitions: async () => [],
       execute: async () => ({ text: "disabled", sources: [], isError: true }),

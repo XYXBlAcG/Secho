@@ -11,6 +11,7 @@ import { ConversationService } from "./conversation-service.ts";
 import { ChatServiceError } from "./errors.ts";
 import { StubLlmProvider, createCoreFixture } from "./testing/in-memory.ts";
 import type { CoreFixture, StubPromptComposer } from "./testing/in-memory.ts";
+import type { LlmProvider, LlmRequest, LlmTextResult } from "@secho/contracts";
 import type { Memory } from "./entities.ts";
 
 const OWNER_ID = "owner-1";
@@ -22,7 +23,10 @@ interface Seed {
   conversationId: string;
 }
 
-async function seed(fixture: CoreFixture): Promise<Seed> {
+async function seed(
+  fixture: CoreFixture,
+  dialoguePolicyMode: "direct" | "inline" | "planned" = "direct",
+): Promise<Seed> {
   const characters = new CharacterService({
     characters: fixture.repositories.characters,
     lore: fixture.repositories.lore,
@@ -49,6 +53,7 @@ async function seed(fixture: CoreFixture): Promise<Seed> {
     attributeDefinitions: fixture.attributeDefinitions,
     memoryRetriever: fixture.memoryRetriever,
     traitAdaptations: fixture.traitAdaptations,
+    dialoguePolicyMode,
     chatTools: fixture.chatTools,
   });
   const character = await characters.create(OWNER_ID, {
@@ -164,6 +169,106 @@ describe("ChatService.send", () => {
       "第二句？",
     ]);
     expect((fixture.composer as StubPromptComposer).inputs[0]?.channel).toBe("telegram");
+  });
+
+  it("records an inline policy without exposing it in the reply", async () => {
+    const policy = {
+      speechActs: ["invite" as const],
+      evidenceMessageIds: [] as string[],
+      strategyId: null,
+      register: "亲近",
+      sayIntention: false,
+      factRefs: [] as string[],
+    };
+    const fixture = createCoreFixture({
+      llm: new StubLlmProvider({
+        text: `先吃饭吧。<secho:policy>${JSON.stringify(policy)}</secho:policy>`,
+      }),
+    });
+    const { chat, conversationId } = await seed(fixture, "inline");
+
+    const events = await collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "你好" }));
+
+    const done = events.at(-1);
+    expect(done?.type === "message.done" ? done.message.content : null).toBe("先吃饭吧。");
+    const stored = fixture.repositories.messages.items.at(-1)?.content;
+    expect(stored).toBe("先吃饭吧。");
+    expect(stored).not.toContain("<secho:policy>");
+    expect(fixture.repositories.snapshots.items[0]?.policy).toEqual(policy);
+  });
+
+  it("plans a policy in a separate call and records its usage and trace", async () => {
+    const policy = {
+      speechActs: ["provoke"],
+      evidenceMessageIds: [] as string[],
+      strategyId: null,
+      register: "平声",
+      sayIntention: false,
+      factRefs: [] as string[],
+    };
+    class ScriptedProvider implements LlmProvider {
+      readonly requests: LlmRequest[] = [];
+      private readonly responses: LlmTextResult[];
+      constructor(responses: LlmTextResult[]) {
+        this.responses = responses;
+      }
+      async generateText(request: LlmRequest): Promise<LlmTextResult> {
+        this.requests.push(request);
+        const next = this.responses.shift();
+        if (next === undefined) throw new Error("缺少脚本响应");
+        return next;
+      }
+      async generateObject(): Promise<never> {
+        throw new Error("不支持 generateObject");
+      }
+    }
+    const provider = new ScriptedProvider([
+      {
+        text: JSON.stringify(policy),
+        usage: { inputTokens: 40, outputTokens: 20, totalTokens: 60, latencyMs: 5 },
+      },
+      {
+        text: "哦。",
+        usage: { inputTokens: 30, outputTokens: 10, totalTokens: 40, latencyMs: 6 },
+      },
+    ]);
+    const fixture = createCoreFixture({ llm: provider });
+    const { chat, conversationId } = await seed(fixture, "planned");
+
+    const events = await collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "你好" }));
+
+    const done = events.at(-1);
+    expect(done?.type === "message.done" ? done.message.content : null).toBe("哦。");
+    expect(provider.requests).toHaveLength(2);
+    expect((fixture.composer as StubPromptComposer).inputs[0]?.dialoguePolicy).toEqual(policy);
+    expect(fixture.repositories.snapshots.items[0]?.policy).toEqual(policy);
+    expect(fixture.repositories.snapshots.items[0]?.trace?.[0]?.kind).toBe("policy");
+    expect(fixture.repositories.usage.items).toHaveLength(2);
+    const usageEvent = done?.type === "message.done" ? done.usage : null;
+    expect(usageEvent?.inputTokens).toBe(70);
+  });
+
+  it("fails the turn when the planned policy is invalid", async () => {
+    class InvalidPolicyProvider implements LlmProvider {
+      async generateText(): Promise<LlmTextResult> {
+        return {
+          text: "不是 JSON",
+          usage: { inputTokens: 5, outputTokens: 5, totalTokens: 10, latencyMs: 1 },
+        };
+      }
+      async generateObject(): Promise<never> {
+        throw new Error("不支持 generateObject");
+      }
+    }
+    const fixture = createCoreFixture({ llm: new InvalidPolicyProvider() });
+    const { chat, conversationId } = await seed(fixture, "planned");
+
+    const events = await collect(chat.send({ ownerId: OWNER_ID, conversationId, content: "你好" }));
+
+    expect(events.at(-1)).toMatchObject({ type: "error", code: "llm_failed" });
+    expect(
+      fixture.repositories.messages.items.filter((message) => message.senderType === "character"),
+    ).toHaveLength(0);
   });
 
   it("falls back to generateText when the provider cannot stream", async () => {

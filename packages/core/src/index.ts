@@ -6,6 +6,7 @@ export * from "./chat-service.ts";
 export * from "./conversation-service.ts";
 export * from "./crypto.ts";
 export * from "./dto.ts";
+export * from "./dialogue-policy-planner.ts";
 export * from "./entities.ts";
 export * from "./errors.ts";
 export * from "./llm-base-url.ts";

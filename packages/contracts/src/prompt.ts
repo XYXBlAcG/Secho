@@ -1,6 +1,7 @@
 import { generationTraceSchema } from "./chat-capabilities.ts";
 import { z } from "zod";
 import { attributePlanSchema } from "./attributes.ts";
+import { dialoguePolicySchema } from "./dialogue-policy.ts";
 
 export const promptSnapshotDetailSchema = z.object({
   id: z.uuid(),
@@ -14,6 +15,7 @@ export const promptSnapshotDetailSchema = z.object({
     reservedOutput: z.number(),
   }),
   attributePlan: attributePlanSchema.nullable(),
+  policy: dialoguePolicySchema.nullable().optional(),
   memoryIds: z.array(z.uuid()),
   trace: z.array(generationTraceSchema).optional(),
   createdAt: z.iso.datetime(),

@@ -10,6 +10,8 @@ import type {
   ChatChannel,
   ChatMode,
   ConversationMode,
+  DialoguePolicy,
+  DialoguePolicyMode,
   LlmProvider,
   MemoryRealm,
   ProactiveTriggerStatus,
@@ -116,6 +118,7 @@ export interface MessageRepository {
 
 export interface PromptSnapshotRepository {
   setTrace(id: string, trace: GenerationTrace[]): Promise<void>;
+  setPolicy(id: string, policy: DialoguePolicy | null): Promise<void>;
   insert(snapshot: PromptSnapshot): Promise<void>;
   findById(id: string): Promise<PromptSnapshot | null>;
 }
@@ -406,6 +409,8 @@ export interface PromptComposeInput {
   roleState?: RoleState;
   channel: ChatChannel;
   mode: ChatMode;
+  dialoguePolicyMode: DialoguePolicyMode;
+  dialoguePolicy?: DialoguePolicy;
   model: string;
   contextWindow: number;
   reservedOutput: number;
@@ -460,4 +465,5 @@ export interface ServiceDependencies {
   attributeDefinitions: AttributeDefinition[];
   memoryRetriever: MemoryRetriever;
   traitAdaptations: TraitAdaptationProjector;
+  dialoguePolicyMode: DialoguePolicyMode;
 }

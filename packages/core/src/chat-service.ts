@@ -7,6 +7,7 @@ import type {
 } from "@secho/contracts";
 import {
   chatModeForConversation,
+  extractDialoguePolicy,
   extractStickerIntents,
   memoryRealmForMode,
   parseRoleReply,
@@ -18,7 +19,8 @@ import {
 } from "@secho/contracts";
 import { ChatGenerationService } from "./chat-generation.ts";
 import { buildModelContext, estimateImageContextTokens } from "./model-context.ts";
-import type { GenerationTrace, WebSource } from "@secho/contracts";
+import { DialoguePolicyPlanner } from "./dialogue-policy-planner.ts";
+import type { DialoguePolicy, GenerationTrace, WebSource } from "@secho/contracts";
 import { toMessageDto } from "./dto.ts";
 import type {
   ChatTurn,
@@ -230,6 +232,35 @@ export class ChatService {
       ),
       relationshipFit: relationshipFit(relationship),
     });
+    let dialoguePolicy: DialoguePolicy | null = null;
+    let policyTrace: GenerationTrace | null = null;
+    let policyUsage: LlmUsage | null = null;
+    if (this.deps.dialoguePolicyMode === "planned") {
+      try {
+        const planned = await new DialoguePolicyPlanner({
+          llmResolver: this.deps.llmResolver,
+          clock: this.deps.clock,
+        }).plan({
+          ownerId: input.ownerId,
+          conversationId: conversation.id,
+          character,
+          mode: chatModeForConversation(conversation.mode),
+          relationship,
+          history,
+          currentMessages: [currentMessage],
+          ...(signal === undefined ? {} : { signal }),
+        });
+        dialoguePolicy = planned.policy;
+        policyTrace = planned.trace;
+        policyUsage = planned.usage;
+      } catch (error) {
+        if (error instanceof LlmError) {
+          yield { type: "error", code: "llm_failed", message: "策略规划失败，请重试" };
+          return;
+        }
+        throw error;
+      }
+    }
     const inputTokens =
       estimateTokens(currentMessage.content) +
       estimateImageContextTokens([...history, currentMessage]);
@@ -249,6 +280,8 @@ export class ChatService {
         currentMessage,
         channel,
         mode: chatModeForConversation(conversation.mode),
+        dialoguePolicyMode: this.deps.dialoguePolicyMode,
+        ...(dialoguePolicy === null ? {} : { dialoguePolicy }),
         model: runtime.model,
         contextWindow: model.contextWindow - inputTokens,
         reservedOutput: model.reservedOutput,
@@ -272,6 +305,8 @@ export class ChatService {
       templateVersion: compiled.templateVersion,
       plan: compiled.plan,
       attributePlan: compiled.attributePlan,
+      ...(dialoguePolicy === null ? {} : { policy: dialoguePolicy }),
+      ...(policyTrace === null ? {} : { trace: [policyTrace] }),
       memoryIds: memories.map((memory) => memory.id),
       tokenCounts: {
         prompt: compiled.plan.totalTokens + inputTokens,
@@ -292,6 +327,19 @@ export class ChatService {
       )
         return false;
       await r.snapshots.insert(snapshot);
+      if (policyUsage !== null)
+        await r.usage.insert({
+          id: this.deps.ids.next(),
+          userId: input.ownerId,
+          conversationId: conversation.id,
+          kind: "chat",
+          model: runtime.model,
+          inputTokens: policyUsage.inputTokens,
+          outputTokens: policyUsage.outputTokens,
+          latencyMs: policyUsage.latencyMs,
+          estimated: policyUsage.estimated ?? false,
+          createdAt: this.deps.clock.now(),
+        });
       return true;
     });
     if (!valid) return;
@@ -314,7 +362,7 @@ export class ChatService {
     let usage: LlmUsage | undefined;
     let generationError: unknown;
     let sources: WebSource[] = [];
-    const trace: GenerationTrace[] = [];
+    const trace: GenerationTrace[] = policyTrace === null ? [] : [policyTrace];
     try {
       const result = await new ChatGenerationService(this.deps.chatTools).generate({
         ownerId: input.ownerId,
@@ -350,9 +398,9 @@ export class ChatService {
       generationError = error;
     }
     const usageEvent: ChatStreamUsage = {
-      inputTokens: usage?.inputTokens ?? 0,
-      outputTokens: usage?.outputTokens ?? 0,
-      latencyMs: usage?.latencyMs ?? 0,
+      inputTokens: (usage?.inputTokens ?? 0) + (policyUsage?.inputTokens ?? 0),
+      outputTokens: (usage?.outputTokens ?? 0) + (policyUsage?.outputTokens ?? 0),
+      latencyMs: (usage?.latencyMs ?? 0) + (policyUsage?.latencyMs ?? 0),
     };
     if (signal?.aborted) return;
     if (generationError) {
@@ -362,6 +410,12 @@ export class ChatService {
       }
       if (generationError instanceof Error) throw generationError;
       throw new Error("模型调用失败", { cause: generationError });
+    }
+    let inlinePolicy: DialoguePolicy | null = null;
+    if (this.deps.dialoguePolicyMode === "inline") {
+      const extracted = extractDialoguePolicy(text);
+      text = extracted.text;
+      inlinePolicy = extracted.policy;
     }
     let parsed: ReturnType<typeof parseRoleReply>;
     try {
@@ -409,6 +463,7 @@ export class ChatService {
         await repositories.messages.setRoleState(currentMessage.id, assistantMessage.roleState!);
         return false;
       }
+      if (inlinePolicy !== null) await repositories.snapshots.setPolicy(snapshot.id, inlinePolicy);
       await repositories.messages.insert(assistantMessage);
       await repositories.conversations.setActiveLeaf(conversation.id, assistantMessage.id);
       const currentRelationship =

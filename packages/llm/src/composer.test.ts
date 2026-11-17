@@ -80,6 +80,8 @@ function createInput(overrides: Partial<PromptComposeInput> = {}): PromptCompose
     currentMessage: overrides.currentMessage ?? createMessage("user", "今天有点累。"),
     channel: overrides.channel ?? "web",
     mode: overrides.mode ?? "companion",
+    dialoguePolicyMode: overrides.dialoguePolicyMode ?? "direct",
+    ...(overrides.dialoguePolicy === undefined ? {} : { dialoguePolicy: overrides.dialoguePolicy }),
     model: overrides.model ?? "test-model",
     contextWindow: overrides.contextWindow ?? 32768,
     reservedOutput: overrides.reservedOutput ?? 4096,
@@ -104,8 +106,8 @@ describe("ChatPromptComposer", () => {
     const composer = new ChatPromptComposer();
     const result = composer.compose(createInput());
 
-    expect(composer.templateVersion).toBe("chat-v15");
-    expect(result.templateVersion).toBe("chat-v15");
+    expect(composer.templateVersion).toBe("chat-v16");
+    expect(result.templateVersion).toBe("chat-v16");
     expect(result.plan).toMatchObject({
       model: "test-model",
       contextWindow: 32768,
@@ -207,6 +209,40 @@ describe("ChatPromptComposer", () => {
     expect(section?.content).toContain("我没有用订书机订你算我手下留情。");
     expect(section?.content).toContain("修辞与联想");
     expect(result.system).not.toContain("conversation_choices");
+  });
+
+  it("requests an inline policy block or renders the planned policy", () => {
+    const inline = new ChatPromptComposer().compose(createInput({ dialoguePolicyMode: "inline" }));
+    const request = inline.plan.sections.find(
+      (section) => section.id === "dialogue_policy_request",
+    );
+    expect(request?.included).toBe(true);
+    expect(request?.content).toContain("<secho:policy>");
+    expect(inline.system).not.toContain("本轮内部策略");
+
+    const planned = new ChatPromptComposer().compose(
+      createInput({
+        dialoguePolicyMode: "planned",
+        dialoguePolicy: {
+          speechActs: ["provoke"],
+          evidenceMessageIds: [],
+          strategyId: "deadpan-retort",
+          register: "平声",
+          sayIntention: false,
+          factRefs: [],
+        },
+      }),
+    );
+    const summary = planned.plan.sections.find((section) => section.id === "dialogue_policy");
+    expect(summary?.included).toBe(true);
+    expect(summary?.content).toContain("挑衅");
+    expect(summary?.content).toContain("deadpan-retort");
+
+    const direct = new ChatPromptComposer().compose(createInput());
+    expect(direct.plan.sections.some((section) => section.id === "dialogue_policy")).toBe(false);
+    expect(direct.plan.sections.some((section) => section.id === "dialogue_policy_request")).toBe(
+      false,
+    );
   });
 
   it("explains the knowledge boundary of each chat mode", () => {

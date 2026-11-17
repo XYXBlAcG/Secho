@@ -1,3 +1,4 @@
+import { SPEECH_ACT_LABELS } from "@secho/contracts";
 import { useEffect } from "react";
 import { Navigate } from "react-router";
 import { isUnauthorizedError } from "../lib/api-error.ts";
@@ -137,6 +138,30 @@ function SnapshotPanel({
           <span>预留输出 {detail.tokenCounts.reservedOutput}</span>
         </div>
       </section>
+
+      {detail.policy !== undefined && detail.policy !== null ? (
+        <section aria-label="本轮策略" className="flex flex-col gap-1.5 text-xs">
+          <p className="text-[11px] text-muted">本轮策略</p>
+          <p className="text-ink/90">
+            理解：
+            {detail.policy.speechActs.length === 0
+              ? "保留不确定性"
+              : detail.policy.speechActs.map((act) => SPEECH_ACT_LABELS[act]).join("、")}
+          </p>
+          {detail.policy.strategyId !== null && (
+            <p className="text-ink/90">人物策略：{detail.policy.strategyId}</p>
+          )}
+          {detail.policy.register !== null && (
+            <p className="text-ink/90">语域：{detail.policy.register}</p>
+          )}
+          {detail.policy.sayIntention !== null && (
+            <p className="text-ink/90">心意：{detail.policy.sayIntention ? "明说" : "留白"}</p>
+          )}
+          {detail.policy.factRefs.length > 0 && (
+            <p className="text-ink/90">必须引用：{detail.policy.factRefs.join("；")}</p>
+          )}
+        </section>
+      ) : null}
 
       {detail.trace?.some((item) => item.kind === "tool") ? (
         <details className="text-xs text-ink/90">

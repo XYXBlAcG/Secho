@@ -92,6 +92,9 @@ export function toPromptSnapshotDetailDto(snapshot: PromptSnapshot): PromptSnaps
     tokenCounts: snapshot.tokenCounts,
     attributePlan: snapshot.attributePlan,
     memoryIds: snapshot.memoryIds,
+    ...(snapshot.policy === undefined || snapshot.policy === null
+      ? {}
+      : { policy: snapshot.policy }),
     ...(snapshot.trace ? { trace: snapshot.trace } : {}),
     createdAt: snapshot.createdAt.toISOString(),
   };

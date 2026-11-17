@@ -62,6 +62,7 @@ async function seed(fixture: CoreFixture): Promise<Seed> {
     attributeDefinitions: fixture.attributeDefinitions,
     memoryRetriever: fixture.memoryRetriever,
     traitAdaptations: fixture.traitAdaptations,
+    dialoguePolicyMode: "direct",
     chatTools: fixture.chatTools,
   });
   const character = await characters.create(OWNER_ID, {

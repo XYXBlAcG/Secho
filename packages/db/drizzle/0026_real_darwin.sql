@@ -1,0 +1,1 @@
+ALTER TABLE "prompt_snapshots" ADD COLUMN "policy" jsonb;

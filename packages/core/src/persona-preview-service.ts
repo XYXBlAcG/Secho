@@ -68,6 +68,7 @@ export class PersonaPreviewService {
       },
       channel: "web",
       mode: "companion",
+      dialoguePolicyMode: "direct",
       model: runtime.model,
       contextWindow: this.deps.model.contextWindow,
       reservedOutput: this.deps.model.reservedOutput,

@@ -61,6 +61,15 @@ export const generationTraceSchema = z.discriminatedUnion("kind", [
     sources: z.array(webSourceSchema),
     isError: z.boolean(),
   }),
+  z.object({
+    kind: z.literal("policy"),
+    text: z.string(),
+    inputTokens: z.number(),
+    outputTokens: z.number(),
+    latencyMs: z.number(),
+    estimated: z.boolean(),
+    error: z.string().nullable(),
+  }),
 ]);
 export type GenerationTrace = z.infer<typeof generationTraceSchema>;
 

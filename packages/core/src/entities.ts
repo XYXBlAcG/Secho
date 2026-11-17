@@ -24,6 +24,7 @@ import type {
   ProactiveTriggerKind,
   ProactiveTriggerStatus,
   PromptPlan,
+  DialoguePolicy,
 } from "@secho/contracts";
 
 export type CharacterVisibility = "private" | "public";
@@ -145,6 +146,7 @@ export interface PromptTokenCounts {
 
 export interface PromptSnapshot {
   trace?: GenerationTrace[];
+  policy?: DialoguePolicy | null;
   id: string;
   conversationId: string;
   messageId: string | null;

@@ -122,6 +122,7 @@ export class ProactiveMessageService {
       currentMessage: syntheticMessage,
       channel: PROACTIVE_CHANNEL,
       mode: "companion",
+      dialoguePolicyMode: "direct",
       model: runtime.model,
       contextWindow:
         this.deps.model.contextWindow -

@@ -398,6 +398,7 @@ try {
       attributeDefinitions: curatedAttributes,
       memoryRetriever: createMemoryRetrieverStub(),
       traitAdaptations: createTraitAdaptationProjector(),
+      dialoguePolicyMode: "direct" as const,
       chatTools: search,
     };
     const characters = new CharacterService({

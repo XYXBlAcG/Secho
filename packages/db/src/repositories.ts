@@ -2,6 +2,7 @@ import {
   PostgresAttachmentRepository,
   PostgresSearchSettingsRepository,
 } from "./chat-capability-repository.ts";
+import type { DialoguePolicy } from "@secho/contracts";
 import type {
   CharacterRecord,
   CharacterRepository,
@@ -199,6 +200,7 @@ function toPromptSnapshot(row: PromptSnapshotRow): PromptSnapshot {
     templateVersion: row.templateVersion,
     plan: row.plan,
     attributePlan: row.attributePlan,
+    ...(row.policy === null ? {} : { policy: row.policy }),
     memoryIds: row.memoryIds,
     tokenCounts: row.tokenCounts,
     hash: row.hash,
@@ -651,6 +653,10 @@ class PostgresPromptSnapshotRepository implements PromptSnapshotRepository {
     await this.db.update(promptSnapshots).set({ trace }).where(eq(promptSnapshots.id, id));
   }
 
+  async setPolicy(id: string, policy: DialoguePolicy | null): Promise<void> {
+    await this.db.update(promptSnapshots).set({ policy }).where(eq(promptSnapshots.id, id));
+  }
+
   async insert(snapshot: PromptSnapshot): Promise<void> {
     await this.db.insert(promptSnapshots).values({
       id: snapshot.id,
@@ -661,6 +667,7 @@ class PostgresPromptSnapshotRepository implements PromptSnapshotRepository {
       trace: snapshot.trace ?? [],
       plan: snapshot.plan,
       attributePlan: snapshot.attributePlan,
+      policy: snapshot.policy ?? null,
       memoryIds: snapshot.memoryIds,
       tokenCounts: snapshot.tokenCounts,
       hash: snapshot.hash,

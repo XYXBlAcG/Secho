@@ -56,6 +56,7 @@ describe("built-in voice prompt and card round trip", () => {
         },
         channel: "web" as const,
         mode: "companion" as const,
+        dialoguePolicyMode: "direct" as const,
         model: "test",
         contextWindow: 8000,
         reservedOutput: 1024,

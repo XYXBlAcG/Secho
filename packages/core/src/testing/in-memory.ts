@@ -5,7 +5,12 @@ import type {
   SearchSettings,
   ChatTools,
 } from "../index.ts";
-import type { ChatMode, ImageAttachmentDto, MemoryRealm } from "@secho/contracts";
+import type {
+  ChatMode,
+  DialoguePolicyMode,
+  ImageAttachmentDto,
+  MemoryRealm,
+} from "@secho/contracts";
 import type { ChatTurn, ChatTurnRepository } from "../index.ts";
 import type {
   AttributeDefinition,
@@ -395,6 +400,13 @@ export class InMemoryPromptSnapshotRepository implements PromptSnapshotRepositor
   async setTrace(id: string, trace: NonNullable<PromptSnapshot["trace"]>): Promise<void> {
     const item = this.items.find((row) => row.id === id);
     if (item) item.trace = structuredClone(trace);
+  }
+
+  async setPolicy(id: string, policy: NonNullable<PromptSnapshot["policy"]> | null): Promise<void> {
+    const item = this.items.find((row) => row.id === id);
+    if (!item) return;
+    if (policy === null) item.policy = null;
+    else item.policy = structuredClone(policy);
   }
 
   async insert(snapshot: PromptSnapshot): Promise<void> {
@@ -1367,6 +1379,7 @@ export interface CoreFixture {
   composer: PromptComposer;
   model: ChatModelConfig;
   attributeDefinitions: AttributeDefinition[];
+  dialoguePolicyMode: DialoguePolicyMode;
 }
 
 export function createCoreFixture(
@@ -1389,6 +1402,7 @@ export function createCoreFixture(
     llmResolver: createStaticLlmResolver(llm),
     memoryRetriever: createMemoryRetrieverStub(),
     traitAdaptations: createTraitAdaptationProjector(),
+    dialoguePolicyMode: "direct",
     composer: overrides.composer ?? new StubPromptComposer(),
     model: {
       model: "test-model",

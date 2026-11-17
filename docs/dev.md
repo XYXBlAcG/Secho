@@ -147,6 +147,13 @@ docker compose up -d
 - 记忆模式隔离：`memories.realm`（`companion`/`work`/`shared`，默认跟随来源会话）。检索只取当前模式与 `shared`；用户可在记忆页把现实事实标为共享；`work` 会话抽取不产出人格信号，主动消息只选择沉浸会话。实现见 [retriever.ts](../packages/memory/src/retriever.ts)、[extraction.ts](../packages/memory/src/extraction.ts)。
 - 迁移 0025 新增 `characters.persona_frozen`、`memories.realm`，并重建带 realm 的去重唯一索引。
 
+## 对话策略（Dialogue Policy）
+
+- 三种生成方式由 [dialogue-policy.ts](../packages/contracts/src/dialogue-policy.ts) 的 `DialoguePolicyMode` 定义：`direct` 直接生成（默认）、`inline` 单次生成附带隐藏策略摘要、`planned` 独立规划调用后再生成。生产默认 `direct`，实验由评测运行器的依赖注入切换；未验证前不默认增加模型调用。
+- 策略摘要字段：`speechActs`（输入可能承担的作用）、`evidenceMessageIds`、`strategyId`（来自角色 `pragmatics.strategies` 的 id）、`register`、`sayIntention`、`factRefs`。协议为公开台词后的 `<secho:policy>…</secho:policy>`，只保存到提示词快照的 `policy` 字段，不进入消息正文；Web 对话快照抽屉可展开查看。
+- `planned` 模式由 [DialoguePolicyPlanner](../packages/core/src/dialogue-policy-planner.ts) 生成策略；解析失败直接失败，不用通用话术补齐。规划调用与生成调用共用回合的取消、预算与用量记录（`usage_events` 各记一条，快照 `trace` 含 `policy` 项）。
+- 迁移 0026 为 `prompt_snapshots` 增加 `policy`。
+
 ## 敏感信息（密钥/Token）约定
 
 - LLM API Key、OpenCode Go Key、Telegram BotFather Token 等敏感凭据一律由**用户本人在 Web 设置页填写/更换/清除**，服务端加密存储（AES-256-GCM，仅回显末四位）。
