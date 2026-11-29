@@ -180,7 +180,11 @@ seedLock?: number;            // 固定种子，减少漂移
 | P4   | 视频生成（图生视频/文生视频）+ Web/Telegram 视频播放        | 短视频送达且不阻塞聊天              |
 | P5   | 主动发图、相册、成本预算与评测报告                          | 可关、限额、审计完整                |
 
-## 12. 待确认
+## 12. 本地 ComfyUI 安装
+
+跨机器方案（Windows 跑 ComfyUI、Mac 跑 Secho）见 [指南：在 Windows 安装 ComfyUI](../guides/comfyui-windows.md)。
+
+## 13. 待确认
 
 1. 你手上有哪些媒体服务？本地 ComfyUI（及其工作流）？OpenAI Images / Replicate / FAL / Runway / Kling 的 Key？
 2. 首批范围：先只做**图片**（P0–P3）再上视频，还是图片+短视频一起？

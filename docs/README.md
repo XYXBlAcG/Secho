@@ -41,3 +41,4 @@
 - [庄方宜资料与语言范围](./research/characters/zhuang_fangyi.md)。
 - [庄方宜真实模型样本](./eval/zhuang-fangyi/README.md)。
 - [计划：角色图片/视频生成与真实看到角色](./plans/2026-11-30-generated-media.md)：外部图片/视频 Provider、角色视觉一致性、异步生成与 Web/Telegram 投递、安全与分阶段实施。
+- [指南：在 Windows 安装 ComfyUI 供 Secho 调用](./guides/comfyui-windows.md)：Portable 安装、模型/节点、局域网/Tailscale、API 工作流导出与排错。
