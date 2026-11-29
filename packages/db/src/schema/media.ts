@@ -6,6 +6,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -15,6 +16,7 @@ import {
 import { users } from "./auth.ts";
 import { bytea } from "./bytes.ts";
 import { characters } from "./characters.ts";
+import { messages } from "./conversations.ts";
 
 export const mediaProviderConfigs = pgTable(
   "media_provider_configs",
@@ -116,4 +118,18 @@ export const mediaAssets = pgTable(
       table.createdAt,
     ),
   ],
+);
+
+export const messageMedia = pgTable(
+  "message_media",
+  {
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    assetId: uuid("asset_id")
+      .notNull()
+      .references(() => mediaAssets.id, { onDelete: "cascade" }),
+    position: smallint("position").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.messageId, table.assetId] })],
 );

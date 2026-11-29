@@ -8,7 +8,13 @@ import {
   type SearchSettingsDto,
 } from "@secho/contracts";
 import { maskSecret, type SecretCipher } from "./crypto.ts";
-import type { ChatToolOutput, ChatTools, Clock, SearchSettingsRepository } from "./ports.ts";
+import type {
+  ChatToolExecution,
+  ChatToolOutput,
+  ChatToolProvider,
+  Clock,
+  SearchSettingsRepository,
+} from "./ports.ts";
 
 export interface WebSearchProvider {
   call(
@@ -38,7 +44,7 @@ const DEFINITIONS: LlmTool[] = [
   },
 ];
 
-export class SearchToolService implements ChatTools {
+export class SearchToolService implements ChatToolProvider {
   private readonly deps: SearchToolDependencies;
   constructor(deps: SearchToolDependencies) {
     this.deps = deps;
@@ -82,7 +88,12 @@ export class SearchToolService implements ChatTools {
       : structuredClone(DEFINITIONS);
   }
 
-  async execute(ownerId: string, call: LlmToolCall, signal?: AbortSignal): Promise<ChatToolOutput> {
+  async execute(
+    ownerId: string,
+    call: LlmToolCall,
+    execution: ChatToolExecution,
+  ): Promise<ChatToolOutput | null> {
+    if (call.name !== "web_search" && call.name !== "read_web_page") return null;
     const settings = await this.deps.settings.find(ownerId);
     if (settings?.enabled === false)
       return { text: "联网搜索已关闭。", sources: [], isError: true };
@@ -96,18 +107,16 @@ export class SearchToolService implements ChatTools {
           "web_search_exa",
           { ...searchQuerySchema.parse(args), numResults: 3 },
           apiKey,
-          signal,
+          execution.signal,
         );
-      if (call.name === "read_web_page")
-        return await this.deps.provider.call(
-          "web_fetch_exa",
-          { ...readWebPageSchema.parse(args), maxCharacters: 6000 },
-          apiKey,
-          signal,
-        );
-      return { text: "该工具不可用。", sources: [], isError: true };
+      return await this.deps.provider.call(
+        "web_fetch_exa",
+        { ...readWebPageSchema.parse(args), maxCharacters: 6000 },
+        apiKey,
+        execution.signal,
+      );
     } catch (error) {
-      if (signal?.aborted) throw error;
+      if (execution.signal?.aborted) throw error;
       return {
         text:
           error instanceof z.ZodError || error instanceof SyntaxError
@@ -120,14 +129,19 @@ export class SearchToolService implements ChatTools {
   }
 
   async test(ownerId: string): Promise<{ ok: boolean; message: string }> {
-    const result = await this.execute(ownerId, {
-      id: "connection-test",
-      name: "web_search",
-      arguments: JSON.stringify({
-        query: "明日方舟 官方网站",
-        objective: "验证搜索连接，返回官方网站",
-      }),
-    });
+    const result = await this.execute(
+      ownerId,
+      {
+        id: "connection-test",
+        name: "web_search",
+        arguments: JSON.stringify({
+          query: "明日方舟 官方网站",
+          objective: "验证搜索连接，返回官方网站",
+        }),
+      },
+      { context: { conversationId: "connection-test", characterId: "connection-test" } },
+    );
+    if (result === null) return { ok: false, message: "该工具不可用。" };
     return { ok: !result.isError, message: result.isError ? result.text : "已连接" };
   }
 }

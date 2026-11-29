@@ -2,6 +2,7 @@ import {
   IMAGE_MAX_BYTES,
   createMediaProviderConfigInputSchema,
   generateImageInputSchema,
+  generateMediaMessageInputSchema,
   updateMediaProviderConfigInputSchema,
   updateCharacterVisualProfileInputSchema,
 } from "@secho/contracts";
@@ -16,6 +17,7 @@ const providerParamsSchema = z.object({ id: z.uuid() });
 const characterParamsSchema = z.object({ id: z.uuid() });
 const referenceImageParamsSchema = z.object({ id: z.uuid(), imageId: z.uuid() });
 const mediaAssetParamsSchema = z.object({ id: z.uuid() });
+const conversationParamsSchema = z.object({ id: z.uuid() });
 
 export function registerMediaRoutes(app: FastifyInstance, context: AppContext): void {
   app.get("/api/settings/media/providers", async (request, reply) => {
@@ -132,6 +134,19 @@ export function registerMediaRoutes(app: FastifyInstance, context: AppContext): 
     const input = parseBody(request, generateImageInputSchema);
     const image = await context.services.mediaGeneration.generateImage(user.id, id, input);
     return reply.code(201).send(image);
+  });
+
+  app.post("/api/conversations/:id/media-images", async (request, reply) => {
+    const user = await authenticate(context, request, reply);
+    if (!user) return reply;
+    const { id } = parseParams(request, conversationParamsSchema);
+    const input = parseBody(request, generateMediaMessageInputSchema);
+    const message = await context.services.mediaMessages.generateForConversation(
+      user.id,
+      id,
+      input,
+    );
+    return reply.code(201).send(message);
   });
 
   app.get("/api/media/:id", async (request, reply) => {

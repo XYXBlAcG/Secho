@@ -8,10 +8,15 @@ import type {
 } from "../index.ts";
 import type {
   ChatMode,
+  ComfyMapping,
   DialoguePolicyMode,
+  GeneratedImageDto,
   ImageAttachmentDto,
   MemoryRealm,
 } from "@secho/contracts";
+import { createSecretCipher } from "../crypto.ts";
+import { toGeneratedImageDto } from "../dto.ts";
+import { MediaGenerationService } from "../media-generation-service.ts";
 import type { ChatTurn, ChatTurnRepository } from "../index.ts";
 import type {
   AttributeDefinition,
@@ -374,9 +379,16 @@ export class InMemoryConversationRepository implements ConversationRepository {
 
 export class InMemoryMessageRepository implements MessageRepository {
   readonly items: Message[] = [];
+  private readonly mediaLinks = new Map<string, string[]>();
+  private readonly mediaAssets: InMemoryMediaAssetRepository | null;
+
+  constructor(mediaAssets: InMemoryMediaAssetRepository | null = null) {
+    this.mediaAssets = mediaAssets;
+  }
 
   async findByInputKey(inputKey: string): Promise<Message | null> {
-    return this.items.find((m) => m.inputKey === inputKey) ?? null;
+    const message = this.items.find((m) => m.inputKey === inputKey) ?? null;
+    return message ? (this.withMedia([message])[0] ?? null) : null;
   }
 
   async setRoleState(messageId: string, state: NonNullable<Message["roleState"]>): Promise<void> {
@@ -388,18 +400,27 @@ export class InMemoryMessageRepository implements MessageRepository {
     this.items.push({ ...message });
   }
 
+  async linkMedia(messageId: string, assetIds: readonly string[]): Promise<void> {
+    const linked = this.mediaLinks.get(messageId) ?? [];
+    for (const assetId of assetIds) if (!linked.includes(assetId)) linked.push(assetId);
+    if (linked.length > 0) this.mediaLinks.set(messageId, linked);
+  }
+
   async findById(id: string): Promise<Message | null> {
-    return this.items.find((message) => message.id === id) ?? null;
+    const message = this.items.find((item) => item.id === id);
+    return message ? (this.withMedia([message])[0] ?? null) : null;
   }
 
   async listSiblings(conversationId: string, parentId: string | null): Promise<Message[]> {
-    return this.items
-      .filter(
-        (message) =>
-          message.conversationId === conversationId &&
-          (message.parentId ?? null) === (parentId ?? null),
-      )
-      .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime());
+    return this.withMedia(
+      this.items
+        .filter(
+          (message) =>
+            message.conversationId === conversationId &&
+            (message.parentId ?? null) === (parentId ?? null),
+        )
+        .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime()),
+    );
   }
 
   async listPathTo(messageId: string | null): Promise<Message[]> {
@@ -411,7 +432,27 @@ export class InMemoryMessageRepository implements MessageRepository {
       path.unshift({ ...current });
       current = current.parentId ? byId.get(current.parentId) : undefined;
     }
-    return path;
+    return this.withMedia(path);
+  }
+
+  removeMediaForMissingMessages(): void {
+    for (const messageId of [...this.mediaLinks.keys()])
+      if (!this.items.some((message) => message.id === messageId))
+        this.mediaLinks.delete(messageId);
+  }
+
+  private withMedia(messages: Message[]): Message[] {
+    if (this.mediaAssets === null) return messages;
+    const assets = this.mediaAssets.items;
+    return messages.map((message) => {
+      const ids = this.mediaLinks.get(message.id);
+      if (!ids?.length) return message;
+      const media: GeneratedImageDto[] = ids.flatMap((id) => {
+        const asset = assets.find((item) => item.id === id);
+        return asset ? [toGeneratedImageDto(asset)] : [];
+      });
+      return media.length ? { ...message, media } : message;
+    });
   }
 }
 
@@ -1439,7 +1480,8 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly searchSettings = new InMemorySearchSettingsRepository();
   readonly lore = new InMemoryLoreEntryRepository();
   readonly characters = new InMemoryCharacterRepository(this.lore.items);
-  readonly messages = new InMemoryMessageRepository();
+  readonly mediaAssets = new InMemoryMediaAssetRepository();
+  readonly messages = new InMemoryMessageRepository(this.mediaAssets);
   readonly conversations = new InMemoryConversationRepository(this.messages);
   readonly snapshots = new InMemoryPromptSnapshotRepository();
   readonly usage = new InMemoryUsageRepository();
@@ -1448,7 +1490,6 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly mediaProviders = new InMemoryMediaProviderConfigRepository();
   readonly visualProfiles = new InMemoryCharacterVisualProfileRepository();
   readonly referenceImages = new InMemoryCharacterReferenceImageRepository();
-  readonly mediaAssets = new InMemoryMediaAssetRepository();
   readonly addresses = new InMemoryUserCharacterAddressRepository();
   readonly memory = new InMemoryMemoryRepository();
   readonly memoryDerivations = new InMemoryMemoryDerivationRepository();
@@ -1506,6 +1547,7 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
       for (const messageId of this.attachments.links.keys())
         if (!this.messages.items.some((message) => message.id === messageId))
           this.attachments.links.delete(messageId);
+      this.messages.removeMediaForMissingMessages();
       for (const link of this.telegram.links)
         if (ids.has(link.activeConversationId ?? "")) link.activeConversationId = null;
     };
@@ -1697,13 +1739,14 @@ export function createCoreFixture(
   overrides: {
     llm?: LlmProvider;
     composer?: PromptComposer;
+    chatTools?: ChatTools;
     model?: Partial<ChatModelConfig>;
   } = {},
 ): CoreFixture {
   const llm = overrides.llm ?? new StubLlmProvider({ deltas: ["你", "好"] });
   return {
     repositories: new InMemoryRepositories(),
-    chatTools: {
+    chatTools: overrides.chatTools ?? {
       definitions: async () => [],
       execute: async () => ({ text: "disabled", sources: [], isError: true }),
     },
@@ -1724,5 +1767,69 @@ export function createCoreFixture(
       ...overrides.model,
     },
     attributeDefinitions: [],
+  };
+}
+
+export const STUB_COMFY_MAPPING: ComfyMapping = {
+  promptNodeId: "6",
+  promptInput: "text",
+  negativeNodeId: "7",
+  negativeInput: "text",
+  seedNodeId: "3",
+  seedInput: "seed",
+  widthNodeId: "5",
+  widthInput: "width",
+  heightNodeId: "5",
+  heightInput: "height",
+};
+
+export function createStubMediaProviderConfig(input: {
+  id: string;
+  userId: string;
+  now: Date;
+  isActive?: boolean;
+}): MediaProviderConfig {
+  return {
+    id: input.id,
+    userId: input.userId,
+    name: "测试 ComfyUI",
+    kind: "comfyui",
+    baseUrl: "http://127.0.0.1:8188",
+    apiKeyCiphertext: null,
+    apiKeyHint: null,
+    workflow: { "6": { class_type: "CLIPTextEncode", inputs: { text: "" } } },
+    mapping: STUB_COMFY_MAPPING,
+    isActive: input.isActive ?? true,
+    createdAt: input.now,
+    updatedAt: input.now,
+  };
+}
+
+export interface MediaGenerationStack {
+  mediaGeneration: MediaGenerationService;
+  mediaProvider: StubMediaImageProvider;
+  processor: StubImageProcessor;
+}
+
+export function createMediaGenerationStack(
+  fixture: CoreFixture,
+  mediaProvider: StubMediaImageProvider = new StubMediaImageProvider(),
+): MediaGenerationStack {
+  const processor = new StubImageProcessor();
+  return {
+    mediaProvider,
+    processor,
+    mediaGeneration: new MediaGenerationService({
+      characters: fixture.repositories.characters,
+      visualProfiles: fixture.repositories.visualProfiles,
+      mediaProviders: fixture.repositories.mediaProviders,
+      mediaAssets: fixture.repositories.mediaAssets,
+      provider: mediaProvider,
+      cipher: createSecretCipher("media-fixture-secret-012345678901234567"),
+      processor,
+      ids: fixture.ids,
+      clock: fixture.clock,
+      randomSeed: () => 42,
+    }),
   };
 }

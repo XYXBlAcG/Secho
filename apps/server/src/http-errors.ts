@@ -32,6 +32,7 @@ function toChatServiceApiError(error: ChatServiceError): { status: number; body:
     case "invalid_bind_code":
     case "link_not_found":
     case "message_not_found":
+    case "media_asset_not_found":
       return { status: 404, body: { code: "not_found", message: error.message } };
     case "conversation_busy":
       return { status: 409, body: { code: "conversation_busy", message: error.message } };

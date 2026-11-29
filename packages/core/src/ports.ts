@@ -2,6 +2,7 @@ import type {
   RoleState,
   ComfyMapping,
   ImageAttachmentDto,
+  GeneratedImageDto,
   GenerationTrace,
   LlmTool,
   LlmToolCall,
@@ -120,6 +121,7 @@ export interface MessageRepository {
   findByInputKey(inputKey: string): Promise<Message | null>;
   setRoleState(messageId: string, state: RoleState): Promise<void>;
   insert(message: Message): Promise<void>;
+  linkMedia(messageId: string, assetIds: readonly string[]): Promise<void>;
   findById(id: string): Promise<Message | null>;
   listPathTo(messageId: string | null): Promise<Message[]>;
   listSiblings(conversationId: string, parentId: string | null): Promise<Message[]>;
@@ -452,14 +454,35 @@ export interface SearchSettingsRepository {
   find(userId: string): Promise<SearchSettings | null>;
   save(settings: SearchSettings): Promise<void>;
 }
+export interface ChatToolContext {
+  conversationId: string;
+  characterId: string;
+}
+export interface ChatToolExecution {
+  context: ChatToolContext;
+  signal?: AbortSignal;
+}
 export interface ChatToolOutput {
   text: string;
   sources: WebSource[];
   isError: boolean;
+  media?: GeneratedImageDto[];
+}
+export interface ChatToolProvider {
+  definitions(ownerId: string): Promise<LlmTool[]>;
+  execute(
+    ownerId: string,
+    call: LlmToolCall,
+    execution: ChatToolExecution,
+  ): Promise<ChatToolOutput | null>;
 }
 export interface ChatTools {
   definitions(ownerId: string): Promise<LlmTool[]>;
-  execute(ownerId: string, call: LlmToolCall, signal?: AbortSignal): Promise<ChatToolOutput>;
+  execute(
+    ownerId: string,
+    call: LlmToolCall,
+    execution: ChatToolExecution,
+  ): Promise<ChatToolOutput>;
 }
 
 export interface Repositories {

@@ -6,6 +6,7 @@ import type {
   RoleState,
   ImageAttachmentDto,
   ImageMediaType,
+  GeneratedImageDto,
   WebSource,
   GenerationTrace,
   AttributePlan,
@@ -120,6 +121,7 @@ export interface Message {
   roleState?: RoleState | null;
   stickerIntents?: string[];
   attachments?: ImageAttachmentDto[];
+  media?: GeneratedImageDto[];
   sources?: WebSource[];
   createdAt: Date;
 }

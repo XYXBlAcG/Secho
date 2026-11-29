@@ -1,4 +1,5 @@
 import { imageAttachmentSchema, webSourceSchema, IMAGE_MAX_COUNT } from "./chat-capabilities.ts";
+import { generatedImageSchema } from "./media.ts";
 import { z } from "zod";
 
 export const messageSenderTypeSchema = z.enum(["user", "character", "system"]);
@@ -12,6 +13,7 @@ export const messageSchema = z.object({
   content: z.string(),
   stickers: z.array(z.string()).optional(),
   attachments: z.array(imageAttachmentSchema).optional(),
+  media: z.array(generatedImageSchema).optional(),
   sources: z.array(webSourceSchema).optional(),
   promptSnapshotId: z.uuid().nullable(),
   proactiveTriggerId: z.uuid().nullable().optional(),

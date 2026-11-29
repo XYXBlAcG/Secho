@@ -24,8 +24,8 @@ import type {
   UsageRepository,
 } from "@secho/core";
 import { LlmProviderConfigSettingsAdapter } from "@secho/core";
-import type { ChatMode } from "@secho/contracts";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import type { ChatMode, GeneratedImageDto } from "@secho/contracts";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
 import { PostgresUserCharacterAddressRepository } from "./address-repository.ts";
 import { PostgresLlmProviderConfigRepository } from "./llm-provider-config-repository.ts";
@@ -58,6 +58,8 @@ import {
   loreEntries,
   conversations,
   chatTurns,
+  mediaAssets,
+  messageMedia,
   messages,
   promptSnapshots,
   usageEvents,
@@ -576,7 +578,7 @@ class PostgresMessageRepository implements MessageRepository {
 
   async findByInputKey(inputKey: string): Promise<Message | null> {
     const [row] = await this.db.select().from(messages).where(eq(messages.inputKey, inputKey));
-    return row ? (await this.withAttachments([toMessage(row)]))[0]! : null;
+    return row ? (await this.withAssociations([toMessage(row)]))[0]! : null;
   }
 
   async setRoleState(messageId: string, state: NonNullable<Message["roleState"]>): Promise<void> {
@@ -601,10 +603,28 @@ class PostgresMessageRepository implements MessageRepository {
     });
   }
 
+  async linkMedia(messageId: string, assetIds: readonly string[]): Promise<void> {
+    if (assetIds.length === 0) return;
+    const existing = await this.db
+      .select({ assetId: messageMedia.assetId, position: messageMedia.position })
+      .from(messageMedia)
+      .where(eq(messageMedia.messageId, messageId));
+    const linked = new Set(existing.map((row) => row.assetId));
+    let position = existing.reduce((next, row) => Math.max(next, row.position + 1), 0);
+    const values: Array<{ messageId: string; assetId: string; position: number }> = [];
+    for (const assetId of assetIds) {
+      if (linked.has(assetId)) continue;
+      linked.add(assetId);
+      values.push({ messageId, assetId, position });
+      position += 1;
+    }
+    if (values.length > 0) await this.db.insert(messageMedia).values(values);
+  }
+
   async findById(id: string): Promise<Message | null> {
     const rows = await this.db.select().from(messages).where(eq(messages.id, id)).limit(1);
     const row = rows[0];
-    return row ? (await this.withAttachments([toMessage(row)]))[0]! : null;
+    return row ? (await this.withAssociations([toMessage(row)]))[0]! : null;
   }
 
   async listSiblings(conversationId: string, parentId: string | null): Promise<Message[]> {
@@ -617,7 +637,7 @@ class PostgresMessageRepository implements MessageRepository {
       .from(messages)
       .where(conditions)
       .orderBy(asc(messages.createdAt), asc(messages.id));
-    return this.withAttachments(rows.map(toMessage));
+    return this.withAssociations(rows.map(toMessage));
   }
 
   async listPathTo(messageId: string | null): Promise<Message[]> {
@@ -636,19 +656,55 @@ class PostgresMessageRepository implements MessageRepository {
       from ancestors
       order by depth desc
     `);
-    return this.withAttachments(
+    return this.withAssociations(
       result.rows.map(({ createdAtMs, ...row }) =>
         toMessage({ ...row, createdAt: new Date(createdAtMs) }),
       ),
     );
   }
-  private async withAttachments(rows: Message[]): Promise<Message[]> {
-    const infos = await new PostgresAttachmentRepository(this.db).infosByMessages(
-      rows.map((row) => row.id),
-    );
-    return rows.map((row) =>
-      infos.has(row.id) ? { ...row, attachments: infos.get(row.id)! } : row,
-    );
+
+  private async withAssociations(rows: Message[]): Promise<Message[]> {
+    if (rows.length === 0) return rows;
+    const ids = rows.map((row) => row.id);
+    const linked = await this.db
+      .select({
+        messageId: messageMedia.messageId,
+        id: mediaAssets.id,
+        characterId: mediaAssets.characterId,
+        mediaType: mediaAssets.mediaType,
+        width: mediaAssets.width,
+        height: mediaAssets.height,
+        sha256: mediaAssets.sha256,
+        createdAt: mediaAssets.createdAt,
+      })
+      .from(messageMedia)
+      .innerJoin(mediaAssets, eq(messageMedia.assetId, mediaAssets.id))
+      .where(inArray(messageMedia.messageId, ids))
+      .orderBy(asc(messageMedia.messageId), asc(messageMedia.position));
+    const mediaByMessage = new Map<string, GeneratedImageDto[]>();
+    for (const row of linked) {
+      const media: GeneratedImageDto = {
+        id: row.id,
+        characterId: row.characterId,
+        mediaType: row.mediaType,
+        width: row.width,
+        height: row.height,
+        sha256: row.sha256,
+        createdAt: row.createdAt.toISOString(),
+      };
+      const images = mediaByMessage.get(row.messageId);
+      if (images) images.push(media);
+      else mediaByMessage.set(row.messageId, [media]);
+    }
+    const attachments = await new PostgresAttachmentRepository(this.db).infosByMessages(ids);
+    return rows.map((row) => {
+      const message: Message = { ...row };
+      const media = mediaByMessage.get(row.id);
+      if (media) message.media = media;
+      const attachmentInfos = attachments.get(row.id);
+      if (attachmentInfos) message.attachments = attachmentInfos;
+      return message;
+    });
   }
 }
 

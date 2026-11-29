@@ -2,6 +2,7 @@ import type {
   ChatChannel,
   ChatStreamEvent,
   ChatStreamUsage,
+  GeneratedImageDto,
   LlmRequest,
   LlmUsage,
 } from "@secho/contracts";
@@ -362,12 +363,17 @@ export class ChatService {
     let usage: LlmUsage | undefined;
     let generationError: unknown;
     let sources: WebSource[] = [];
+    let media: GeneratedImageDto[] = [];
     const trace: GenerationTrace[] = policyTrace === null ? [] : [policyTrace];
     try {
       const result = await new ChatGenerationService(this.deps.chatTools).generate({
         ownerId: input.ownerId,
         runtime,
         request,
+        toolContext: {
+          conversationId: conversation.id,
+          characterId: conversation.characterId,
+        },
         contextWindow: model.contextWindow,
         onTrace: async (item) => {
           trace.push(item);
@@ -394,6 +400,7 @@ export class ChatService {
       deltas = result.deltas;
       usage = result.usage;
       sources = result.sources;
+      media = result.media;
     } catch (error) {
       generationError = error;
     }
@@ -440,6 +447,7 @@ export class ChatService {
       senderId: conversation.characterId,
       content,
       ...(sources.length ? { sources } : {}),
+      ...(media.length ? { media } : {}),
       ...(stickerIntents.length ? { stickerIntents } : {}),
       roleState: groundRoleState(parsed.state ?? inheritedRoleState([...history, currentMessage]), [
         ...history,
@@ -467,6 +475,11 @@ export class ChatService {
       }
       if (inlinePolicy !== null) await repositories.snapshots.setPolicy(snapshot.id, inlinePolicy);
       await repositories.messages.insert(assistantMessage);
+      if (media.length)
+        await repositories.messages.linkMedia(
+          assistantMessage.id,
+          media.map((image) => image.id),
+        );
       await repositories.conversations.setActiveLeaf(conversation.id, assistantMessage.id);
       const currentRelationship =
         (await repositories.relationships.find(input.ownerId, conversation.characterId)) ??

@@ -133,7 +133,7 @@ docker compose up -d
 
 ## 媒体生成（ComfyUI）
 
-P0 后端：Secho 通过 HTTP 调用局域网里 Windows 上的 ComfyUI 生成角色图片，并保存角色视觉档案与参考图；聊天触发、异步 worker 与 Web/Telegram 投递在 P1。总计划见[角色图片/视频生成](./plans/2026-11-30-generated-media.md)，ComfyUI 安装与局域网放行见[Windows 安装指南](./guides/comfyui-windows.md)。
+P0/P1a 后端：Secho 通过 HTTP 调用局域网里 Windows 上的 ComfyUI 生成角色图片，并保存角色视觉档案与参考图；P1a 起角色可在聊天里显式或经 `generate_image` 工具发图。异步 worker、Web 内联与 Telegram 投递在 P1b/P2。总计划见[角色图片/视频生成](./plans/2026-11-30-generated-media.md)，ComfyUI 安装与局域网放行见[Windows 安装指南](./guides/comfyui-windows.md)。
 
 - 数据：迁移 0029 新增 `media_provider_configs`、`character_visual_profiles`、`character_reference_images`、`media_assets`，字段与索引唯一来源见 [schema/media.ts](../packages/db/src/schema/media.ts)。
 - 契约：[contracts/media.ts](../packages/contracts/src/media.ts)。
@@ -153,7 +153,17 @@ P0 后端：Secho 通过 HTTP 调用局域网里 Windows 上的 ComfyUI 生成�
 - 凭据与 LLM Provider 一致：`apiKey` 用 AES-256-GCM 加密存储、接口只回显末四位，更新时不传保持、传 `null` 清除。
 - ComfyUI 通常部署在局域网/回环，媒体 Provider 的 Base URL 只校验 http/https 与主机名（不套用 LLM Provider 的私网 SSRF 限制）；服务端请求不跟随重定向。
 - 错误映射：未配置/未激活 Provider、未配置工作流、视觉档案绑定的 Provider 不存在为 400 `bad_request`；ComfyUI 请求失败或返回不可处理的图片为 502 `bad_gateway`；跨用户访问为 404。
-- P0 不接入聊天：生成同步执行、结果只落 `media_assets` 并通过上述接口读取；聊天内触发、异步队列、Web 内联与 Telegram 投递见[计划 P1](./plans/2026-11-30-generated-media.md)。
+- 同步生成：生成在请求内联执行，结果落 `media_assets`；聊天内触发见下节 P1a，异步队列、Web 内联与 Telegram 投递见[计划 P1](./plans/2026-11-30-generated-media.md)。
+
+### 聊天内角色发图（P1a）
+
+- 显式触发：`POST /api/conversations/:id/media-images`，body `{ "scene"?: ≤300, "style"?: ≤200 }`。服务端生成图片，用会话绑定角色版本的资料写一句自然配文（≤40 字、不写动作/旁白、不提 AI；失败或为空回退「给你看看。」），在同一事务里插入 `senderType=character` 的 assistant 消息、关联图片并把会话 active leaf 指向它；返回 201 的 `MessageDto`（含 `media`），图片字节仍走 `GET /api/media/:id`。
+- 工具触发：模型在正常聊天回合中调用 `generate_image`（参数 `{ "scene": ≤300 字 }`）；用户配置了媒体 Provider 时该工具才出现在工具列表。生成结果关联到本回合 assistant 消息，`ChatService` 在提交消息的同一事务写入 `message_media`，模型随后自然写配文（实现见 [ChatGenerationService](../packages/core/src/chat-generation.ts)、[ChatService](../packages/core/src/chat-service.ts)、[MediaImageTool](../packages/core/src/media-image-tool.ts)、[ChatToolRegistry](../packages/core/src/chat-tools.ts)）。
+- 消息契约：`MessageDto.media?: GeneratedImageDto[]`（[messages.ts](../packages/contracts/src/messages.ts)、[media.ts](../packages/contracts/src/media.ts)）；存储 `message_media`（迁移 0030，PK `(message_id, asset_id)`、`position` 保留顺序、消息与图片删除级联），读消息时批量联查，实现唯一来源见 [schema/media.ts](../packages/db/src/schema/media.ts) 与 [repositories.ts](../packages/db/src/repositories.ts)。
+- 服务与归属：[MediaMessageService](../packages/core/src/media-message-service.ts) 负责显式生成、配文与消息落库，其 `attachToMessage` 校验消息与图片均属于本人且同一角色后幂等关联；server 接线见 [context.ts](../apps/server/src/context.ts)、[routes/media.ts](../apps/server/src/routes/media.ts)。
+- 错误映射：会话不存在或不属于本人 404 `not_found`；未配置媒体 Provider、参数超限 400 `bad_request`；ComfyUI 失败 502 `bad_gateway`。
+- 测试：core 单测覆盖显式路径（配文清洗/回退、parent/active leaf/media 关联、归属隔离、生成失败不落消息）、工具路径（工具调用关联到回合消息、无调用不关联）与工具参数校验；db 集成覆盖 `message_media` 顺序/幂等/级联；server 集成用 mock ComfyUI + mock OpenAI 兼容模型覆盖显式接口、工具调用、租户隔离与错误映射。
+- 剩余：Web 聊天内联图片与「发张照片」按钮（P1b）、Telegram 照片投递（P2）。
 
 ## 连续消息与角色删除
 

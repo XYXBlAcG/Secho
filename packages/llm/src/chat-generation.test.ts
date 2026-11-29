@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { OpenAICompatibleProvider } from "@secho/contracts";
-import { ChatGenerationService, SearchToolService, createSecretCipher } from "@secho/core";
+import {
+  ChatGenerationService,
+  ChatToolRegistry,
+  SearchToolService,
+  createSecretCipher,
+} from "@secho/core";
 import { createCoreFixture } from "../../core/src/testing/in-memory.ts";
 
 describe("chat generation and tools", () => {
@@ -56,7 +61,7 @@ describe("chat generation and tools", () => {
       },
     });
     const steps: unknown[] = [];
-    const result = await new ChatGenerationService(search).generate({
+    const result = await new ChatGenerationService(new ChatToolRegistry([search])).generate({
       ownerId: "user",
       runtime: { model: "test", provider },
       request: {
@@ -64,6 +69,7 @@ describe("chat generation and tools", () => {
         messages: [{ role: "user", content: "查一下塔露拉是不是上岛了" }],
         maxOutputTokens: 100,
       },
+      toolContext: { conversationId: "tool-test", characterId: "tool-test" },
       contextWindow: 10000,
       onTrace: async (trace) => {
         steps.push(trace);
@@ -103,10 +109,11 @@ describe("chat generation and tools", () => {
       provider: { call: async () => ({ text: "result", sources: [], isError: false }) },
     });
     await expect(
-      new ChatGenerationService(search).generate({
+      new ChatGenerationService(new ChatToolRegistry([search])).generate({
         ownerId: "u",
         runtime: { model: "test", provider },
         request: { messages: [{ role: "user", content: "q" }], maxOutputTokens: 100 },
+        toolContext: { conversationId: "tool-test", characterId: "tool-test" },
         contextWindow: 10000,
         onTrace: async () => {},
       }),
@@ -165,7 +172,7 @@ describe("tool cancellation", () => {
     });
     const trace: unknown[] = [];
     await expect(
-      new ChatGenerationService(search).generate({
+      new ChatGenerationService(new ChatToolRegistry([search])).generate({
         ownerId: "u",
         runtime: { model: "test", provider },
         request: {
@@ -174,6 +181,7 @@ describe("tool cancellation", () => {
           maxOutputTokens: 100,
           signal: controller.signal,
         },
+        toolContext: { conversationId: "tool-test", characterId: "tool-test" },
         contextWindow: 10000,
         onTrace: async (item) => {
           trace.push(item);

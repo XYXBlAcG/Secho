@@ -19,6 +19,7 @@ export type ChatServiceErrorCode =
   | "media_provider_missing"
   | "media_not_configured"
   | "media_generation_failed"
+  | "media_asset_not_found"
   | "reference_image_not_found";
 
 export class ChatServiceError extends Error {

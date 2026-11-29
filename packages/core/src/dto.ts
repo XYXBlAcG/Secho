@@ -84,6 +84,7 @@ export function toMessageDto(record: Message): MessageDto {
     content: record.content,
     ...(record.stickerIntents?.length ? { stickers: record.stickerIntents } : {}),
     ...(record.attachments?.length ? { attachments: record.attachments } : {}),
+    ...(record.media?.length ? { media: record.media } : {}),
     ...(record.sources?.length ? { sources: record.sources } : {}),
     promptSnapshotId: record.promptSnapshotId,
     proactiveTriggerId: record.proactiveTriggerId ?? null,

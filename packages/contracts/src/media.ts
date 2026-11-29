@@ -117,3 +117,14 @@ export const generateImageInputSchema = z.object({
   kind: z.literal("image").default("image"),
 });
 export type GenerateImageInput = z.infer<typeof generateImageInputSchema>;
+
+export const generateMediaMessageInputSchema = z.object({
+  scene: z.string().trim().max(300).optional(),
+  style: z.string().trim().max(200).optional(),
+});
+export type GenerateMediaMessageInput = z.infer<typeof generateMediaMessageInputSchema>;
+
+export const generateImageToolInputSchema = z.object({
+  scene: z.string().trim().min(1).max(300),
+});
+export type GenerateImageToolInput = z.infer<typeof generateImageToolInputSchema>;

@@ -1,6 +1,7 @@
 import {
   estimateLlmInputTokens,
   LlmError,
+  type GeneratedImageDto,
   type GenerationTrace,
   type LlmMessage,
   type LlmRequest,
@@ -8,12 +9,13 @@ import {
   type LlmTextResult,
   type WebSource,
 } from "@secho/contracts";
-import type { ChatTools, LlmRuntime } from "./ports.ts";
+import type { ChatToolContext, ChatTools, LlmRuntime } from "./ports.ts";
 
 export interface ChatGenerationInput {
   ownerId: string;
   runtime: LlmRuntime;
   request: LlmRequest;
+  toolContext: ChatToolContext;
   contextWindow: number;
   onTrace: (item: GenerationTrace) => Promise<void>;
 }
@@ -22,6 +24,7 @@ export interface ChatGenerationResult {
   deltas: string[];
   usage: LlmUsage;
   sources: WebSource[];
+  media: GeneratedImageDto[];
 }
 
 export class ChatGenerationService {
@@ -34,6 +37,7 @@ export class ChatGenerationService {
     const definitions = await this.tools.definitions(input.ownerId);
     const messages: LlmMessage[] = structuredClone(input.request.messages);
     const sources = new Map<string, WebSource>();
+    const media = new Map<string, GeneratedImageDto>();
     const total: LlmUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, latencyMs: 0 };
     let executions = 0;
     for (let step = 0; step < 4; step++) {
@@ -96,13 +100,23 @@ export class ChatGenerationService {
       if (failure instanceof Error) throw failure;
       if (failure) throw new Error("模型调用失败", { cause: failure });
       input.request.signal?.throwIfAborted();
-      if (!calls.length) return { text, deltas, usage: total, sources: [...sources.values()] };
+      if (!calls.length)
+        return {
+          text,
+          deltas,
+          usage: total,
+          sources: [...sources.values()],
+          media: [...media.values()],
+        };
       if (step === 3 || executions >= 3) throw new LlmError("已达到本轮查询上限", "invalid-output");
       messages.push({ role: "assistant", content: text, toolCalls: calls });
       for (const call of calls) {
         const result =
           executions < 3 && definitions.some((tool) => tool.name === call.name)
-            ? await this.tools.execute(input.ownerId, call, input.request.signal)
+            ? await this.tools.execute(input.ownerId, call, {
+                context: input.toolContext,
+                ...(input.request.signal ? { signal: input.request.signal } : {}),
+              })
             : {
                 text: "工具不可用或已达到查询上限，请根据已有证据回答。",
                 sources: [],
@@ -110,6 +124,7 @@ export class ChatGenerationService {
               };
         executions++;
         for (const source of result.sources) sources.set(source.url, source);
+        for (const image of result.media ?? []) media.set(image.id, image);
         const output = result.text.slice(0, 14000);
         await input.onTrace({
           kind: "tool",

@@ -114,6 +114,7 @@ export class InMemoryConversationRepository implements ConversationRepository {
 
 export class InMemoryMessageRepository implements MessageRepository {
   readonly items: Message[] = [];
+  readonly mediaLinks = new Map<string, string[]>();
 
   async findByInputKey(inputKey: string): Promise<Message | null> {
     return this.items.find((m) => m.inputKey === inputKey) ?? null;
@@ -125,6 +126,12 @@ export class InMemoryMessageRepository implements MessageRepository {
 
   async insert(message: Message): Promise<void> {
     this.items.push({ ...message });
+  }
+
+  async linkMedia(messageId: string, assetIds: readonly string[]): Promise<void> {
+    const linked = this.mediaLinks.get(messageId) ?? [];
+    for (const assetId of assetIds) if (!linked.includes(assetId)) linked.push(assetId);
+    this.mediaLinks.set(messageId, linked);
   }
 
   async findById(id: string): Promise<Message | null> {

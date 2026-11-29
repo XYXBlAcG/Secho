@@ -1,6 +1,6 @@
 # 计划：角色图片/视频生成与「真实看到角色」
 
-- 状态：P0 已交付（2026-11-30，后端图片生成）；P1–P5 规划中
+- 状态：P0 已交付（2026-11-30，后端图片生成）；P1a 已交付（后端显式/工具发图）；P1b Web 内联与 P2–P5 规划中
 - 关联：[实施计划](../plan.md) 4.7/4.8、[连续消息与回合生命周期](./2026-11-16-conversation-turns-and-voice.md)、[联网与读图](./2026-11-17-amiya-search-and-vision.md)、[拟真发消息与检索](./2026-11-16-humanlike-messaging-and-tools.md)
 
 ## 1. 目标
@@ -133,7 +133,7 @@ seedLock?: number;            // 固定种子，减少漂移
 
 1. **触发**
    - 显式：用户「发张自拍」「想看看你现在的样子」→ 意图分类/规则命中；
-   - 工具：`generate_media` 工具（参考搜索工具的实现方式），参数 `{kind, shot, scene, caption, outfit?}`；模型可在自然回复中选择调用；
+   - 工具：P1a 已实现 `generate_image` 工具（参考搜索工具的实现方式），参数 `{scene}`（后续阶段再扩 `kind/shot/caption/outfit`）；模型可在自然回复中选择调用；
    - 主动（可选）：关系达到亲密后偶发；默认关闭，遵守主动消息开关与静默时段、频率上限。
 2. **回合内行为**：ChatGenerationService 收到工具调用后创建 media_job，立即返回「正在生成」状态给模型流式文本；模型输出自然过渡文字；回合结束。
 3. **Worker**：`media.render` 队列消费 job（并发 1–2，按用户限流）→ 取角色视觉档案/参考图 → Provider.generate（超时/重试/取消）→ 后处理 → 存 asset → 更新 job。
@@ -171,20 +171,22 @@ seedLock?: number;            // 固定种子，减少漂移
 
 ## 11. 实施阶段
 
-| 阶段 | 内容                                                        | 验收                                |
-| ---- | ----------------------------------------------------------- | ----------------------------------- |
-| P0   | 数据模型 + Provider 抽象 + 本地 ComfyUI 适配器 + 设置页基础 | 手动生成一张图并存储                |
-| P1   | Web 出站图片 + 显式/工具触发 + 角色视觉档案（参考图/风格）  | 聊天中请求自拍→Web 收到图，角色一致 |
-| P2   | Telegram 出站照片/视频 + Outbox 扩展                        | Telegram 真机收到照片               |
-| P3   | 一致性增强（参考图/IP-Adapter/LoRA、质量门禁、自动重试）    | 一致性评测达标                      |
-| P4   | 视频生成（图生视频/文生视频）+ Web/Telegram 视频播放        | 短视频送达且不阻塞聊天              |
-| P5   | 主动发图、相册、成本预算与评测报告                          | 可关、限额、审计完整                |
+| 阶段 | 内容                                                                           | 验收                                |
+| ---- | ------------------------------------------------------------------------------ | ----------------------------------- |
+| P0   | 数据模型 + Provider 抽象 + 本地 ComfyUI 适配器 + 设置页基础                    | 手动生成一张图并存储                |
+| P1   | P1a 后端显式/工具触发（已交付）+ P1b Web 出站图片；角色视觉档案（参考图/风格） | 聊天中请求自拍→Web 收到图，角色一致 |
+| P2   | Telegram 出站照片/视频 + Outbox 扩展                                           | Telegram 真机收到照片               |
+| P3   | 一致性增强（参考图/IP-Adapter/LoRA、质量门禁、自动重试）                       | 一致性评测达标                      |
+| P4   | 视频生成（图生视频/文生视频）+ Web/Telegram 视频播放                           | 短视频送达且不阻塞聊天              |
+| P5   | 主动发图、相册、成本预算与评测报告                                             | 可关、限额、审计完整                |
 
 ## 12. 本地 ComfyUI 安装
 
 跨机器方案（Windows 跑 ComfyUI、Mac 跑 Secho）见 [指南：在 Windows 安装 ComfyUI](../guides/comfyui-windows.md)。
 
 P0 实现索引：迁移 0029（四表）、[contracts/media.ts](../../packages/contracts/src/media.ts)、[core 服务](../../packages/core/src/media-provider-config-service.ts)、[ComfyUI 适配器](../../packages/llm/src/comfyui-media.ts)、[server 路由](../../apps/server/src/routes/media.ts)；配置步骤与接口见 [dev.md](../dev.md#媒体生成comfyui)。
+
+P1a 实现索引：迁移 0030 `message_media`、`MessageDto.media`、[MediaMessageService](../../packages/core/src/media-message-service.ts)、`generate_image` 工具（[MediaImageTool](../../packages/core/src/media-image-tool.ts)、[ChatToolRegistry](../../packages/core/src/chat-tools.ts)）、ChatService 回合内关联、`POST /api/conversations/:id/media-images`；规则与接口见 [dev.md 聊天内角色发图](../dev.md#聊天内角色发图p1a)。P1b 待做：Web 聊天内联图片、「发张照片」入口与生成中占位。
 
 ## 13. 待确认
 

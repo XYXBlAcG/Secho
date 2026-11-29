@@ -4,7 +4,10 @@ import type { LlmSettingsService, PromptComposer, Repositories, UnitOfWork } fro
 import {
   AttachmentService,
   CharacterVisualProfileService,
+  ChatToolRegistry,
   MediaGenerationService,
+  MediaImageTool,
+  MediaMessageService,
   MediaProviderConfigService,
   SearchToolService,
   CharacterService,
@@ -71,6 +74,7 @@ export interface AppContext {
     mediaProviderConfigs: MediaProviderConfigService;
     characterVisualProfiles: CharacterVisualProfileService;
     mediaGeneration: MediaGenerationService;
+    mediaMessages: MediaMessageService;
     telegramSettings: TelegramSettingsService;
     stickerPreviews: StickerPreviewService;
     eval: EvalService;
@@ -225,6 +229,22 @@ export function createAppContext(config: AppConfig): AppContext {
     clock,
     provider: new ExaSearchProvider(),
   });
+  const mediaImageTool = new MediaImageTool({
+    mediaGeneration,
+    mediaProviders: repositories.mediaProviders,
+  });
+  const chatTools = new ChatToolRegistry([search, mediaImageTool]);
+  const mediaMessages = new MediaMessageService({
+    mediaGeneration,
+    characters: repositories.characters,
+    conversations: repositories.conversations,
+    messages: repositories.messages,
+    mediaAssets: repositories.mediaAssets,
+    unitOfWork,
+    llmResolver: llmSettings,
+    ids,
+    clock,
+  });
   const attachments = new AttachmentService({
     repositories,
     unitOfWork,
@@ -233,7 +253,7 @@ export function createAppContext(config: AppConfig): AppContext {
     clock,
   });
   const chat = new ChatService({
-    chatTools: search,
+    chatTools,
     repositories,
     unitOfWork,
     ids,
@@ -289,6 +309,7 @@ export function createAppContext(config: AppConfig): AppContext {
       mediaProviderConfigs,
       characterVisualProfiles,
       mediaGeneration,
+      mediaMessages,
       telegramSettings,
       stickerPreviews,
       eval: evalService,

@@ -30,7 +30,8 @@ describe("search tools and encrypted settings", () => {
       name: "web_search",
       arguments: '{"query":"官方公告","objective":"核对日期"}',
     };
-    expect((await search.execute("u", call)).isError).toBe(false);
+    const context = { conversationId: "conversation-1", characterId: "character-1" };
+    expect((await search.execute("u", call, { context }))?.isError).toBe(false);
     expect(calls[0]).toEqual([
       "web_search_exa",
       { query: "官方公告", objective: "核对日期", numResults: 3 },
@@ -39,16 +40,20 @@ describe("search tools and encrypted settings", () => {
     ]);
     expect(
       (
-        await search.execute("u", {
-          ...call,
-          name: "read_web_page",
-          arguments: '{"urls":["file:///etc/passwd"]}',
-        })
-      ).isError,
+        await search.execute(
+          "u",
+          {
+            ...call,
+            name: "read_web_page",
+            arguments: '{"urls":["file:///etc/passwd"]}',
+          },
+          { context },
+        )
+      )?.isError,
     ).toBe(true);
     await search.saveSettings("u", { enabled: false });
     expect(await search.definitions("u")).toEqual([]);
-    expect((await search.execute("u", call)).isError).toBe(true);
+    expect((await search.execute("u", call, { context }))?.isError).toBe(true);
     expect(calls).toHaveLength(1);
   });
 });

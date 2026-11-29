@@ -44,6 +44,7 @@ function toStreamErrorCode(code: ChatServiceErrorCode): ChatStreamErrorCode {
     case "media_provider_missing":
     case "media_not_configured":
     case "media_generation_failed":
+    case "media_asset_not_found":
     case "reference_image_not_found":
       return "internal";
   }

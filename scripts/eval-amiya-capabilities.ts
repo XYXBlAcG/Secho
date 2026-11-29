@@ -10,6 +10,7 @@ import {
   CharacterService,
   ChatGenerationService,
   ChatService,
+  ChatToolRegistry,
   ConversationService,
   SearchToolService,
   createSecretCipher,
@@ -207,7 +208,7 @@ try {
       provider: new ExaSearchProvider(),
     });
     const trace: unknown[] = [];
-    const result = await new ChatGenerationService(tools).generate({
+    const result = await new ChatGenerationService(new ChatToolRegistry([tools])).generate({
       ownerId: "probe",
       runtime: { provider: streaming, model: EVAL_MODEL },
       request: {
@@ -222,6 +223,7 @@ try {
         maxOutputTokens: 2500,
         temperature: 0.2,
       },
+      toolContext: { conversationId: "eval-probe", characterId: "eval-probe" },
       contextWindow: config.llm.contextWindow,
       onTrace: async (item) => {
         trace.push(item);
@@ -399,7 +401,7 @@ try {
       memoryRetriever: createMemoryRetrieverStub(),
       traitAdaptations: createTraitAdaptationProjector(),
       dialoguePolicyMode: "direct" as const,
-      chatTools: search,
+      chatTools: new ChatToolRegistry([search]),
     };
     const characters = new CharacterService({
       ...deps,
