@@ -3,6 +3,7 @@ import type { AttributeCategory, AttributeWeights } from "@secho/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { CharacterAddressField } from "../components/character-address-field.tsx";
+import { CharacterVisualSection } from "../components/character-visual-section.tsx";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
 import { PersonaEditPanel } from "../components/persona-edit-panel.tsx";
@@ -440,6 +441,8 @@ function StudioPage({ characterId }: { characterId: string }) {
           totalChars={totalProfileChars}
           onChange={(next) => writeDraft({ profile: next })}
         />
+
+        <CharacterVisualSection characterId={characterId} />
 
         <section aria-label="自然语言调整" className="mt-8 max-w-xl">
           <PersonaEditPanel

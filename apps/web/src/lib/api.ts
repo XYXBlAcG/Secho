@@ -15,6 +15,7 @@ import {
   characterPresetListSchema,
   characterSchema,
   characterVersionListSchema,
+  characterVisualProfileSchema,
   conversationListSchema,
   conversationSchema,
   evalNextCaseSchema,
@@ -24,6 +25,9 @@ import {
   evalSummarySchema,
   llmSettingsSchema,
   llmSettingsTestResultSchema,
+  mediaProviderConfigListSchema,
+  mediaProviderConfigSchema,
+  mediaProviderTestResultSchema,
   memoryListSchema,
   memorySchema,
   messageBranchesSchema,
@@ -38,6 +42,8 @@ import {
   profileReviewListSchema,
   profileReviewSchema,
   promptSnapshotDetailSchema,
+  referenceImageListSchema,
+  referenceImageSchema,
   relationshipSchema,
   telegramBindCodeSchema,
   telegramLinkListSchema,
@@ -51,6 +57,7 @@ import {
   type CharacterListDto,
   type CharacterPresetListDto,
   type CharacterVersionListDto,
+  type CharacterVisualProfileDto,
   type ConversationDto,
   type ConversationListDto,
   type EvalNextCaseDto,
@@ -61,8 +68,13 @@ import {
   type EvalSummaryDto,
   type CreateCharacterInput,
   type CreateConversationInput,
+  type CreateMediaProviderConfigInput,
+  type GenerateMediaMessageInput,
   type LlmSettingsDto,
   type LlmSettingsTestResult,
+  type MediaProviderConfigDto,
+  type MediaProviderConfigListDto,
+  type MediaProviderTestResultDto,
   type MemoryDto,
   type MemoryListDto,
   type MessageBranchesDto,
@@ -79,6 +91,8 @@ import {
   type ProfileReviewDto,
   type ProfileReviewListDto,
   type PromptSnapshotDetailDto,
+  type ReferenceImageDto,
+  type ReferenceImageListDto,
   type RelationshipDto,
   type RollbackPersonaInput,
   type SaveCharacterAddressInput,
@@ -89,6 +103,8 @@ import {
   type TelegramLinkListDto,
   type TelegramSettingsDto,
   type UpdateCharacterVersionInput,
+  type UpdateCharacterVisualProfileInput,
+  type UpdateMediaProviderConfigInput,
   type UpdateMemoryInput,
   type UpdateProactivePreferencesInput,
   type UpdateRelationshipInput,
@@ -577,6 +593,114 @@ export async function uploadChatImage(conversationId: string, file: File) {
   if (!response.ok) throw await readApiError(response);
   return imageAttachmentSchema.parse(await response.json());
 }
+export function fetchMediaProviders(): Promise<MediaProviderConfigListDto> {
+  return requestJson("/api/settings/media/providers", mediaProviderConfigListSchema);
+}
+
+export function createMediaProvider(
+  input: CreateMediaProviderConfigInput,
+): Promise<MediaProviderConfigDto> {
+  return requestJson("/api/settings/media/providers", mediaProviderConfigSchema, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function updateMediaProvider(
+  providerId: string,
+  input: UpdateMediaProviderConfigInput,
+): Promise<MediaProviderConfigDto> {
+  return requestJson(
+    `/api/settings/media/providers/${encodeURIComponent(providerId)}`,
+    mediaProviderConfigSchema,
+    { method: "PATCH", body: input },
+  );
+}
+
+export async function deleteMediaProvider(providerId: string): Promise<void> {
+  await requestNoContent(`/api/settings/media/providers/${encodeURIComponent(providerId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function activateMediaProvider(providerId: string): Promise<MediaProviderConfigDto> {
+  return requestJson(
+    `/api/settings/media/providers/${encodeURIComponent(providerId)}/activate`,
+    mediaProviderConfigSchema,
+    { method: "POST" },
+  );
+}
+
+export function testMediaProvider(providerId: string): Promise<MediaProviderTestResultDto> {
+  return requestJson(
+    `/api/settings/media/providers/${encodeURIComponent(providerId)}/test`,
+    mediaProviderTestResultSchema,
+    { method: "POST" },
+  );
+}
+
+export function fetchCharacterVisualProfile(
+  characterId: string,
+): Promise<CharacterVisualProfileDto> {
+  return requestJson(
+    `/api/characters/${encodeURIComponent(characterId)}/visual-profile`,
+    characterVisualProfileSchema,
+  );
+}
+
+export function saveCharacterVisualProfile(
+  characterId: string,
+  input: UpdateCharacterVisualProfileInput,
+): Promise<CharacterVisualProfileDto> {
+  return requestJson(
+    `/api/characters/${encodeURIComponent(characterId)}/visual-profile`,
+    characterVisualProfileSchema,
+    { method: "PUT", body: input },
+  );
+}
+
+export function fetchReferenceImages(characterId: string): Promise<ReferenceImageListDto> {
+  return requestJson(
+    `/api/characters/${encodeURIComponent(characterId)}/reference-images`,
+    referenceImageListSchema,
+  );
+}
+
+export async function uploadReferenceImage(
+  characterId: string,
+  file: File,
+): Promise<ReferenceImageDto> {
+  const response = await fetch(
+    `/api/characters/${encodeURIComponent(characterId)}/reference-images`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": file.type },
+      body: file,
+    },
+  );
+  if (!response.ok) throw await readApiError(response);
+  return referenceImageSchema.parse(await response.json());
+}
+
+export async function deleteReferenceImage(characterId: string, imageId: string): Promise<void> {
+  await requestNoContent(
+    `/api/characters/${encodeURIComponent(characterId)}/reference-images/${encodeURIComponent(imageId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function sendConversationMedia(
+  conversationId: string,
+  input: GenerateMediaMessageInput,
+): Promise<MessageDto> {
+  return requestJson(
+    `/api/conversations/${encodeURIComponent(conversationId)}/media-images`,
+    messageSchema,
+    { method: "POST", body: input },
+  );
+}
+
 export function fetchSearchSettings() {
   return requestJson("/api/settings/search", searchSettingsSchema);
 }

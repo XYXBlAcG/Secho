@@ -5,33 +5,43 @@ import type {
   CharacterDto,
   ConversationDto,
   EvalSubmitRatingInput,
+  GenerateMediaMessageInput,
   MemoryListDto,
+  MessageListDto,
   ProactiveFeedbackRating,
   ProfileReviewDto,
   ProfileReviewListDto,
+  ReferenceImageListDto,
   RollbackPersonaInput,
   SaveCharacterAddressInput,
   UpdateCharacterVersionInput,
+  UpdateCharacterVisualProfileInput,
   UpdateMemoryInput,
+  UpdateMediaProviderConfigInput,
   UpdateProactivePreferencesInput,
   UpdateRelationshipInput,
 } from "@secho/contracts";
 import {
   acceptProfileReview,
   activateCharacterVersion,
+  activateMediaProvider,
   clearLlmSettings,
   clearTelegramSettings,
   createCharacter,
   createCharacterVersion,
   createConversation,
+  createMediaProvider,
   createTelegramBindCode,
+  deleteMediaProvider,
   deleteMemory,
   deleteCharacter,
+  deleteReferenceImage,
   fetchChatTurn,
   dismissProfileReview,
   fetchAttributeCatalog,
   fetchCharacter,
   fetchCharacterAddress,
+  fetchCharacterVisualProfile,
   setPersonaFrozen,
   fetchCharacterCardExport,
   fetchCharacterCardTemplate,
@@ -45,6 +55,7 @@ import {
   fetchEvalRuns,
   fetchEvalSummary,
   fetchLlmSettings,
+  fetchMediaProviders,
   fetchMemories,
   fetchMessageBranches,
   fetchMessageSnapshot,
@@ -53,6 +64,7 @@ import {
   fetchProactivePreferences,
   fetchProactiveTriggers,
   fetchProfileReviews,
+  fetchReferenceImages,
   fetchRelationship,
   fetchTelegramLinks,
   fetchTelegramSettings,
@@ -62,18 +74,24 @@ import {
   revokeTelegramLink,
   rollbackPersona,
   saveCharacterAddress,
+  saveCharacterVisualProfile,
   saveLlmSettings,
   revokeEvalRating,
+  sendConversationMedia,
   submitEvalRating,
   submitProactiveFeedback,
   suggestPersonaEdit,
   switchActiveLeaf,
   testLlmSettings,
+  testMediaProvider,
+  updateMediaProvider,
   updateMemory,
   updateProactivePreferences,
   updateRelationshipIntent,
   updateTelegramSettings,
+  uploadReferenceImage,
 } from "./api.ts";
+import { upsertMediaMessage } from "./chat-media.ts";
 import { characterCardFileName, downloadBlob } from "./character-card.ts";
 import { serializeWeights } from "./persona.ts";
 import { PROACTIVE_TRIGGER_LIST_LIMIT } from "./proactive.ts";
@@ -96,8 +114,13 @@ export const queryKeys = {
   characterPresets: ["character-presets"] as const,
   attributeCatalog: ["attributes"] as const,
 
+  visualProfile: (characterId: string) => ["characters", characterId, "visual-profile"] as const,
+  referenceImages: (characterId: string) =>
+    ["characters", characterId, "reference-images"] as const,
+
   conversationList: ["conversations", "list"] as const,
   conversation: (conversationId: string) => ["conversations", conversationId] as const,
+  chatTurn: (conversationId: string) => ["conversations", conversationId, "turn"] as const,
 
   messages: (conversationId: string) => ["conversations", conversationId, "messages"] as const,
   messageSnapshot: (conversationId: string, messageId: string) =>
@@ -109,6 +132,7 @@ export const queryKeys = {
   evalNext: (runId: string) => ["eval", "runs", runId, "next"] as const,
   evalSummary: (runId: string) => ["eval", "runs", runId, "summary"] as const,
   llmSettings: ["settings", "llm"] as const,
+  mediaProviders: ["settings", "media", "providers"] as const,
   telegramSettings: ["settings", "telegram"] as const,
   telegramLinks: ["telegram", "links"] as const,
 };
@@ -500,6 +524,126 @@ export function useClearLlmSettings() {
   });
 }
 
+export function useMediaProviders() {
+  return useQuery({ queryKey: queryKeys.mediaProviders, queryFn: fetchMediaProviders });
+}
+
+export function useCreateMediaProvider() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createMediaProvider,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mediaProviders }),
+  });
+}
+
+export function useUpdateMediaProvider() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      providerId,
+      input,
+    }: {
+      providerId: string;
+      input: UpdateMediaProviderConfigInput;
+    }) => updateMediaProvider(providerId, input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mediaProviders }),
+  });
+}
+
+export function useDeleteMediaProvider() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: deleteMediaProvider,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mediaProviders }),
+  });
+}
+
+export function useActivateMediaProvider() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: activateMediaProvider,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mediaProviders }),
+  });
+}
+
+export function useTestMediaProvider() {
+  return useMutation({ mutationFn: testMediaProvider });
+}
+
+export function useCharacterVisualProfile(characterId: string) {
+  return useQuery({
+    queryKey: queryKeys.visualProfile(characterId),
+    queryFn: () => fetchCharacterVisualProfile(characterId),
+    retry: false,
+  });
+}
+
+export function useSaveCharacterVisualProfile(characterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateCharacterVisualProfileInput) =>
+      saveCharacterVisualProfile(characterId, input),
+    onSuccess: (profile) => {
+      queryClient.setQueryData(queryKeys.visualProfile(characterId), profile);
+    },
+  });
+}
+
+export function useReferenceImages(characterId: string) {
+  return useQuery({
+    queryKey: queryKeys.referenceImages(characterId),
+    queryFn: () => fetchReferenceImages(characterId),
+    retry: false,
+  });
+}
+
+export function useUploadReferenceImage(characterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => uploadReferenceImage(characterId, file),
+    onSuccess: (image) => {
+      queryClient.setQueryData<ReferenceImageListDto>(
+        queryKeys.referenceImages(characterId),
+        (current) =>
+          current === undefined || current.some((item) => item.id === image.id)
+            ? current
+            : [...current, image],
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.referenceImages(characterId) });
+    },
+  });
+}
+
+export function useDeleteReferenceImage(characterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (imageId: string) => deleteReferenceImage(characterId, imageId),
+    onSuccess: (_deleted, imageId) => {
+      queryClient.setQueryData<ReferenceImageListDto>(
+        queryKeys.referenceImages(characterId),
+        (current) => current?.filter((image) => image.id !== imageId),
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.referenceImages(characterId) });
+    },
+  });
+}
+
+export function useSendConversationMedia(conversationId: string) {
+  const queryClient = useQueryClient();
+  const messagesKey = queryKeys.messages(conversationId);
+  return useMutation({
+    mutationFn: (input: GenerateMediaMessageInput) => sendConversationMedia(conversationId, input),
+    onSuccess: (message) => {
+      queryClient.setQueryData<MessageListDto>(messagesKey, (current) =>
+        current === undefined ? current : upsertMediaMessage(current, message),
+      );
+      void queryClient.invalidateQueries({ queryKey: messagesKey });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.chatTurn(conversationId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.conversationList });
+    },
+  });
+}
+
 export function useTelegramSettings() {
   return useQuery({ queryKey: queryKeys.telegramSettings, queryFn: fetchTelegramSettings });
 }
@@ -538,7 +682,7 @@ export function useRevokeTelegramLink() {
 
 export function useChatTurn(conversationId: string) {
   return useQuery({
-    queryKey: ["conversations", conversationId, "turn"],
+    queryKey: queryKeys.chatTurn(conversationId),
     queryFn: () => fetchChatTurn(conversationId),
     refetchInterval: 750,
   });

@@ -21,6 +21,7 @@ import {
 import { isUnauthorizedError } from "../lib/api-error.ts";
 import { authClient } from "../lib/auth-client.ts";
 import { adjacentBranchId, type BranchDirection } from "../lib/branches.ts";
+import { messageMediaViews, showsAiGeneratedLabel } from "../lib/chat-media.ts";
 import { chatModeLabel, latestConversationByCharacterAndMode } from "../lib/conversations.ts";
 import { appendAssistantDelta, displayAssistantText } from "../lib/native.ts";
 import {
@@ -42,6 +43,7 @@ import {
 import { ThemeToggle } from "../components/theme-toggle.tsx";
 import { ErrorBar } from "../components/error-bar.tsx";
 import { LoadingDots } from "../components/loading-dots.tsx";
+import { ChatMediaRequest } from "../components/chat-media-request.tsx";
 import { ConversationSwitcher } from "../components/conversation-switcher.tsx";
 import { MessageBranchNav } from "../components/message-branch-nav.tsx";
 import { ChatSticker } from "../components/chat-sticker.tsx";
@@ -545,6 +547,7 @@ export function ChatPage({ conversationId }: { conversationId: string }) {
             </div>
           )}
           <form onSubmit={submit} className="flex items-end gap-2">
+            <ChatMediaRequest conversationId={conversationId} />
             <label className="flex h-11 shrink-0 cursor-pointer items-center px-2 text-sm text-muted">
               {uploading ? "上传中…" : "图片"}
               <input
@@ -630,11 +633,31 @@ function MessageBubble({
     return <div className="self-center text-xs text-muted">{message.content}</div>;
   }
   const text = displayAssistantText(message.content);
+  const mediaViews = messageMediaViews(message);
   return (
     <div className="flex max-w-[85%] flex-col gap-1 self-start">
-      <div className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-panel px-3.5 py-2 text-[15px] leading-relaxed text-ink">
-        {message.content.length === 0 ? <LoadingDots className="py-1 text-muted" /> : text}
-      </div>
+      {(message.content.length > 0 || mediaViews.length === 0) && (
+        <div className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-panel px-3.5 py-2 text-[15px] leading-relaxed text-ink">
+          {message.content.length === 0 ? <LoadingDots className="py-1 text-muted" /> : text}
+        </div>
+      )}
+      {mediaViews.length > 0 && (
+        <div className="flex flex-col gap-1">
+          {mediaViews.map((view) => (
+            <a key={view.id} href={view.src} target="_blank" rel="noreferrer">
+              <img
+                loading="lazy"
+                src={view.src}
+                alt={view.alt}
+                className="max-h-72 max-w-full rounded-xl"
+              />
+            </a>
+          ))}
+          {showsAiGeneratedLabel(message) && (
+            <span className="px-1 text-[11px] text-muted/60">AI 生成</span>
+          )}
+        </div>
+      )}
       {message.stickers?.length ? (
         <div className="flex flex-wrap gap-1 px-1">
           {message.stickers.map((intent, index) => (
