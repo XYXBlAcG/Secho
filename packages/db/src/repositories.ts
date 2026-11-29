@@ -29,6 +29,12 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DbExecutor } from "./executor.ts";
 import { PostgresUserCharacterAddressRepository } from "./address-repository.ts";
 import { PostgresLlmProviderConfigRepository } from "./llm-provider-config-repository.ts";
+import {
+  PostgresCharacterReferenceImageRepository,
+  PostgresCharacterVisualProfileRepository,
+  PostgresMediaAssetRepository,
+  PostgresMediaProviderConfigRepository,
+} from "./media-repository.ts";
 import { PostgresChatTurnRepository } from "./chat-turn-repository.ts";
 import { PostgresLoreEntryRepository } from "./lore-repository.ts";
 import { PostgresProfileReviewRepository } from "./profile-review-repository.ts";
@@ -727,6 +733,10 @@ export function createRepositories(executor: DbExecutor): Repositories {
     usage: new PostgresUsageRepository(executor),
     llmSettings: new LlmProviderConfigSettingsAdapter(llmProviderConfigs),
     llmProviderConfigs,
+    mediaProviders: new PostgresMediaProviderConfigRepository(executor),
+    visualProfiles: new PostgresCharacterVisualProfileRepository(executor),
+    referenceImages: new PostgresCharacterReferenceImageRepository(executor),
+    mediaAssets: new PostgresMediaAssetRepository(executor),
     lore: new PostgresLoreEntryRepository(executor),
     profileReviews: new PostgresProfileReviewRepository(executor),
     proactivePreferences: new PostgresProactivePreferencesRepository(executor),

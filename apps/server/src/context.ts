@@ -3,6 +3,9 @@ import type { AttributeCatalogDto, LlmProvider } from "@secho/contracts";
 import type { LlmSettingsService, PromptComposer, Repositories, UnitOfWork } from "@secho/core";
 import {
   AttachmentService,
+  CharacterVisualProfileService,
+  MediaGenerationService,
+  MediaProviderConfigService,
   SearchToolService,
   CharacterService,
   ChatService,
@@ -36,6 +39,7 @@ import { StickerPreviewService } from "./sticker-preview-service.ts";
 import {
   ExaSearchProvider,
   ChatPromptComposer,
+  createComfyUiMediaProvider,
   createEmbeddingProvider,
   createLlmProvider,
   createLlmProviderBuilder,
@@ -64,6 +68,9 @@ export interface AppContext {
     personaEdit: PersonaEditService;
     llmSettings: LlmSettingsService;
     llmProviderConfigs: LlmProviderConfigService;
+    mediaProviderConfigs: MediaProviderConfigService;
+    characterVisualProfiles: CharacterVisualProfileService;
+    mediaGeneration: MediaGenerationService;
     telegramSettings: TelegramSettingsService;
     stickerPreviews: StickerPreviewService;
     eval: EvalService;
@@ -104,6 +111,35 @@ export function createAppContext(config: AppConfig): AppContext {
     clock,
     providerBuilder: createLlmProviderBuilder(config.llm),
     allowPrivateBaseUrls: config.llmAllowPrivateBaseUrls,
+  });
+  const imageProcessor = new SharpImageProcessor();
+  const mediaImageProvider = createComfyUiMediaProvider();
+  const mediaProviderConfigs = new MediaProviderConfigService({
+    configs: repositories.mediaProviders,
+    cipher,
+    ids,
+    clock,
+    provider: mediaImageProvider,
+  });
+  const characterVisualProfiles = new CharacterVisualProfileService({
+    characters: repositories.characters,
+    visualProfiles: repositories.visualProfiles,
+    referenceImages: repositories.referenceImages,
+    mediaProviders: repositories.mediaProviders,
+    processor: imageProcessor,
+    ids,
+    clock,
+  });
+  const mediaGeneration = new MediaGenerationService({
+    characters: repositories.characters,
+    visualProfiles: repositories.visualProfiles,
+    mediaProviders: repositories.mediaProviders,
+    mediaAssets: repositories.mediaAssets,
+    provider: mediaImageProvider,
+    cipher,
+    processor: imageProcessor,
+    ids,
+    clock,
   });
   const telegramSettings = new TelegramSettingsService({
     settings: repositories.telegram,
@@ -192,7 +228,7 @@ export function createAppContext(config: AppConfig): AppContext {
   const attachments = new AttachmentService({
     repositories,
     unitOfWork,
-    processor: new SharpImageProcessor(),
+    processor: imageProcessor,
     ids,
     clock,
   });
@@ -250,6 +286,9 @@ export function createAppContext(config: AppConfig): AppContext {
       personaEdit,
       llmSettings,
       llmProviderConfigs,
+      mediaProviderConfigs,
+      characterVisualProfiles,
+      mediaGeneration,
       telegramSettings,
       stickerPreviews,
       eval: evalService,

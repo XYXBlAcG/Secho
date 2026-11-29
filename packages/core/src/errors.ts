@@ -15,7 +15,11 @@ export type ChatServiceErrorCode =
   | "link_not_found"
   | "message_not_found"
   | "not_proactive_message"
-  | "proactive_feedback_exists";
+  | "proactive_feedback_exists"
+  | "media_provider_missing"
+  | "media_not_configured"
+  | "media_generation_failed"
+  | "reference_image_not_found";
 
 export class ChatServiceError extends Error {
   readonly code: ChatServiceErrorCode;

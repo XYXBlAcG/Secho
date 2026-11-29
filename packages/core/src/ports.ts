@@ -1,5 +1,6 @@
 import type {
   RoleState,
+  ComfyMapping,
   ImageAttachmentDto,
   GenerationTrace,
   LlmTool,
@@ -24,6 +25,10 @@ import type {
   EvalRun,
   EvalSample,
   ImageAttachment,
+  CharacterReferenceImage,
+  CharacterVisualProfile,
+  MediaAsset,
+  MediaProviderConfig,
   ProcessedImage,
   SearchSettings,
   CharacterRecord,
@@ -367,6 +372,71 @@ export interface EvalRepository {
   ): Promise<EvalRating | null>;
 }
 
+export interface MediaProviderConfigRepository {
+  listByUser(userId: string): Promise<MediaProviderConfig[]>;
+  findById(id: string): Promise<MediaProviderConfig | null>;
+  findActiveByUser(userId: string): Promise<MediaProviderConfig | null>;
+  create(config: MediaProviderConfig): Promise<MediaProviderConfig>;
+  update(config: MediaProviderConfig): Promise<MediaProviderConfig>;
+  delete(id: string): Promise<void>;
+  activate(userId: string, id: string): Promise<MediaProviderConfig | null>;
+}
+
+export interface CharacterVisualProfileRepository {
+  find(characterId: string): Promise<CharacterVisualProfile | null>;
+  upsert(profile: CharacterVisualProfile): Promise<CharacterVisualProfile>;
+}
+
+export interface CharacterReferenceImageRepository {
+  list(characterId: string): Promise<CharacterReferenceImage[]>;
+  find(characterId: string, imageId: string): Promise<CharacterReferenceImage | null>;
+  findBySha(characterId: string, sha256: string): Promise<CharacterReferenceImage | null>;
+  insert(image: CharacterReferenceImage): Promise<CharacterReferenceImage>;
+  delete(characterId: string, imageId: string): Promise<boolean>;
+  maxPosition(characterId: string): Promise<number | null>;
+}
+
+export interface MediaAssetRepository {
+  insert(asset: MediaAsset): Promise<MediaAsset>;
+  findById(id: string): Promise<MediaAsset | null>;
+  listByCharacter(ownerId: string, characterId: string): Promise<MediaAsset[]>;
+}
+
+export interface MediaImageProviderConnectionInput {
+  baseUrl: string;
+  apiKey: string | null;
+}
+
+export interface MediaImageProviderTestResult {
+  ok: boolean;
+  message: string;
+}
+
+export interface MediaImageGenerationRequest {
+  workflow: Record<string, unknown>;
+  mapping: ComfyMapping;
+  baseUrl: string;
+  apiKey: string | null;
+  prompt: string;
+  negativePrompt: string;
+  seed: number;
+  width: number;
+  height: number;
+  timeoutMs: number;
+  signal?: AbortSignal | undefined;
+}
+
+export interface MediaImageGenerationResult {
+  bytes: Uint8Array;
+  mediaType: string;
+  seed: number;
+}
+
+export interface MediaImageProvider {
+  testConnection(input: MediaImageProviderConnectionInput): Promise<MediaImageProviderTestResult>;
+  generate(input: MediaImageGenerationRequest): Promise<MediaImageGenerationResult>;
+}
+
 export interface AttachmentRepository {
   insert(image: ImageAttachment): Promise<void>;
   find(id: string): Promise<ImageAttachment | null>;
@@ -404,6 +474,10 @@ export interface Repositories {
   usage: UsageRepository;
   llmSettings: LlmProviderSettingsRepository;
   llmProviderConfigs: LlmProviderConfigRepository;
+  mediaProviders: MediaProviderConfigRepository;
+  visualProfiles: CharacterVisualProfileRepository;
+  referenceImages: CharacterReferenceImageRepository;
+  mediaAssets: MediaAssetRepository;
   lore: LoreEntryRepository;
   addresses: UserCharacterAddressRepository;
   memory: MemoryRepository;

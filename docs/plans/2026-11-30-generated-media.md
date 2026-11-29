@@ -1,6 +1,6 @@
 # 计划：角色图片/视频生成与「真实看到角色」
 
-- 状态：规划中（等待确认后实施）
+- 状态：P0 已交付（2026-11-30，后端图片生成）；P1–P5 规划中
 - 关联：[实施计划](../plan.md) 4.7/4.8、[连续消息与回合生命周期](./2026-11-16-conversation-turns-and-voice.md)、[联网与读图](./2026-11-17-amiya-search-and-vision.md)、[拟真发消息与检索](./2026-11-16-humanlike-messaging-and-tools.md)
 
 ## 1. 目标
@@ -183,6 +183,8 @@ seedLock?: number;            // 固定种子，减少漂移
 ## 12. 本地 ComfyUI 安装
 
 跨机器方案（Windows 跑 ComfyUI、Mac 跑 Secho）见 [指南：在 Windows 安装 ComfyUI](../guides/comfyui-windows.md)。
+
+P0 实现索引：迁移 0029（四表）、[contracts/media.ts](../../packages/contracts/src/media.ts)、[core 服务](../../packages/core/src/media-provider-config-service.ts)、[ComfyUI 适配器](../../packages/llm/src/comfyui-media.ts)、[server 路由](../../apps/server/src/routes/media.ts)；配置步骤与接口见 [dev.md](../dev.md#媒体生成comfyui)。
 
 ## 13. 待确认
 

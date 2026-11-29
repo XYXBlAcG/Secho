@@ -21,6 +21,8 @@ import { registerSettingsRoutes } from "./routes/settings.ts";
 import { registerStickerRoutes } from "./routes/stickers.ts";
 import { registerEvalRoutes } from "./routes/eval.ts";
 import { registerTelegramRoutes } from "./routes/telegram.ts";
+import { registerMediaRoutes } from "./routes/media.ts";
+import { registerImageContentTypeParsers } from "./parsers.ts";
 
 export interface BuildAppOptions {
   config: AppConfig;
@@ -64,6 +66,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         };
   const app = Fastify({ logger, trustProxy: true });
   await app.register(cors, { origin: config.webOrigins, credentials: true });
+  registerImageContentTypeParsers(app);
   registerAuthRoutes(app, context);
   registerHealthRoutes(app, context);
   registerAttributeRoutes(app, context);
@@ -75,6 +78,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerStickerRoutes(app, context);
   registerEvalRoutes(app, context);
   registerSettingsRoutes(app, context);
+  registerMediaRoutes(app, context);
   registerTelegramRoutes(app, context);
   registerMemoryRoutes(app, context);
   registerRelationshipRoutes(app, context);

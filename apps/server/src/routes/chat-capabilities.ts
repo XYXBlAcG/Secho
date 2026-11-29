@@ -6,11 +6,6 @@ import { parseBody, parseParams } from "../parsers.ts";
 import { authenticate } from "../session.ts";
 
 export function registerChatCapabilityRoutes(app: FastifyInstance, context: AppContext): void {
-  app.addContentTypeParser(
-    ["image/jpeg", "image/png", "image/webp"],
-    { parseAs: "buffer", bodyLimit: IMAGE_MAX_BYTES },
-    (_request, body, done) => done(null, body),
-  );
   app.post(
     "/api/conversations/:id/images",
     { bodyLimit: IMAGE_MAX_BYTES },

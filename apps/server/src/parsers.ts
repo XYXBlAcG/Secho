@@ -1,6 +1,15 @@
-import type { FastifyReply, FastifyRequest } from "fastify";
+import { IMAGE_MAX_BYTES } from "@secho/contracts";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { z } from "zod";
 import { HttpError } from "./http-errors.ts";
+
+export function registerImageContentTypeParsers(app: FastifyInstance): void {
+  app.addContentTypeParser(
+    ["image/jpeg", "image/png", "image/webp"],
+    { parseAs: "buffer", bodyLimit: IMAGE_MAX_BYTES },
+    (_request, body, done) => done(null, body),
+  );
+}
 
 export function parseBody<T>(request: FastifyRequest, schema: z.ZodType<T>): T {
   const result = schema.safeParse(request.body);

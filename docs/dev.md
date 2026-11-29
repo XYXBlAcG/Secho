@@ -131,6 +131,30 @@ docker compose up -d
 - 加密密钥：生产建议在 `.env.local` 显式配置 `APP_ENCRYPTION_KEY`（`openssl rand -base64 32`）；未配置时从 `BETTER_AUTH_SECRET` 派生并在启动日志告警。更换该密钥会导致已保存的 Key 无法解密，需要重新保存。
 - 服务端默认值（可选）：`LLM_PROVIDER`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`，未配置 Provider 的用户会使用它；变量与校验规则见 [.env.example](../.env.example) 与 [packages/config](../packages/config)。相关决策见 [ADR 0006](./adr/0006-model-credentials.md)。
 
+## 媒体生成（ComfyUI）
+
+P0 后端：Secho 通过 HTTP 调用局域网里 Windows 上的 ComfyUI 生成角色图片，并保存角色视觉档案与参考图；聊天触发、异步 worker 与 Web/Telegram 投递在 P1。总计划见[角色图片/视频生成](./plans/2026-11-30-generated-media.md)，ComfyUI 安装与局域网放行见[Windows 安装指南](./guides/comfyui-windows.md)。
+
+- 数据：迁移 0029 新增 `media_provider_configs`、`character_visual_profiles`、`character_reference_images`、`media_assets`，字段与索引唯一来源见 [schema/media.ts](../packages/db/src/schema/media.ts)。
+- 契约：[contracts/media.ts](../packages/contracts/src/media.ts)。
+- 核心服务：[MediaProviderConfigService](../packages/core/src/media-provider-config-service.ts)、[CharacterVisualProfileService](../packages/core/src/character-visual-profile-service.ts)、[MediaGenerationService](../packages/core/src/media-generation-service.ts)。
+- ComfyUI 适配器：[comfyui-media.ts](../packages/llm/src/comfyui-media.ts)（`/system_stats` 测试连接；`/prompt` → `/history/{prompt_id}` 每秒轮询 → `/view` 取图；默认超时 120s；fetch 可注入；错误信息不含 Token）。
+
+### 配置步骤
+
+1. Windows 上按[指南](./guides/comfyui-windows.md)启动 ComfyUI 并让 Mac 能访问，例如 `http://192.168.1.50:8188`（`/system_stats` 有返回即连通）。
+2. 在 ComfyUI 网页里搭好 `Load Checkpoint → 正/负向 CLIP Text Encode → Empty Latent Image → KSampler → VAE Decode → SaveImage` 工作流；开启 Dev Mode 后 **Save (API Format)** 导出 `workflow_api.json`。
+3. 新建媒体 Provider：`POST /api/settings/media/providers`。`baseUrl` 填 `http://<局域网IP>:8188`；`workflow` 粘贴 API 格式 JSON；`mapping` 填节点 id 与 input 名（正向/负向文本、seed、宽、高）；ComfyUI 配了鉴权时填 `apiKey`。
+4. `POST /api/settings/media/providers/:id/test` 测试连接，返回 `{ ok, message }`。首份 Provider 自动激活；多份用 `POST /api/settings/media/providers/:id/activate` 切换（同用户仅一份激活）。
+5. 配置角色视觉档案：`PUT /api/characters/:id/visual-profile`（`appearancePrompt`、`style`、`negativePrompt`、`seedLock`、角色专用 `providerId`）；`appearancePrompt` 为空时生成用角色当前版本 `core.description`（截 400 字）与 `core.personality`（截 200 字）编译外观 Prompt。
+6. 上传参考图（P1 一致性使用）：`POST /api/characters/:id/reference-images`，`Content-Type` 为 `image/jpeg|image/png|image/webp`，body 为图片字节；最多 8 张，服务端统一处理为 PNG、按 sha256 去重；列表/读取/删除见 `GET /api/characters/:id/reference-images`、`GET /api/characters/:id/reference-images/:imageId`、`DELETE /api/characters/:id/reference-images/:imageId`。
+7. 生成图片：`POST /api/characters/:id/media-images`，body `{ "scene": "...", "style": "...", "kind": "image" }`（`scene` ≤500、`style` ≤200），返回 `generatedImage`；图片字节走 `GET /api/media/:id`（仅本人可读）。默认 832×1216；seed 取视觉档案 `seedLock`，未设置则随机 32 位。
+
+- 凭据与 LLM Provider 一致：`apiKey` 用 AES-256-GCM 加密存储、接口只回显末四位，更新时不传保持、传 `null` 清除。
+- ComfyUI 通常部署在局域网/回环，媒体 Provider 的 Base URL 只校验 http/https 与主机名（不套用 LLM Provider 的私网 SSRF 限制）；服务端请求不跟随重定向。
+- 错误映射：未配置/未激活 Provider、未配置工作流、视觉档案绑定的 Provider 不存在为 400 `bad_request`；ComfyUI 请求失败或返回不可处理的图片为 502 `bad_gateway`；跨用户访问为 404。
+- P0 不接入聊天：生成同步执行、结果只落 `media_assets` 并通过上述接口读取；聊天内触发、异步队列、Web 内联与 Telegram 投递见[计划 P1](./plans/2026-11-30-generated-media.md)。
+
 ## 连续消息与角色删除
 
 输入接收、回合调度、分支状态及删除的实现入口和验收步骤见[索引](./plans/2026-11-16-conversation-turns-and-voice.md)。Web 接受消息后返回 202，回复查询与接收请求分离；断开页面不会撤销已收到的消息。后台调度随 server 启动。

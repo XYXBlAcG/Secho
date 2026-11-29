@@ -25,7 +25,9 @@ import type {
 import { compilePrompt } from "@secho/contracts";
 import type {
   CharacterRecord,
+  CharacterReferenceImage,
   CharacterVersion,
+  CharacterVisualProfile,
   Conversation,
   ConversationWithLastMessage,
   EvalCase,
@@ -35,6 +37,9 @@ import type {
   RecentlyActiveConversation,
   LlmProviderConfig,
   LoreEntry,
+  MediaAsset,
+  MediaProviderConfig,
+  ProcessedImage,
   RelationshipState,
   TraitEvidence,
   TraitUpdate,
@@ -58,7 +63,9 @@ import type {
   UserCharacterAddress,
 } from "../entities.ts";
 import type {
+  CharacterReferenceImageRepository,
   CharacterRepository,
+  CharacterVisualProfileRepository,
   ChatModelConfig,
   Clock,
   CompiledPrompt,
@@ -67,8 +74,16 @@ import type {
   CreateCharacterRecord,
   CreateConversationRecord,
   IdGenerator,
+  ImageProcessor,
   LlmProviderConfigRepository,
   LlmProviderResolver,
+  MediaAssetRepository,
+  MediaImageGenerationRequest,
+  MediaImageGenerationResult,
+  MediaImageProvider,
+  MediaImageProviderConnectionInput,
+  MediaImageProviderTestResult,
+  MediaProviderConfigRepository,
   LoreEntryRepository,
   MemoryDerivationRepository,
   MemoryExtractionRunRepository,
@@ -97,6 +112,7 @@ import type {
   UsageRepository,
 } from "../ports.ts";
 import { LlmProviderConfigSettingsAdapter } from "../llm-provider-config-adapter.ts";
+import { ChatServiceError } from "../errors.ts";
 
 export const EMPTY_ATTRIBUTE_PLAN: AttributePlan = {
   templateVersion: "persona-test",
@@ -513,6 +529,125 @@ export class InMemoryLlmProviderConfigRepository implements LlmProviderConfigRep
       if (item.userId === userId) item.isActive = item.id === id;
     }
     return target;
+  }
+}
+
+export class InMemoryMediaProviderConfigRepository implements MediaProviderConfigRepository {
+  readonly items: MediaProviderConfig[] = [];
+
+  async listByUser(userId: string): Promise<MediaProviderConfig[]> {
+    return this.items.filter((item) => item.userId === userId);
+  }
+
+  async findById(id: string): Promise<MediaProviderConfig | null> {
+    return this.items.find((item) => item.id === id) ?? null;
+  }
+
+  async findActiveByUser(userId: string): Promise<MediaProviderConfig | null> {
+    return this.items.find((item) => item.userId === userId && item.isActive) ?? null;
+  }
+
+  async create(config: MediaProviderConfig): Promise<MediaProviderConfig> {
+    this.items.push(config);
+    return config;
+  }
+
+  async update(config: MediaProviderConfig): Promise<MediaProviderConfig> {
+    const index = this.items.findIndex((item) => item.id === config.id);
+    if (index < 0) throw new Error(`media provider config ${config.id} 不存在`);
+    this.items[index] = config;
+    return config;
+  }
+
+  async delete(id: string): Promise<void> {
+    const index = this.items.findIndex((item) => item.id === id);
+    if (index >= 0) this.items.splice(index, 1);
+  }
+
+  async activate(userId: string, id: string): Promise<MediaProviderConfig | null> {
+    const target = this.items.find((item) => item.userId === userId && item.id === id);
+    if (!target) return null;
+    for (const item of this.items) {
+      if (item.userId === userId) item.isActive = item.id === id;
+    }
+    return target;
+  }
+}
+
+export class InMemoryCharacterVisualProfileRepository implements CharacterVisualProfileRepository {
+  readonly items: CharacterVisualProfile[] = [];
+
+  async find(characterId: string): Promise<CharacterVisualProfile | null> {
+    return this.items.find((item) => item.characterId === characterId) ?? null;
+  }
+
+  async upsert(profile: CharacterVisualProfile): Promise<CharacterVisualProfile> {
+    const index = this.items.findIndex((item) => item.characterId === profile.characterId);
+    if (index < 0) this.items.push(profile);
+    else this.items[index] = profile;
+    return profile;
+  }
+}
+
+export class InMemoryCharacterReferenceImageRepository implements CharacterReferenceImageRepository {
+  readonly items: CharacterReferenceImage[] = [];
+
+  async list(characterId: string): Promise<CharacterReferenceImage[]> {
+    return this.items
+      .filter((item) => item.characterId === characterId)
+      .sort((left, right) => left.position - right.position);
+  }
+
+  async find(characterId: string, imageId: string): Promise<CharacterReferenceImage | null> {
+    return (
+      this.items.find((item) => item.characterId === characterId && item.id === imageId) ?? null
+    );
+  }
+
+  async findBySha(characterId: string, sha256: string): Promise<CharacterReferenceImage | null> {
+    return (
+      this.items.find((item) => item.characterId === characterId && item.sha256 === sha256) ?? null
+    );
+  }
+
+  async insert(image: CharacterReferenceImage): Promise<CharacterReferenceImage> {
+    this.items.push(image);
+    return image;
+  }
+
+  async delete(characterId: string, imageId: string): Promise<boolean> {
+    const index = this.items.findIndex(
+      (item) => item.characterId === characterId && item.id === imageId,
+    );
+    if (index < 0) return false;
+    this.items.splice(index, 1);
+    return true;
+  }
+
+  async maxPosition(characterId: string): Promise<number | null> {
+    const positions = this.items
+      .filter((item) => item.characterId === characterId)
+      .map((item) => item.position);
+    return positions.length === 0 ? null : Math.max(...positions);
+  }
+}
+
+export class InMemoryMediaAssetRepository implements MediaAssetRepository {
+  readonly items: MediaAsset[] = [];
+
+  async insert(asset: MediaAsset): Promise<MediaAsset> {
+    this.items.push(asset);
+    return asset;
+  }
+
+  async findById(id: string): Promise<MediaAsset | null> {
+    return this.items.find((item) => item.id === id) ?? null;
+  }
+
+  async listByCharacter(ownerId: string, characterId: string): Promise<MediaAsset[]> {
+    return this.items.filter(
+      (item) => item.ownerId === ownerId && item.characterId === characterId,
+    );
   }
 }
 
@@ -1310,6 +1445,10 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
   readonly usage = new InMemoryUsageRepository();
   readonly llmProviderConfigs = new InMemoryLlmProviderConfigRepository();
   readonly llmSettings = new LlmProviderConfigSettingsAdapter(this.llmProviderConfigs);
+  readonly mediaProviders = new InMemoryMediaProviderConfigRepository();
+  readonly visualProfiles = new InMemoryCharacterVisualProfileRepository();
+  readonly referenceImages = new InMemoryCharacterReferenceImageRepository();
+  readonly mediaAssets = new InMemoryMediaAssetRepository();
   readonly addresses = new InMemoryUserCharacterAddressRepository();
   readonly memory = new InMemoryMemoryRepository();
   readonly memoryDerivations = new InMemoryMemoryDerivationRepository();
@@ -1343,6 +1482,9 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
         this.conversations.items,
         this.messages.items,
         this.snapshots.items,
+        this.visualProfiles.items,
+        this.referenceImages.items,
+        this.mediaAssets.items,
         this.usage.items,
         this.addresses.items,
         this.memory.items,
@@ -1374,6 +1516,62 @@ export class InMemoryRepositories implements Repositories, UnitOfWork {
     const result = this.tail.then(() => work(this));
     this.tail = result.catch(() => {});
     return result;
+  }
+}
+
+export interface StubMediaImageProviderOptions {
+  testResult?: MediaImageProviderTestResult;
+  generate?: (input: MediaImageGenerationRequest) => Promise<MediaImageGenerationResult>;
+}
+
+export class StubMediaImageProvider implements MediaImageProvider {
+  readonly testInputs: MediaImageProviderConnectionInput[] = [];
+  readonly generateInputs: MediaImageGenerationRequest[] = [];
+  private readonly options: StubMediaImageProviderOptions;
+
+  constructor(options: StubMediaImageProviderOptions = {}) {
+    this.options = options;
+  }
+
+  async testConnection(
+    input: MediaImageProviderConnectionInput,
+  ): Promise<MediaImageProviderTestResult> {
+    this.testInputs.push(input);
+    return this.options.testResult ?? { ok: true, message: "连接成功" };
+  }
+
+  async generate(input: MediaImageGenerationRequest): Promise<MediaImageGenerationResult> {
+    this.generateInputs.push(input);
+    if (this.options.generate) return this.options.generate(input);
+    return { bytes: new Uint8Array([1, 2, 3]), mediaType: "image/png", seed: input.seed };
+  }
+}
+
+export interface StubImageProcessorOptions {
+  mediaType?: ProcessedImage["mediaType"];
+  width?: number;
+  height?: number;
+  output?: Uint8Array;
+  fail?: boolean;
+}
+
+export class StubImageProcessor implements ImageProcessor {
+  readonly inputs: Uint8Array[] = [];
+  private readonly options: StubImageProcessorOptions;
+
+  constructor(options: StubImageProcessorOptions = {}) {
+    this.options = options;
+  }
+
+  async process(data: Uint8Array): Promise<ProcessedImage> {
+    this.inputs.push(data);
+    if (this.options.fail) throw new ChatServiceError("invalid_input", "请上传有效的图片");
+    return {
+      mediaType: this.options.mediaType ?? "image/png",
+      width: this.options.width ?? 64,
+      height: this.options.height ?? 96,
+      data: this.options.output ?? data,
+    };
   }
 }
 

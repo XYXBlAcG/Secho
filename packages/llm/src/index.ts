@@ -1,3 +1,4 @@
+export * from "./comfyui-media.ts";
 export * from "./composer.ts";
 export * from "./embedding-provider.ts";
 export * from "./fake-provider.ts";

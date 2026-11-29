@@ -1,4 +1,5 @@
 import type {
+  ComfyMapping,
   EvalPreference,
   EvalRatingTag,
   EvalScore,
@@ -28,6 +29,7 @@ import type {
   ProactiveTriggerStatus,
   PromptPlan,
   DialoguePolicy,
+  MediaProviderKind,
 } from "@secho/contracts";
 
 export type CharacterVisibility = "private" | "public";
@@ -485,6 +487,61 @@ export interface ProcessedImage {
   width: number;
   height: number;
   data: Uint8Array;
+}
+
+export interface MediaProviderConfig {
+  id: string;
+  userId: string;
+  name: string;
+  kind: MediaProviderKind;
+  baseUrl: string;
+  apiKeyCiphertext: string | null;
+  apiKeyHint: string | null;
+  workflow: Record<string, unknown>;
+  mapping: ComfyMapping;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CharacterVisualProfile {
+  characterId: string;
+  appearancePrompt: string;
+  style: string;
+  negativePrompt: string;
+  seedLock: number | null;
+  providerId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CharacterReferenceImage {
+  id: string;
+  characterId: string;
+  mediaType: ImageMediaType;
+  width: number;
+  height: number;
+  sha256: string;
+  data: Uint8Array;
+  position: number;
+  createdAt: Date;
+}
+
+export interface MediaAsset {
+  id: string;
+  ownerId: string;
+  characterId: string;
+  mediaType: ImageMediaType;
+  width: number;
+  height: number;
+  sha256: string;
+  data: Uint8Array;
+  providerConfigId: string | null;
+  prompt: string;
+  negativePrompt: string;
+  seed: number | null;
+  params: Record<string, unknown>;
+  createdAt: Date;
 }
 
 export interface SearchSettings {

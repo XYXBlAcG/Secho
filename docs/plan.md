@@ -1460,7 +1460,9 @@ N3–N5 交付（2026-11-15/16）：Telegram 贴纸与 typing（TELEGRAM_STICKER
 
 聊天原生化 N4 深度角色资料后端（2026-11-15 交付）：`characterProfileSchema`（长描述≤20000、语言风格≤4000、关系≤4000、世界观≤6000、开场白≤5×2000、小习惯、示例对话≤10 组、贴纸包，合计≤30000）见 [characters.ts](../packages/contracts/src/characters.ts)；`character_versions.profile`（jsonb，迁移 0015）随版本快照继承（未传继承、显式覆盖、null 清空）；导入导出 `data.extensions.secho.profile` 扩展与 CCv2/V3 往返（未知字段留在 source_card）；composer 新增 `character_profile` 段（chat-v7，priority 72、maxTokens 2000）；八奈见预设补深层资料（refresh 脚本同步）。测试：contracts/core/llm 单测、db 与 server 真实 Postgres 集成测试（创建/版本/导入导出/超限 400）。剩余：N4 Web 导入向导与 Studio 分栏编辑（后续任务）、N5 真人感评测。
 
-角色图片/视频生成（规划）：见 [计划：角色图片/视频生成与真实看到角色](./plans/2026-11-30-generated-media.md)——本地/云端媒体 Provider 抽象、角色视觉档案与参考图一致性、异步 media_jobs 队列、Web/Telegram 图片视频投递、安全限额与 P0–P5 阶段。
+角色图片/视频生成（P0 已交付）：见 [计划：角色图片/视频生成与真实看到角色](./plans/2026-11-30-generated-media.md)——本地/云端媒体 Provider 抽象、角色视觉档案与参考图一致性、异步 media_jobs 队列、Web/Telegram 图片视频投递、安全限额与 P0–P5 阶段。
+
+媒体 P0 交付（2026-11-30）：ComfyUI 媒体 Provider 与角色视觉档案后端。迁移 0029 新增 `media_provider_configs`、`character_visual_profiles`、`character_reference_images`、`media_assets`（[schema](../packages/db/src/schema/media.ts)）；契约 [contracts/media.ts](../packages/contracts/src/media.ts)；core 新增 [MediaProviderConfigService](../packages/core/src/media-provider-config-service.ts)（CRUD/激活/测试、密钥加密掩码、首份自动激活）、[CharacterVisualProfileService](../packages/core/src/character-visual-profile-service.ts)（视觉档案、参考图上传/列表/删除、最多 8 张按 sha 去重）、[MediaGenerationService](../packages/core/src/media-generation-service.ts)（视觉档案优先 + 激活 Provider 兜底、外观/风格/场景提示词编译、seedLock、120s 超时、ImageProcessor 校验后落库）；ComfyUI 适配器 [comfyui-media.ts](../packages/llm/src/comfyui-media.ts)（`/system_stats`、`/prompt`→`/history`→`/view` 协议、超时/取消/HTTP/非 JSON/非图片错误映射、fetch 注入）；server 媒体路由（Provider CRUD/激活/测试、视觉档案、参考图上传与字节读取、同步生成、生成图下载、租户隔离、400/502/404 映射，见 [routes/media.ts](../apps/server/src/routes/media.ts)），配置步骤见 [dev.md](./dev.md#媒体生成comfyui)。测试：适配器单测 16、core 单测 32、db 集成 14、server 集成 12（mock ComfyUI 回环 HTTP）。P0 只做图片同步生成；聊天触发、异步 worker 与 Web/Telegram 投递在 P1。
 
 角色资料采编规范：内置角色人设必须建立可追溯来源台账（官方优先、多源核对、禁止编造），见 [规范：角色资料采编与事实核查](./plans/character-research-standard.md)。
 

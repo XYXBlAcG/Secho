@@ -2,6 +2,7 @@ export * from "./address-repository.ts";
 export * from "./client.ts";
 export * from "./executor.ts";
 export * from "./llm-provider-config-repository.ts";
+export * from "./media-repository.ts";
 export * from "./lore-repository.ts";
 export * from "./extraction-run-repository.ts";
 export * from "./memory-derivation-repository.ts";

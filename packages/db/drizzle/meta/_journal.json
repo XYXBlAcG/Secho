@@ -204,6 +204,13 @@
       "when": 1794906694505,
       "tag": "0028_dusty_doctor_octopus",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795957257452,
+      "tag": "0029_misty_natasha_romanoff",
+      "breakpoints": true
     }
   ]
 }

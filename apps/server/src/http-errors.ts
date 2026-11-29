@@ -42,7 +42,13 @@ function toChatServiceApiError(error: ChatServiceError): { status: number; body:
     case "chat_already_linked":
     case "not_proactive_message":
     case "proactive_feedback_exists":
+    case "media_provider_missing":
+    case "media_not_configured":
       return { status: 400, body: { code: "bad_request", message: error.message } };
+    case "media_generation_failed":
+      return { status: 502, body: { code: "bad_gateway", message: error.message } };
+    case "reference_image_not_found":
+      return { status: 404, body: { code: "not_found", message: error.message } };
   }
 }
 

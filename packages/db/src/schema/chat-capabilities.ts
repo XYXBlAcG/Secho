@@ -1,6 +1,5 @@
 import {
   boolean,
-  customType,
   index,
   integer,
   pgTable,
@@ -12,13 +11,8 @@ import {
 } from "drizzle-orm/pg-core";
 import { users } from "./auth.ts";
 import { conversations, messages } from "./conversations.ts";
+import { bytea } from "./bytes.ts";
 import type { ImageMediaType } from "@secho/contracts";
-
-const bytes = customType<{ data: Uint8Array; driverData: Buffer }>({
-  dataType: () => "bytea",
-  toDriver: (value) => Buffer.from(value),
-  fromDriver: (value) => new Uint8Array(value),
-});
 export const imageAttachments = pgTable(
   "image_attachments",
   {
@@ -33,8 +27,8 @@ export const imageAttachments = pgTable(
     width: integer("width").notNull(),
     height: integer("height").notNull(),
     sha256: text("sha256").notNull(),
-    original: bytes("original").notNull(),
-    data: bytes("data").notNull(),
+    original: bytea("original").notNull(),
+    data: bytea("data").notNull(),
     sourceKey: text("source_key"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   },

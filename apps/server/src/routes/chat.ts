@@ -41,6 +41,10 @@ function toStreamErrorCode(code: ChatServiceErrorCode): ChatStreamErrorCode {
     case "message_not_found":
     case "not_proactive_message":
     case "proactive_feedback_exists":
+    case "media_provider_missing":
+    case "media_not_configured":
+    case "media_generation_failed":
+    case "reference_image_not_found":
       return "internal";
   }
 }

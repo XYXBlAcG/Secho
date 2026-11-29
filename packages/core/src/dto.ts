@@ -1,8 +1,11 @@
 import type {
   CharacterDto,
   CharacterVersionDto,
+  CharacterVisualProfileDto,
   ConversationDto,
+  GeneratedImageDto,
   LlmProviderConfigDto,
+  MediaProviderConfigDto,
   MemoryDto,
   MessageDto,
   ProactiveFeedbackDto,
@@ -10,13 +13,18 @@ import type {
   ProactiveTriggerDto,
   ProfileReviewDto,
   PromptSnapshotDetailDto,
+  ReferenceImageDto,
 } from "@secho/contracts";
 import type {
   CharacterRecord,
+  CharacterReferenceImage,
   CharacterVersion,
+  CharacterVisualProfile,
   Conversation,
   ConversationLastMessage,
   LlmProviderConfig,
+  MediaAsset,
+  MediaProviderConfig,
   Memory,
   Message,
   ProactiveFeedback,
@@ -185,5 +193,68 @@ export function toLlmProviderConfigDto(record: LlmProviderConfig): LlmProviderCo
     isActive: record.isActive,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+export function toMediaProviderConfigDto(record: MediaProviderConfig): MediaProviderConfigDto {
+  return {
+    id: record.id,
+    name: record.name,
+    kind: record.kind,
+    baseUrl: record.baseUrl,
+    hasApiKey: record.apiKeyCiphertext !== null,
+    apiKeyHint: record.apiKeyHint,
+    isActive: record.isActive,
+    workflow: record.workflow,
+    mapping: record.mapping,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+export function toCharacterVisualProfileDto(
+  record: CharacterVisualProfile | null,
+  characterId: string,
+): CharacterVisualProfileDto {
+  if (record === null)
+    return {
+      characterId,
+      appearancePrompt: "",
+      style: "",
+      negativePrompt: "",
+      seedLock: null,
+      providerId: null,
+      updatedAt: null,
+    };
+  return {
+    characterId: record.characterId,
+    appearancePrompt: record.appearancePrompt,
+    style: record.style,
+    negativePrompt: record.negativePrompt,
+    seedLock: record.seedLock,
+    providerId: record.providerId,
+    updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+export function toReferenceImageDto(record: CharacterReferenceImage): ReferenceImageDto {
+  return {
+    id: record.id,
+    mediaType: record.mediaType,
+    width: record.width,
+    height: record.height,
+    sha256: record.sha256,
+  };
+}
+
+export function toGeneratedImageDto(record: MediaAsset): GeneratedImageDto {
+  return {
+    id: record.id,
+    characterId: record.characterId,
+    mediaType: record.mediaType,
+    width: record.width,
+    height: record.height,
+    sha256: record.sha256,
+    createdAt: record.createdAt.toISOString(),
   };
 }
