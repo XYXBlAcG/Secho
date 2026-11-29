@@ -1460,6 +1460,8 @@ N3–N5 交付（2026-11-15/16）：Telegram 贴纸与 typing（TELEGRAM_STICKER
 
 聊天原生化 N4 深度角色资料后端（2026-11-15 交付）：`characterProfileSchema`（长描述≤20000、语言风格≤4000、关系≤4000、世界观≤6000、开场白≤5×2000、小习惯、示例对话≤10 组、贴纸包，合计≤30000）见 [characters.ts](../packages/contracts/src/characters.ts)；`character_versions.profile`（jsonb，迁移 0015）随版本快照继承（未传继承、显式覆盖、null 清空）；导入导出 `data.extensions.secho.profile` 扩展与 CCv2/V3 往返（未知字段留在 source_card）；composer 新增 `character_profile` 段（chat-v7，priority 72、maxTokens 2000）；八奈见预设补深层资料（refresh 脚本同步）。测试：contracts/core/llm 单测、db 与 server 真实 Postgres 集成测试（创建/版本/导入导出/超限 400）。剩余：N4 Web 导入向导与 Studio 分栏编辑（后续任务）、N5 真人感评测。
 
+角色图片/视频生成（规划）：见 [计划：角色图片/视频生成与真实看到角色](./plans/2026-11-30-generated-media.md)——本地/云端媒体 Provider 抽象、角色视觉档案与参考图一致性、异步 media_jobs 队列、Web/Telegram 图片视频投递、安全限额与 P0–P5 阶段。
+
 角色资料采编规范：内置角色人设必须建立可追溯来源台账（官方优先、多源核对、禁止编造），见 [规范：角色资料采编与事实核查](./plans/character-research-standard.md)。
 
 真人感发消息与检索能力（规划）：见 [计划：真人感发消息与角色检索能力](./plans/2026-11-16-humanlike-messaging-and-tools.md)——人设 speech 参数、协议 v2（无标点短句/节奏）、地点美食与新闻搜索（用户配置位置/Provider、生成前 grounding、零编造验收）、分 P1–P5 实施。

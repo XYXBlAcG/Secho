@@ -37,3 +37,7 @@
 
 - [角色对话的语用与评测依据](./research/dialogue-pragmatics.md)：言语行为、会话含义与角色评测研究。
 - [计划：语言风格、Dialogue Policy 与交互评测](./plans/2026-11-17-language-style-and-role-modes.md)：角色语用资料、固定人格、会话模式、评分工作台与 A/B/C 实验的唯一计划与实施入口。
+
+- [庄方宜资料与语言范围](./research/characters/zhuang_fangyi.md)。
+- [庄方宜真实模型样本](./eval/zhuang-fangyi/README.md)。
+- [计划：角色图片/视频生成与真实看到角色](./plans/2026-11-30-generated-media.md)：外部图片/视频 Provider、角色视觉一致性、异步生成与 Web/Telegram 投递、安全与分阶段实施。
